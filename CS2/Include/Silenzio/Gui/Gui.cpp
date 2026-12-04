@@ -1,0 +1,1388 @@
+#include "Gui.h"
+
+#include <imgui.h>
+#include <imgui_impl_win32.h>
+#include <imgui_impl_dx11.h>
+#include <dxgi.h>
+#include <dwmapi.h>
+#include <string>
+#include <cstdio>
+#include <ctime>
+#include <cctype>
+#include <algorithm>
+
+#include "Silenzio/Silenzio.h"
+#include "Silenzio/Gui/Preview3D.h"
+#include "Silenzio/Gui/Preview3D_ImGui.h"
+
+extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(
+    HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
+
+namespace Silenzio {
+
+namespace {
+
+constexpr wchar_t kClassName[] = L"SilenzioOverlayClass";
+
+const char* kRegularCandidates[] = {
+    "C:\\silenzio\\CS2\\Resources\\Roboto-Regular.ttf",
+    "CS2\\Resources\\Roboto-Regular.ttf",
+    "Resources\\Roboto-Regular.ttf",
+    ".\\Resources\\Roboto-Regular.ttf",
+    nullptr
+};
+const char* kBoldCandidates[] = {
+    "C:\\silenzio\\CS2\\Resources\\Roboto-Bold.ttf",
+    "CS2\\Resources\\Roboto-Bold.ttf",
+    "Resources\\Roboto-Bold.ttf",
+    ".\\Resources\\Roboto-Bold.ttf",
+    nullptr
+};
+const char* kIconCandidates[] = {
+    "C:\\silenzio\\CS2\\Resources\\fa-solid-900.ttf",
+    "CS2\\Resources\\fa-solid-900.ttf",
+    "Resources\\fa-solid-900.ttf",
+    ".\\Resources\\fa-solid-900.ttf",
+    nullptr
+};
+
+static bool FileExists(const char* p) {
+    FILE* f = nullptr;
+    if (fopen_s(&f, p, "rb") != 0 || !f) return false;
+    fclose(f);
+    return true;
+}
+static const char* FirstExisting(const char* const* list) {
+    for (int i = 0; list[i]; ++i)
+        if (FileExists(list[i])) return list[i];
+    return nullptr;
+}
+
+static bool StrContainsI(const char* hay, const char* needle) {
+    if (!needle || !needle[0]) return true;
+    if (!hay) return false;
+    auto lower = [](unsigned char c) { return (char)std::tolower(c); };
+    const size_t n = std::strlen(needle);
+    for (const char* p = hay; *p; ++p) {
+        size_t i = 0;
+        while (i < n && p[i] && lower((unsigned char)p[i]) == lower((unsigned char)needle[i]))
+            ++i;
+        if (i == n) return true;
+    }
+    return false;
+}
+
+void StyleDarkBase() {
+    ImGui::StyleColorsDark();
+    ImGuiStyle& s = ImGui::GetStyle();
+    s.WindowRounding    = 8.f;  s.FrameRounding     = 5.f;
+    s.ScrollbarRounding = 5.f;  s.GrabRounding      = 5.f;
+    s.ChildRounding     = 6.f;  s.PopupRounding     = 6.f;
+    s.WindowBorderSize  = 1.f;  s.FrameBorderSize   = 0.f;
+    s.Alpha             = 0.98f;
+    s.ItemSpacing       = ImVec2(10, 8);
+    s.WindowPadding     = ImVec2(12, 10);
+    s.FramePadding      = ImVec2(8,  5);
+    s.PopupBorderSize   = 1.f;
+
+    ImVec4* c = s.Colors;
+    c[ImGuiCol_WindowBg]          = ImVec4(0.06f, 0.06f, 0.07f, 0.99f);
+    c[ImGuiCol_ChildBg]           = ImVec4(0.09f, 0.09f, 0.10f, 1.00f);
+    c[ImGuiCol_PopupBg]           = ImVec4(0.08f, 0.08f, 0.09f, 0.98f);
+    c[ImGuiCol_Border]            = ImVec4(0.20f, 0.20f, 0.22f, 1.00f);
+    c[ImGuiCol_FrameBg]           = ImVec4(0.13f, 0.13f, 0.15f, 1.00f);
+    c[ImGuiCol_FrameBgHovered]    = ImVec4(0.19f, 0.19f, 0.22f, 1.00f);
+    c[ImGuiCol_FrameBgActive]     = ImVec4(0.24f, 0.24f, 0.28f, 1.00f);
+    c[ImGuiCol_Button]            = ImVec4(0.15f, 0.15f, 0.17f, 1.00f);
+    c[ImGuiCol_Header]            = ImVec4(0.18f, 0.18f, 0.20f, 1.00f);
+    c[ImGuiCol_Separator]         = ImVec4(0.22f, 0.22f, 0.24f, 1.00f);
+    c[ImGuiCol_Text]              = ImVec4(0.92f, 0.92f, 0.94f, 1.00f);
+    c[ImGuiCol_TextDisabled]      = ImVec4(0.45f, 0.45f, 0.48f, 1.00f);
+}
+
+void StyleLightBase() {
+    ImGui::StyleColorsLight();
+    ImGuiStyle& s = ImGui::GetStyle();
+    s.WindowRounding    = 8.f;  s.FrameRounding     = 5.f;
+    s.ScrollbarRounding = 5.f;  s.GrabRounding      = 5.f;
+    s.ChildRounding     = 6.f;  s.PopupRounding     = 6.f;
+    s.WindowBorderSize  = 1.f;  s.FrameBorderSize   = 1.f;
+    s.Alpha             = 0.98f;
+    s.ItemSpacing       = ImVec2(10, 8);
+    s.WindowPadding     = ImVec2(12, 10);
+    s.FramePadding      = ImVec2(8,  5);
+
+    ImVec4* c = s.Colors;
+    c[ImGuiCol_WindowBg]     = ImVec4(0.96f, 0.96f, 0.97f, 0.98f);
+    c[ImGuiCol_ChildBg]      = ImVec4(1.00f, 1.00f, 1.00f, 1.00f);
+    c[ImGuiCol_Text]         = ImVec4(0.10f, 0.10f, 0.13f, 1.00f);
+    c[ImGuiCol_TextDisabled] = ImVec4(0.50f, 0.50f, 0.55f, 1.00f);
+    c[ImGuiCol_FrameBg]      = ImVec4(0.90f, 0.90f, 0.92f, 1.00f);
+    c[ImGuiCol_Separator]    = ImVec4(0.80f, 0.80f, 0.84f, 1.00f);
+    c[ImGuiCol_Button]       = ImVec4(0.88f, 0.88f, 0.90f, 1.00f);
+}
+
+void SectionHeader(const char* label) {
+    ImGui::Spacing();
+    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.55f, 0.55f, 0.60f, 1.f));
+    ImGui::TextUnformatted(label);
+    ImGui::PopStyleColor();
+    ImGui::Separator();
+    ImGui::Spacing();
+}
+
+} // namespace
+
+// -----------------------------------------------------------------------
+// Accent / presets
+// -----------------------------------------------------------------------
+void Renderer::ApplyAccent() {
+    ImGuiStyle& s = ImGui::GetStyle();
+    ImVec4* c = s.Colors;
+    const ImVec4 a = ImVec4(cfg.accentColor[0], cfg.accentColor[1],
+                            cfg.accentColor[2], cfg.accentColor[3]);
+    const ImVec4 aDim(a.x * 0.75f, a.y * 0.75f, a.z * 0.75f, 1.f);
+    const ImVec4 aHot(std::min(a.x * 1.15f, 1.f), std::min(a.y * 1.15f, 1.f),
+                      std::min(a.z * 1.15f, 1.f), 1.f);
+
+    c[ImGuiCol_CheckMark]         = a;
+    c[ImGuiCol_SliderGrab]        = aDim;
+    c[ImGuiCol_SliderGrabActive]  = a;
+    c[ImGuiCol_ButtonHovered]     = a;
+    c[ImGuiCol_ButtonActive]      = aDim;
+    c[ImGuiCol_HeaderHovered]     = ImVec4(a.x, a.y, a.z, 0.45f);
+    c[ImGuiCol_HeaderActive]      = ImVec4(a.x, a.y, a.z, 0.65f);
+    c[ImGuiCol_TitleBg]           = aDim;
+    c[ImGuiCol_TitleBgActive]     = a;
+    c[ImGuiCol_TabHovered]        = ImVec4(a.x, a.y, a.z, 0.55f);
+    c[ImGuiCol_TabSelected]       = aDim;
+    c[ImGuiCol_ResizeGrip]        = ImVec4(a.x, a.y, a.z, 0.45f);
+    c[ImGuiCol_ResizeGripHovered] = ImVec4(a.x, a.y, a.z, 0.75f);
+    c[ImGuiCol_ResizeGripActive]  = a;
+}
+
+void Renderer::ApplyColorPreset(int preset) {
+    cfg.colorPreset = preset;
+    auto set4 = [](float* d, float r, float g, float b, float a) {
+        d[0] = r; d[1] = g; d[2] = b; d[3] = a;
+    };
+    switch (preset) {
+    case 1: // blood
+        set4(cfg.accentColor, 0.90f, 0.16f, 0.18f, 1.f);
+        set4(cfg.espColor,    0.95f, 0.20f, 0.22f, 1.f);
+        set4(cfg.espBoxColor, 0.95f, 0.20f, 0.22f, 1.f);
+        set4(cfg.chamsColor,  0.85f, 0.12f, 0.14f, 1.f);
+        set4(cfg.chamsVisColor, 0.95f, 0.25f, 0.28f, 1.f);
+        set4(cfg.chamsOccColor, 0.85f, 0.10f, 0.12f, 1.f);
+        break;
+    case 2: // neon
+        set4(cfg.accentColor, 0.15f, 0.95f, 0.45f, 1.f);
+        set4(cfg.espColor,    0.20f, 1.00f, 0.55f, 1.f);
+        set4(cfg.espBoxColor, 0.20f, 1.00f, 0.55f, 1.f);
+        set4(cfg.chamsColor,  0.10f, 0.90f, 0.50f, 1.f);
+        set4(cfg.chamsVisColor, 0.15f, 0.95f, 0.50f, 1.f);
+        set4(cfg.chamsOccColor, 0.10f, 0.70f, 0.40f, 1.f);
+        break;
+    case 3: // ice
+        set4(cfg.accentColor, 0.30f, 0.65f, 1.00f, 1.f);
+        set4(cfg.espColor,    0.40f, 0.75f, 1.00f, 1.f);
+        set4(cfg.espBoxColor, 0.40f, 0.75f, 1.00f, 1.f);
+        set4(cfg.chamsColor,  0.25f, 0.55f, 0.95f, 1.f);
+        set4(cfg.chamsVisColor, 0.35f, 0.70f, 1.00f, 1.f);
+        set4(cfg.chamsOccColor, 0.20f, 0.45f, 0.90f, 1.f);
+        break;
+    default:
+        cfg.colorPreset = 0;
+        break;
+    }
+    ApplyAccent();
+}
+
+void Renderer::ApplyTheme(bool dark) {
+    if (dark) StyleDarkBase(); else StyleLightBase();
+    ApplyAccent();
+    lastDark_     = dark;
+    themeApplied_ = true;
+}
+
+void Renderer::PushToast(const char* msg, float seconds) {
+    if (!msg || !msg[0]) return;
+    for (int i = 0; i < kMaxToasts; ++i) {
+        if (!toasts_[i].active) {
+            std::snprintf(toasts_[i].text, sizeof(toasts_[i].text), "%s", msg);
+            toasts_[i].life    = seconds;
+            toasts_[i].maxLife = seconds;
+            toasts_[i].active  = true;
+            return;
+        }
+    }
+    // overwrite oldest
+    int oldest = 0;
+    for (int i = 1; i < kMaxToasts; ++i)
+        if (toasts_[i].life < toasts_[oldest].life) oldest = i;
+    std::snprintf(toasts_[oldest].text, sizeof(toasts_[oldest].text), "%s", msg);
+    toasts_[oldest].life = toasts_[oldest].maxLife = seconds;
+    toasts_[oldest].active = true;
+}
+
+bool Renderer::PassSearch(const char* label) const {
+    if (!searchOpen_ || searchBuf_[0] == '\0') return true;
+    return StrContainsI(label, searchBuf_);
+}
+
+bool Renderer::CompactColorEdit(const char* label, float col[4]) {
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4, 3));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4, 2));
+    const bool changed = ImGui::ColorEdit4(label, col,
+        ImGuiColorEditFlags_NoInputs |
+        ImGuiColorEditFlags_AlphaBar |
+        ImGuiColorEditFlags_NoSidePreview |
+        ImGuiColorEditFlags_DisplayHex);
+    ImGui::PopStyleVar(2);
+    return changed;
+}
+
+// XONE-style toggle: label left, pill switch right (accent when on)
+bool Renderer::ToggleSwitch(const char* label, bool* v) {
+    ImGui::PushID(label);
+    const float h = ImGui::GetFrameHeight() * 0.85f;
+    const float w = h * 1.75f;
+    const ImVec4 acc(cfg.accentColor[0], cfg.accentColor[1], cfg.accentColor[2], 1.f);
+
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(label);
+    ImGui::SameLine(ImGui::GetContentRegionAvail().x > w + 8.f
+        ? ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - w
+        : 0.f);
+
+    ImVec2 p = ImGui::GetCursorScreenPos();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+
+    // hit box
+    ImGui::InvisibleButton("##sw", ImVec2(w, h));
+    if (ImGui::IsItemClicked())
+        *v = !*v;
+    const bool hovered = ImGui::IsItemHovered();
+
+    const float r = h * 0.5f;
+    ImU32 track = *v
+        ? ImGui::ColorConvertFloat4ToU32(acc)
+        : IM_COL32(55, 55, 62, 255);
+    if (hovered && !*v) track = IM_COL32(70, 70, 80, 255);
+    dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), track, r);
+
+    const float knob = h - 4.f;
+    const float kx = *v ? (p.x + w - knob - 2.f) : (p.x + 2.f);
+    dl->AddCircleFilled(ImVec2(kx + knob * 0.5f, p.y + h * 0.5f), knob * 0.5f,
+        IM_COL32(245, 245, 248, 255));
+
+    ImGui::PopID();
+    return ImGui::IsItemClicked();
+}
+
+// toggle + optional small color square on the right of label
+bool Renderer::ToggleRow(const char* label, bool* v, float* color) {
+    ImGui::PushID(label);
+    const float h  = ImGui::GetFrameHeight() * 0.90f;
+    const float sw = h * 1.80f;
+    const ImVec4 acc(cfg.accentColor[0], cfg.accentColor[1], cfg.accentColor[2], 1.f);
+
+    // full-width group: text ... [color] [switch]
+    const float rowStart = ImGui::GetCursorPosX();
+    const float rowW = ImGui::GetContentRegionAvail().x;
+
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(label);
+
+    if (color) {
+        ImGui::SameLine(0.f, 8.f);
+        ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 2.f);
+        ImGui::ColorEdit4("##c", color,
+            ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoLabel |
+            ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_NoSidePreview);
+    }
+
+    // place switch at right edge of current content region
+    ImGui::SameLine(rowStart + rowW - sw);
+    ImVec2 p = ImGui::GetCursorScreenPos();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImGui::InvisibleButton("##sw", ImVec2(sw, h));
+    if (ImGui::IsItemClicked())
+        *v = !*v;
+    const bool hovered = ImGui::IsItemHovered();
+    const float rad = h * 0.5f;
+    ImU32 track = *v ? ImGui::ColorConvertFloat4ToU32(acc) : IM_COL32(55, 55, 62, 255);
+    if (hovered && !*v) track = IM_COL32(70, 70, 80, 255);
+    dl->AddRectFilled(p, ImVec2(p.x + sw, p.y + h), track, rad);
+    const float knob = h - 4.f;
+    const float kx = *v ? (p.x + sw - knob - 2.f) : (p.x + 2.f);
+    dl->AddCircleFilled(ImVec2(kx + knob * 0.5f, p.y + h * 0.5f), knob * 0.5f,
+        IM_COL32(245, 245, 248, 255));
+
+    ImGui::PopID();
+    return false;
+}
+
+
+// -----------------------------------------------------------------------
+// Create
+// -----------------------------------------------------------------------
+bool Renderer::Create(const wchar_t* title) {
+    Destroy();
+    instance_ = GetModuleHandleW(nullptr);
+
+    WNDCLASSEXW wc{};
+    wc.cbSize        = sizeof(wc);
+    wc.style         = CS_HREDRAW | CS_VREDRAW;
+    wc.lpfnWndProc   = Renderer::WndProc;
+    wc.hInstance     = instance_;
+    wc.hCursor       = LoadCursor(nullptr, IDC_ARROW);
+    wc.lpszClassName = kClassName;
+
+    if (!RegisterClassExW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS)
+        return false;
+
+    width_  = GetSystemMetrics(SM_CXSCREEN);
+    height_ = GetSystemMetrics(SM_CYSCREEN);
+
+    hwnd_ = CreateWindowExW(
+        WS_EX_TOPMOST | WS_EX_TRANSPARENT | WS_EX_LAYERED |
+        WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,  // NOACTIVATE: не крадём фокус у CS2
+        kClassName, title ? title : L"Silenzio", WS_POPUP,
+        0, 0, width_, height_, nullptr, nullptr, instance_, this);
+    if (!hwnd_) return false;
+
+    // Magenta colorkey: RGB(255,0,255) не встречается в imgui UI,
+    // поэтому прозрачные области (где D3D не рисует) становятся сквозными.
+    // EndFrame ClearRenderTargetView очищает в {0,0,0,0} — RGBA(0,0,0,0).
+    // Чтобы colorkey сработал, очищаем в магенту.
+    SetLayeredWindowAttributes(hwnd_, RGB(255, 0, 255), 0, LWA_COLORKEY);
+    ShowWindow(hwnd_, SW_SHOW);
+    UpdateWindow(hwnd_);
+
+    if (!InitD3D()) { Log("D3D11 init failed"); return false; }
+
+    IMGUI_CHECKVERSION();
+    ImGui::CreateContext();
+    ImGuiIO& io = ImGui::GetIO();
+    io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+    io.IniFilename  = nullptr;
+
+    static const ImWchar textRanges[] = { 0x0020,0x00FF, 0x0400,0x04FF, 0 };
+    static const ImWchar iconRanges[] = { 0xE000, 0xF8FF, 0 };
+
+    const char* regPath  = FirstExisting(kRegularCandidates);
+    const char* boldPath = FirstExisting(kBoldCandidates);
+    const char* iconPath = FirstExisting(kIconCandidates);
+
+    // body — larger + denser
+    {
+        ImFontConfig fc;
+        fc.OversampleH = 3; fc.OversampleV = 3;
+        fc.RasterizerMultiply = 1.22f;
+        if (regPath) {
+            fontBody_ = io.Fonts->AddFontFromFileTTF(regPath, 18.f, &fc, textRanges);
+            Log("Regular: %s", regPath);
+        }
+        if (!fontBody_) {
+            Log("Roboto-Regular missing — default");
+            fontBody_ = io.Fonts->AddFontDefault();
+        }
+        if (iconPath) {
+            ImFontConfig ic;
+            ic.OversampleH = 2; ic.OversampleV = 2;
+            ic.MergeMode = true; ic.GlyphMinAdvanceX = 18.f;
+            fontIcons_ = io.Fonts->AddFontFromFileTTF(iconPath, 16.f, &ic, iconRanges);
+            Log("Icons: %s", iconPath);
+        }
+    }
+
+    // bold tabs
+    {
+        ImFontConfig fc;
+        fc.OversampleH = 3; fc.OversampleV = 3;
+        if (boldPath) {
+            fontBold_ = io.Fonts->AddFontFromFileTTF(boldPath, 19.f, &fc, textRanges);
+            Log("Bold: %s", boldPath);
+        } else if (regPath) {
+            fc.RasterizerMultiply = 1.40f;
+            fontBold_ = io.Fonts->AddFontFromFileTTF(regPath, 19.f, &fc, textRanges);
+        }
+        if (!fontBold_) fontBold_ = fontBody_;
+        if (iconPath) {
+            ImFontConfig ic;
+            ic.OversampleH = 2; ic.OversampleV = 2;
+            ic.MergeMode = true; ic.GlyphMinAdvanceX = 19.f;
+            io.Fonts->AddFontFromFileTTF(iconPath, 17.f, &ic, iconRanges);
+        }
+    }
+
+    // title brand
+    {
+        ImFontConfig fc;
+        fc.OversampleH = 4; fc.OversampleV = 4;
+        if (boldPath)
+            fontTitle_ = io.Fonts->AddFontFromFileTTF(boldPath, 26.f, &fc, textRanges);
+        else if (regPath) {
+            fc.RasterizerMultiply = 1.45f;
+            fontTitle_ = io.Fonts->AddFontFromFileTTF(regPath, 26.f, &fc, textRanges);
+        }
+        if (!fontTitle_) fontTitle_ = fontBold_;
+    }
+
+    io.FontDefault = fontBody_;
+
+    ApplyColorPreset(cfg.colorPreset);
+    ApplyTheme(cfg.darkTheme);
+    ImGui_ImplWin32_Init(hwnd_);
+    ImGui_ImplDX11_Init(device_, ctx_);
+    running_.store(true);
+    Log("renderer up — DEL toggles menu");
+    return true;
+}
+
+// -----------------------------------------------------------------------
+// D3D
+// -----------------------------------------------------------------------
+bool Renderer::InitD3D() {
+    DXGI_SWAP_CHAIN_DESC sd{};
+    sd.BufferCount = 2;
+    sd.BufferDesc.Width  = (UINT)width_;
+    sd.BufferDesc.Height = (UINT)height_;
+    // BGRA required for DWM compositing transparency (DWM expects B8G8R8A8)
+    sd.BufferDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    sd.BufferDesc.RefreshRate.Numerator   = 60;
+    sd.BufferDesc.RefreshRate.Denominator = 1;
+    sd.Flags        = DXGI_SWAP_CHAIN_FLAG_ALLOW_MODE_SWITCH;
+    sd.BufferUsage  = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+    sd.OutputWindow = hwnd_;
+    sd.SampleDesc.Count = 1;
+    sd.Windowed     = TRUE;
+    sd.SwapEffect   = DXGI_SWAP_EFFECT_DISCARD;
+
+    D3D_FEATURE_LEVEL fl;
+    const D3D_FEATURE_LEVEL levels[] = { D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_0 };
+    if (FAILED(D3D11CreateDeviceAndSwapChain(nullptr, D3D_DRIVER_TYPE_HARDWARE,
+        nullptr, 0, levels, 2, D3D11_SDK_VERSION, &sd,
+        &swapchain_, &device_, &fl, &ctx_))) return false;
+    return CreateRenderTarget();
+}
+
+bool Renderer::CreateRenderTarget() {
+    ID3D11Texture2D* buf = nullptr;
+    swapchain_->GetBuffer(0, IID_PPV_ARGS(&buf));
+    if (!buf) return false;
+    device_->CreateRenderTargetView(buf, nullptr, &rtv_);
+    buf->Release();
+    return rtv_ != nullptr;
+}
+
+void Renderer::CleanupRenderTarget() {
+    if (rtv_) { rtv_->Release(); rtv_ = nullptr; }
+}
+
+void Renderer::CleanupD3D() {
+    CleanupRenderTarget();
+    if (swapchain_) { swapchain_->Release(); swapchain_ = nullptr; }
+    if (ctx_)       { ctx_->Release();       ctx_       = nullptr; }
+    if (device_)    { device_->Release();    device_    = nullptr; }
+}
+
+void Renderer::Destroy() {
+    running_.store(false);
+    if (ImGui::GetCurrentContext()) {
+        ImGui_ImplDX11_Shutdown();
+        ImGui_ImplWin32_Shutdown();
+        ImGui::DestroyContext();
+    }
+    CleanupD3D();
+    if (hwnd_) { DestroyWindow(hwnd_); hwnd_ = nullptr; }
+    if (instance_) UnregisterClassW(kClassName, instance_);
+    fontBody_ = fontBold_ = fontTitle_ = fontIcons_ = nullptr;
+}
+
+bool Renderer::Pump() {
+    MSG msg{};
+    while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+        if (msg.message == WM_QUIT) { running_.store(false); return false; }
+    }
+    return running_.load();
+}
+
+// -----------------------------------------------------------------------
+// Brand
+// -----------------------------------------------------------------------
+void Renderer::DrawBrand() {
+    ImGui::PushFont(fontTitle_);
+
+    const ImVec4 red = ImVec4(cfg.accentColor[0], cfg.accentColor[1],
+                              cfg.accentColor[2], 1.f);
+    const ImVec4 white = cfg.darkTheme
+        ? ImVec4(0.96f, 0.96f, 0.98f, 1.f)
+        : ImVec4(0.12f, 0.12f, 0.14f, 1.f);
+
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImVec2 pos = ImGui::GetCursorScreenPos();
+    const float sz = ImGui::GetFontSize();
+
+    const char* part1 = "SILEN";
+    const char* part2 = "ZIO";
+    ImVec2 s1 = ImGui::CalcTextSize(part1);
+    ImVec2 s2 = ImGui::CalcTextSize(part2);
+
+    dl->AddText(pos, ImGui::ColorConvertFloat4ToU32(red), part1);
+    dl->AddText(ImVec2(pos.x + s1.x, pos.y),
+                ImGui::ColorConvertFloat4ToU32(white), part2);
+
+    ImGui::Dummy(ImVec2(s1.x + s2.x + 4.f, sz));
+    ImGui::PopFont();
+}
+
+// -----------------------------------------------------------------------
+// Header tabs
+// -----------------------------------------------------------------------
+void Renderer::DrawHeaderTabs(bool ru, float fillW) {
+    struct TabDef { const char* icon; const char* nameRU; const char* nameEN; };
+    static const TabDef tabs[] = {
+        { ICON_FA_CROSSHAIR, "Аимбот",    "Aimbot"    },
+        { ICON_FA_EYE,       "Визуал",    "Visual"    },
+        { ICON_FA_BOLT,      "Разное",    "Misc"      },
+        { ICON_FA_SHIRT,     "Инвентарь", "Inventory" },
+    };
+    constexpr int kTabCount = 4;
+    const float gap = 4.f;
+    const float tabW = (fillW > 0.f)
+        ? (fillW - gap * (kTabCount - 1)) / float(kTabCount)
+        : 0.f;
+
+    const ImVec4 a(cfg.accentColor[0], cfg.accentColor[1], cfg.accentColor[2], 1.f);
+
+    ImGui::PushFont(fontBold_);
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(8, 6));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,  ImVec2(gap, 0));
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 5.f);
+
+    for (int i = 0; i < kTabCount; ++i) {
+        const bool active = (cfg.activeTab == i);
+        const char* name  = ru ? tabs[i].nameRU : tabs[i].nameEN;
+        std::string label = std::string(tabs[i].icon) + "  " + name;
+
+        if (active) {
+            ImGui::PushStyleColor(ImGuiCol_Button,        a);
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(a.x*1.1f, a.y*1.1f, a.z*1.1f, 1.f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonActive,  ImVec4(a.x*0.85f, a.y*0.85f, a.z*0.85f, 1.f));
+            ImGui::PushStyleColor(ImGuiCol_Text,          ImVec4(1.f, 1.f, 1.f, 1.f));
+        } else {
+            ImGui::PushStyleColor(ImGuiCol_Button,        ImVec4(0.f, 0.f, 0.f, 0.f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(a.x, a.y, a.z, 0.35f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonActive,  ImVec4(a.x, a.y, a.z, 0.55f));
+            ImGui::PushStyleColor(ImGuiCol_Text,          ImVec4(0.72f, 0.72f, 0.76f, 1.f));
+        }
+
+        char id[64];
+        snprintf(id, sizeof(id), "%s##ht%d", label.c_str(), i);
+        if (ImGui::Button(id, ImVec2(tabW > 8.f ? tabW : 0.f, 0)))
+            cfg.activeTab = i;
+        ImGui::PopStyleColor(4);
+
+        if (i + 1 < kTabCount)
+            ImGui::SameLine(0.f, gap);
+    }
+
+    ImGui::PopStyleVar(3);
+    ImGui::PopFont();
+}
+
+// -----------------------------------------------------------------------
+// Toolbar
+// -----------------------------------------------------------------------
+void Renderer::DrawToolbar(bool ru) {
+    auto T = [ru](const char* a, const char* b) { return ru ? a : b; };
+
+    ImGui::PushFont(fontBold_);
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(8, 5));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,  ImVec2(4, 0));
+
+    const float btnW = ImGui::GetFrameHeight() + 8.f;
+
+    if (ImGui::Button(cfg.darkTheme ? ICON_FA_MOON : ICON_FA_SUN, ImVec2(btnW, 0))) {
+        cfg.darkTheme = !cfg.darkTheme;
+        ApplyTheme(cfg.darkTheme);
+    }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", T("Тема", "Theme"));
+    ImGui::SameLine();
+
+    if (ImGui::Button(ICON_FA_LANGUAGE, ImVec2(btnW, 0)))
+        cfg.lang = ru ? 1 : 0;
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("%s (%s)", T("Язык", "Language"), ru ? "EN" : "RU");
+    ImGui::SameLine();
+
+    if (ImGui::Button(ICON_FA_FLOPPY, ImVec2(btnW, 0))) {
+        Log("config save stub");
+        PushToast(ru ? "config saved" : "config saved", 2.f);
+    }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", T("Сохранить", "Save"));
+    ImGui::SameLine();
+
+    if (ImGui::Button(ICON_FA_FOLDER, ImVec2(btnW, 0))) {
+        Log("config load stub");
+        PushToast(ru ? "config loaded" : "config loaded", 2.f);
+    }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", T("Загрузить", "Load"));
+    ImGui::SameLine();
+
+    {
+        const bool on = searchOpen_;
+        if (on) {
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(cfg.accentColor[0], cfg.accentColor[1], cfg.accentColor[2], 1.f));
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1,1,1,1));
+        }
+        if (ImGui::Button(ICON_FA_SEARCH, ImVec2(btnW, 0))) {
+            searchOpen_ = !searchOpen_;
+            if (!searchOpen_) searchBuf_[0] = '\0';
+        }
+        if (on) ImGui::PopStyleColor(2);
+    }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", T("Поиск", "Search"));
+    ImGui::SameLine();
+
+    if (ImGui::Button(ICON_FA_GEAR, ImVec2(btnW, 0)))
+        cfg.activeTab = 4;
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", T("Настройки", "Settings"));
+    ImGui::SameLine();
+
+    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.45f, 0.08f, 0.10f, 1.f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.70f, 0.12f, 0.14f, 1.f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.55f, 0.08f, 0.10f, 1.f));
+    if (ImGui::Button(ICON_FA_POWER, ImVec2(btnW, 0))) {
+        RequestQuit();
+        PostQuitMessage(0);
+    }
+    ImGui::PopStyleColor(3);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", T("Выключить клиент", "Quit client"));
+
+    ImGui::PopStyleVar(2);
+    ImGui::PopFont();
+}
+
+// -----------------------------------------------------------------------
+// Search bar under header
+// -----------------------------------------------------------------------
+void Renderer::DrawSearchBar(bool ru) {
+    auto T = [ru](const char* a, const char* b) { return ru ? a : b; };
+
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 6.f);
+    ImGui::SetNextItemWidth(-1.f);
+    ImGui::PushFont(fontBody_);
+    if (ImGui::InputTextWithHint("##search",
+            T("Поиск функций...", "Search features..."),
+            searchBuf_, sizeof(searchBuf_))) {
+        // live filter — PassSearch reads searchBuf_
+    }
+    if (ImGui::IsWindowAppearing())
+        ImGui::SetKeyboardFocusHere(-1);
+    ImGui::PopFont();
+    ImGui::PopStyleVar();
+}
+
+// -----------------------------------------------------------------------
+// Watermark (always, outside menu)
+// -----------------------------------------------------------------------
+void Renderer::DrawWatermark() {
+    if (!cfg.showWatermark) return;
+
+    const float fps = ImGui::GetIO().Framerate;
+    // ping stub — real value needs game read; show placeholder
+    const int ping = 0;
+
+    char timeBuf[16];
+    {
+        time_t now = time(nullptr);
+        tm t{};
+#if defined(_MSC_VER)
+        localtime_s(&t, &now);
+#else
+        localtime_s(&t, &now); // mingw-w64
+#endif
+        std::snprintf(timeBuf, sizeof(timeBuf), "%02d:%02d:%02d", t.tm_hour, t.tm_min, t.tm_sec);
+    }
+
+    char line[160];
+    std::snprintf(line, sizeof(line), "SILENZIO  |  %s  |  FPS %.0f  |  ping %d  |  %s",
+        cfg.watermarkNick[0] ? cfg.watermarkNick : "player",
+        fps, ping, timeBuf);
+
+    ImGui::SetNextWindowBgAlpha(0.0f);
+    ImGui::SetNextWindowPos(ImVec2(12.f, 10.f), ImGuiCond_Always);
+    ImGui::PushFont(fontBold_);
+    ImGui::Begin("##wm", nullptr,
+        ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs |
+        ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoNav |
+        ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing |
+        ImGuiWindowFlags_NoBackground);
+
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImVec2 p = ImGui::GetCursorScreenPos();
+    // subtle shadow
+    dl->AddText(ImVec2(p.x + 1, p.y + 1), IM_COL32(0, 0, 0, 160), line);
+    const ImU32 accent = ImGui::ColorConvertFloat4ToU32(
+        ImVec4(cfg.accentColor[0], cfg.accentColor[1], cfg.accentColor[2], 1.f));
+    // "SILENZIO" accent — draw whole line in soft white, brand tint via prefix length
+    dl->AddText(p, IM_COL32(230, 230, 235, 230), line);
+    // recolor first word
+    dl->AddText(p, accent, "SILENZIO");
+    ImGui::Dummy(ImGui::CalcTextSize(line));
+
+    ImGui::End();
+    ImGui::PopFont();
+}
+
+// -----------------------------------------------------------------------
+// Toasts top-right
+// -----------------------------------------------------------------------
+void Renderer::DrawToasts() {
+    const float dt = ImGui::GetIO().DeltaTime;
+    const float pad = 12.f;
+    float y = pad;
+
+    ImGui::PushFont(fontBody_);
+    for (int i = 0; i < kMaxToasts; ++i) {
+        Toast& t = toasts_[i];
+        if (!t.active) continue;
+        t.life -= dt;
+        if (t.life <= 0.f) { t.active = false; continue; }
+
+        const float alpha = (std::min)(1.f, t.life / 0.35f); // fade last 0.35s
+        ImVec2 textSz = ImGui::CalcTextSize(t.text);
+        const float w = textSz.x + 28.f;
+        const float h = textSz.y + 16.f;
+        const float x = (float)width_ - w - pad;
+
+        ImGui::SetNextWindowPos(ImVec2(x, y), ImGuiCond_Always);
+        ImGui::SetNextWindowSize(ImVec2(w, h));
+        ImGui::SetNextWindowBgAlpha(0.88f * alpha);
+
+        char wid[32];
+        snprintf(wid, sizeof(wid), "##toast%d", i);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 6.f);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(12, 8));
+        ImGui::PushStyleColor(ImGuiCol_WindowBg,
+            ImVec4(0.08f, 0.08f, 0.10f, 0.92f * alpha));
+        ImGui::PushStyleColor(ImGuiCol_Border,
+            ImVec4(cfg.accentColor[0], cfg.accentColor[1], cfg.accentColor[2], 0.7f * alpha));
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.95f, 0.95f, 0.97f, alpha));
+
+        ImGui::Begin(wid, nullptr,
+            ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs |
+            ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoSavedSettings |
+            ImGuiWindowFlags_NoFocusOnAppearing);
+        ImGui::TextUnformatted(t.text);
+        ImGui::End();
+
+        ImGui::PopStyleColor(3);
+        ImGui::PopStyleVar(2);
+        y += h + 8.f;
+    }
+    ImGui::PopFont();
+}
+
+// -----------------------------------------------------------------------
+// Tabs content
+// -----------------------------------------------------------------------
+void Renderer::DrawTabAimbot(bool ru) {
+    auto T = [ru](const char* a, const char* b) { return ru ? a : b; };
+
+    ImGui::Columns(2, "aim_cols", false);
+    ImGui::SetColumnWidth(0, 200.f);
+
+    if (PassSearch(T("Основное", "Main")) || PassSearch(T("Включить", "Enable"))) {
+        SectionHeader(T("Основное", "Main"));
+        if (PassSearch(T("Включить", "Enable")))
+            ImGui::Checkbox(T("Включить", "Enable"), &cfg.aimbotEnabled);
+    }
+
+    if (PassSearch(T("Фильтры", "Filters")) || PassSearch(T("враг", "Enem")) || PassSearch(T("види", "Visib"))) {
+        SectionHeader(T("Фильтры", "Filters"));
+        static bool onlyVisible = true, onlyEnemy = true;
+        if (PassSearch(T("Только враги", "Enemies only")))
+            ImGui::Checkbox(T("Только враги", "Enemies only"), &onlyEnemy);
+        if (PassSearch(T("Только видимые", "Visible only")))
+            ImGui::Checkbox(T("Только видимые", "Visible only"), &onlyVisible);
+    }
+
+    if (PassSearch(T("Калибровка", "Calibration")) || PassSearch("OK")) {
+        SectionHeader(T("Калибровка", "Calibration"));
+        ImGui::TextColored(ImVec4(0.35f, 0.90f, 0.35f, 1.f),
+            T("Статус: ОК", "Status: OK"));
+    }
+
+    ImGui::NextColumn();
+
+    if (PassSearch(T("Плавность", "Smooth")) || PassSearch("FOV") || PassSearch(T("Хитбокс", "Hitbox"))) {
+        SectionHeader(T("Параметры", "Parameters"));
+        if (PassSearch(T("Плавность", "Smooth"))) {
+            ImGui::SetNextItemWidth(-1.f);
+            ImGui::SliderFloat(T("Плавность##a", "Smooth##a"), &cfg.aimbotSmooth, 1.f, 20.f, "%.1f");
+        }
+        if (PassSearch("FOV")) {
+            ImGui::SetNextItemWidth(-1.f);
+            ImGui::SliderFloat("FOV##a", &cfg.aimbotFov, 0.5f, 30.f, "%.2f");
+        }
+        if (PassSearch(T("Хитбокс", "Hitbox"))) {
+            ImGui::Text("%s", T("Хитбокс", "Hitbox"));
+            static int hitbox = 0;
+            ImGui::SetNextItemWidth(-1.f);
+            ImGui::Combo("##hb", &hitbox,
+                ru ? "Голова\0Шея\0Грудь\0Пупок\0" : "Head\0Neck\0Chest\0Stomach\0");
+        }
+    }
+
+    if (PassSearch(T("Отдача", "Recoil")) || PassSearch(T("Компенса", "Compens"))) {
+        SectionHeader(T("Отдача", "Recoil"));
+        static float recoilComp = 100.f;
+        static bool  recoilAuto = true;
+        if (PassSearch(T("Компенсация", "Compensation")))
+            ImGui::SliderFloat(T("Компенсация", "Compensation"), &recoilComp, 0.f, 100.f, "%.0f%%");
+        if (PassSearch(T("Автоматически", "Automatic")))
+            ImGui::Checkbox(T("Автоматически", "Automatic"), &recoilAuto);
+    }
+
+    if (PassSearch(T("Задержка", "Delay")) || PassSearch(T("Смена", "Switch"))) {
+        SectionHeader(T("Задержка", "Delay"));
+        static float switchDelay = 70.f;
+        ImGui::SliderFloat(T("Смена цели", "Switch target"), &switchDelay, 0.f, 500.f, "%.0fms");
+    }
+
+    ImGui::Columns(1);
+}
+
+void Renderer::DrawEspPreview(bool ru) {
+    auto T = [ru](const char* a, const char* b) { return ru ? a : b; };
+    static p3d::CharacterPreview preview;
+    static p3d::D3D11PreviewTexture texture;
+    static bool modelLookupDone = false;
+    static bool stockModelLoaded = false;
+
+    if (!modelLookupDone) {
+        modelLookupDone = true;
+        const char* candidates[] = {
+            "Resources/cs2_standard.obj",
+            "CS2/Resources/cs2_standard.obj",
+            ".\\Resources\\cs2_standard.obj",
+            nullptr
+        };
+        for (int i = 0; candidates[i]; ++i) {
+            if (FileExists(candidates[i]) && preview.loadObj(candidates[i])) {
+                stockModelLoaded = true;
+                break;
+            }
+        }
+    }
+
+    ImGui::BeginChild("##esp_preview", ImVec2(0, 0), true, ImGuiWindowFlags_NoScrollWithMouse);
+    ImGui::PushFont(fontBold_);
+    ImGui::TextUnformatted(T("Превью", "Preview"));
+    ImGui::PopFont();
+    ImGui::Separator();
+
+    ImVec2 avail = ImGui::GetContentRegionAvail();
+    if (avail.x < 100.f) avail.x = 100.f;
+    if (avail.y < 160.f) avail.y = 160.f;
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImVec2 panelMin = ImGui::GetCursorScreenPos();
+    dl->AddRectFilled(panelMin, ImVec2(panelMin.x + avail.x, panelMin.y + avail.y),
+                      IM_COL32(28, 28, 32, 255), 6.f);
+
+    preview.setAutoRotate(true);
+    p3d::drawCharacterPreview("esp-preview-3d", preview, texture, device_, ctx_, avail, 384.f, true);
+    const ImVec2 canvasMin = ImGui::GetItemRectMin();
+    const float bw = avail.x * 0.60f;
+    const float bh = avail.y * 0.80f;
+    const float bx = canvasMin.x + (avail.x - bw) * 0.5f;
+    const float by = canvasMin.y + (avail.y - bh) * 0.55f;
+
+    if (cfg.espBox || cfg.espEnabled) {
+        const ImU32 col = ImGui::ColorConvertFloat4ToU32(ImVec4(
+            cfg.espBoxColor[0], cfg.espBoxColor[1], cfg.espBoxColor[2], 1.f));
+        dl->AddRect(ImVec2(bx, by), ImVec2(bx + bw, by + bh), col, 0.f, 0, 2.f);
+    }
+    if (cfg.espHealth) {
+        const float hx = bx - 8.f;
+        dl->AddRectFilled(ImVec2(hx, by), ImVec2(hx + 4.f, by + bh), IM_COL32(20, 20, 22, 220));
+        dl->AddRectFilled(ImVec2(hx, by + bh * 0.25f), ImVec2(hx + 4.f, by + bh), IM_COL32(40, 200, 70, 255));
+    }
+    if (cfg.espName) {
+        const char* nick = cfg.watermarkNick[0] ? cfg.watermarkNick : "enemy";
+        const ImVec2 ns = ImGui::CalcTextSize(nick);
+        dl->AddText(ImVec2(bx + (bw - ns.x) * 0.5f, by - ns.y - 4.f),
+            ImGui::ColorConvertFloat4ToU32(ImVec4(cfg.espNameColor[0], cfg.espNameColor[1], cfg.espNameColor[2], 1.f)), nick);
+    }
+    if (cfg.espWeapon) {
+        const char* weapon = "AK-47";
+        const ImVec2 ws = ImGui::CalcTextSize(weapon);
+        dl->AddText(ImVec2(bx + (bw - ws.x) * 0.5f, by + bh + 4.f),
+            ImGui::ColorConvertFloat4ToU32(ImVec4(cfg.espWeaponColor[0], cfg.espWeaponColor[1], cfg.espWeaponColor[2], 1.f)), weapon);
+    }
+    if (cfg.espDistance)
+        dl->AddText(ImVec2(bx + bw + 6.f, by), IM_COL32(200, 200, 210, 230), "18m");
+
+    if (cfg.espSkeleton && !stockModelLoaded) {
+        const ImU32 sc = ImGui::ColorConvertFloat4ToU32(ImVec4(
+            cfg.espSkelColor[0], cfg.espSkelColor[1], cfg.espSkelColor[2], 1.f));
+        const float cx = bx + bw * 0.5f, headY = by + bh * 0.12f;
+        const float hipY = by + bh * 0.52f, footY = by + bh * 0.92f, armY = by + bh * 0.28f;
+        dl->AddCircle(ImVec2(cx, headY), bw * 0.10f, sc, 0, 1.5f);
+        dl->AddLine(ImVec2(cx, headY + bw * 0.10f), ImVec2(cx, hipY), sc, 1.5f);
+        dl->AddLine(ImVec2(cx - bw * 0.28f, armY), ImVec2(cx + bw * 0.28f, armY), sc, 1.5f);
+        dl->AddLine(ImVec2(cx, hipY), ImVec2(cx - bw * 0.22f, footY), sc, 1.5f);
+        dl->AddLine(ImVec2(cx, hipY), ImVec2(cx + bw * 0.22f, footY), sc, 1.5f);
+    }
+    if (cfg.espHead) {
+        const float cx = bx + bw * 0.5f, headY = by + bh * 0.10f;
+        dl->AddCircleFilled(ImVec2(cx, headY), 4.f, IM_COL32(80, 200, 255, 255));
+    }
+    if (!stockModelLoaded) {
+        const char* note = T("OBJ персонажа не найден: Resources/cs2_standard.obj", "Player OBJ not found: Resources/cs2_standard.obj");
+        dl->AddText(ImVec2(panelMin.x + 6.f, panelMin.y + avail.y - ImGui::GetTextLineHeightWithSpacing()),
+                    IM_COL32(230, 190, 110, 230), note);
+    }
+    ImGui::EndChild();
+}
+
+void Renderer::DrawEspEnemies(bool ru) {
+    auto T = [ru](const char* a, const char* b) { return ru ? a : b; };
+
+    // master row
+    if (PassSearch(T("Включить", "Enable")) || PassSearch("ESP"))
+        ToggleRow(T("Включить ESP", "Enable ESP"), &cfg.espEnabled);
+    cfg.showEsp = cfg.espEnabled;
+
+    if (PassSearch(T("Только враги", "Only enemy")))
+        ToggleRow(T("Только враги", "Only enemy"), &cfg.espOnlyEnemy);
+    if (PassSearch(T("Только видимые", "Only visible")))
+        ToggleRow(T("Только видимые", "Only visible"), &cfg.espOnlyVisible);
+
+    ImGui::Spacing();
+    ImGui::PushFont(fontBold_);
+    ImGui::TextDisabled(T("Игрок", "Player"));
+    ImGui::PopFont();
+    ImGui::Separator();
+
+    if (PassSearch(T("Рамка", "Box")))
+        ToggleRow(T("Рамка", "Box"), &cfg.espBox, cfg.espBoxColor);
+    if (PassSearch(T("Скелет", "Skeleton")))
+        ToggleRow(T("Скелет", "Skeleton"), &cfg.espSkeleton, cfg.espSkelColor);
+    if (PassSearch(T("Голова", "Head")))
+        ToggleRow(T("Голова", "Head"), &cfg.espHead);
+
+    ImGui::Spacing();
+    ImGui::PushFont(fontBold_);
+    ImGui::TextDisabled(T("Инфо", "Player info"));
+    ImGui::PopFont();
+    ImGui::Separator();
+
+    if (PassSearch(T("Здоровье", "Health")))
+        ToggleRow(T("Здоровье", "Health"), &cfg.espHealth);
+    if (PassSearch(T("Оружие", "Weapon")))
+        ToggleRow(T("Оружие", "Weapon"), &cfg.espWeapon, cfg.espWeaponColor);
+    if (PassSearch(T("Ник", "Name")))
+        ToggleRow(T("Ник", "Name"), &cfg.espName, cfg.espNameColor);
+    if (PassSearch(T("Броня", "Armor")))
+        ToggleRow(T("Броня", "Armor"), &cfg.espArmor);
+    if (PassSearch(T("Дистанция", "Distance")))
+        ToggleRow(T("Дистанция", "Distance"), &cfg.espDistance);
+    if (PassSearch(T("Флеш", "Flash")))
+        ToggleRow(T("Флеш", "Flash progress"), &cfg.espFlash);
+    if (PassSearch(T("Дефуз", "Defuser")))
+        ToggleRow(T("Дефузер", "Defuser"), &cfg.espDefuser);
+    if (PassSearch(T("Бомба", "Bomb")))
+        ToggleRow(T("Бомба", "Bomb"), &cfg.espBomb);
+    if (PassSearch(T("Гранат", "Grenade")))
+        ToggleRow(T("Гранаты", "Grenades"), &cfg.espGrenades);
+}
+
+void Renderer::DrawEspWeapons(bool ru) {
+    auto T = [ru](const char* a, const char* b) { return ru ? a : b; };
+
+    ToggleRow(T("Включить", "Enable"), &cfg.espWeaponWorld);
+    ImGui::Spacing();
+    ImGui::PushFont(fontBold_);
+    ImGui::TextDisabled(T("Выкинутое оружие", "Dropped weapons"));
+    ImGui::PopFont();
+    ImGui::Separator();
+
+    ToggleRow(T("Рамка", "Box"), &cfg.espWeaponBox, cfg.espWeaponWorldColor);
+    ToggleRow(T("Дистанция", "Distance"), &cfg.espWeaponDist);
+    ToggleRow(T("Иконка", "Icon"), &cfg.espWeaponIcon);
+    ToggleRow(T("Название", "Name"), &cfg.espWeaponName);
+}
+
+void Renderer::DrawChamsPanel(bool ru) {
+    auto T = [ru](const char* a, const char* b) { return ru ? a : b; };
+
+    ToggleRow(T("Включить Chams", "Enable Chams"), &cfg.chamsEnabled);
+    cfg.showChams = cfg.chamsEnabled;
+
+    ImGui::Spacing();
+    ImGui::PushFont(fontBold_);
+    ImGui::TextDisabled(T("Видимые", "Visible"));
+    ImGui::PopFont();
+    ImGui::Separator();
+    ToggleRow(T("Плоский", "Flat"), &cfg.chamsVisFlat, cfg.chamsVisColor);
+    ToggleRow(T("Затенённый", "Shaded"), &cfg.chamsVisShaded, cfg.chamsVisColor);
+    ToggleRow(T("Каркас", "Wire"), &cfg.chamsVisWire, cfg.chamsVisColor);
+    ToggleRow(T("Свечение", "Glow"), &cfg.chamsVisGlow, cfg.chamsVisColor);
+    ToggleRow(T("Металл", "Metallic"), &cfg.chamsVisMetallic, cfg.chamsVisColor);
+
+    ImGui::Spacing();
+    ImGui::PushFont(fontBold_);
+    ImGui::TextDisabled(T("За стенами", "Through walls"));
+    ImGui::PopFont();
+    ImGui::Separator();
+    ToggleRow(T("Плоский", "Flat"), &cfg.chamsOccFlat, cfg.chamsOccColor);
+    ToggleRow(T("Затенённый", "Shaded"), &cfg.chamsOccShaded, cfg.chamsOccColor);
+    ToggleRow(T("Каркас", "Wire"), &cfg.chamsOccWire, cfg.chamsOccColor);
+    ToggleRow(T("Свечение", "Glow"), &cfg.chamsOccGlow, cfg.chamsOccColor);
+    ToggleRow(T("XQZ", "XQZ"), &cfg.chamsOccXQZ, cfg.chamsOccColor);
+}
+
+void Renderer::DrawTabVisual(bool ru) {
+    // sub-tabs under header of this page
+    ImGui::PushFont(fontBold_);
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 5.f);
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(6, 0));
+    const char* subsRU[] = { "Противники", "Оружие", "Chams" };
+    const char* subsEN[] = { "Enemies", "Weapons", "Chams" };
+    if (cfg.visualSubTab < 0 || cfg.visualSubTab > 2) cfg.visualSubTab = 0;
+    for (int i = 0; i < 3; ++i) {
+        const bool on = (cfg.visualSubTab == i);
+        if (on) {
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(cfg.accentColor[0], cfg.accentColor[1], cfg.accentColor[2], 1.f));
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1,1,1,1));
+        } else {
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.12f, 0.12f, 0.14f, 1.f));
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.75f, 0.75f, 0.78f, 1.f));
+        }
+        if (ImGui::Button(ru ? subsRU[i] : subsEN[i], ImVec2(120, 0)))
+            cfg.visualSubTab = i;
+        ImGui::PopStyleColor(2);
+        if (i < 2) ImGui::SameLine();
+    }
+    ImGui::PopStyleVar(2);
+    ImGui::PopFont();
+
+    ImGui::Spacing();
+    ImGui::Separator();
+    ImGui::Spacing();
+
+    // left controls + right preview (for enemies / weapons)
+    if (cfg.visualSubTab == 2) {
+        // chams: full width list
+        ImGui::BeginChild("##chams_left", ImVec2(0, 0), false);
+        DrawChamsPanel(ru);
+        ImGui::EndChild();
+    } else {
+        const float previewW = 260.f;
+        ImGui::BeginChild("##vis_left", ImVec2(-previewW - 8.f, 0), false);
+        if (cfg.visualSubTab == 0)
+            DrawEspEnemies(ru);
+        else
+            DrawEspWeapons(ru);
+        ImGui::EndChild();
+
+        ImGui::SameLine();
+        ImGui::BeginChild("##vis_right", ImVec2(previewW, 0), false);
+        DrawEspPreview(ru);
+        ImGui::EndChild();
+    }
+}
+
+void Renderer::DrawTabMisc(bool ru) {
+    auto T = [ru](const char* a, const char* b) { return ru ? a : b; };
+
+    ImGui::Columns(2, "misc_cols", false);
+    ImGui::SetColumnWidth(0, 190.f);
+
+    if (PassSearch(T("Движение", "Movement")) || PassSearch("Bunny") || PassSearch(T("стрейф", "strafe"))) {
+        SectionHeader(T("Движение", "Movement"));
+        if (PassSearch("Bunny"))
+            ImGui::Checkbox("Bunny hop", &cfg.bhop);
+        static bool autoStrafe = false;
+        if (PassSearch(T("Автострейф", "Auto-strafe")))
+            ImGui::Checkbox(T("Автострейф", "Auto-strafe"), &autoStrafe);
+    }
+
+    if (PassSearch(T("Прочее", "Other")) || PassSearch("flash") || PassSearch("Radar")) {
+        SectionHeader(T("Прочее", "Other"));
+        if (PassSearch("flash") || PassSearch("No flash"))
+            ImGui::Checkbox("No flash", &cfg.noFlash);
+        if (PassSearch("Radar"))
+            ImGui::Checkbox("Radar hack", &cfg.radarHack);
+    }
+
+    ImGui::NextColumn();
+
+    if (PassSearch(T("Игрок", "Player"))) {
+        SectionHeader(T("Игрок", "Player"));
+        ImGui::TextDisabled(T("— скоро —", "— soon —"));
+    }
+
+    ImGui::Columns(1);
+}
+
+void Renderer::DrawTabInventory(bool ru) {
+    auto T = [ru](const char* a, const char* b) { return ru ? a : b; };
+
+    if (PassSearch(T("Скины", "Skins")) || PassSearch(T("скин", "skin"))) {
+        SectionHeader(T("Скины", "Skins"));
+        if (PassSearch(T("Скинченджер", "Skin changer")) || PassSearch("Skin"))
+            ImGui::Checkbox(T("Скинченджер", "Skin changer"), &cfg.skinChanger);
+        if (PassSearch(T("Нож", "Knife")))
+            ImGui::Checkbox(T("Смена ножа", "Knife changer"), &cfg.knifeChanger);
+    }
+
+    if (PassSearch(T("Оружие", "Weapons"))) {
+        SectionHeader(T("Оружие", "Weapons"));
+        ImGui::TextDisabled(T("— скоро —", "— soon —"));
+    }
+}
+
+void Renderer::DrawTabSettings(bool ru) {
+    auto T = [ru](const char* a, const char* b) { return ru ? a : b; };
+
+    if (PassSearch(T("Тема", "Theme"))) {
+        SectionHeader(T("Тема", "Theme"));
+        if (ImGui::RadioButton(T("Тёмная", "Dark"), cfg.darkTheme)) {
+            cfg.darkTheme = true; ApplyTheme(true);
+        }
+        ImGui::SameLine();
+        if (ImGui::RadioButton(T("Светлая", "Light"), !cfg.darkTheme)) {
+            cfg.darkTheme = false; ApplyTheme(false);
+        }
+    }
+
+    if (PassSearch(T("Палитра", "Palette")) || PassSearch("blood") || PassSearch("neon") ||
+        PassSearch("ice") || PassSearch(T("Акцент", "Accent"))) {
+        SectionHeader(T("Палитра", "Color preset"));
+
+        auto presetBtn = [&](const char* name, int id, float r, float g, float b) {
+            const bool on = (cfg.colorPreset == id);
+            if (on) {
+                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(r, g, b, 1.f));
+                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1,1,1,1));
+            }
+            if (ImGui::Button(name, ImVec2(100, 28))) {
+                ApplyColorPreset(id);
+                PushToast(name, 1.5f);
+            }
+            if (on) ImGui::PopStyleColor(2);
+        };
+
+        presetBtn("blood", 1, 0.90f, 0.16f, 0.18f); ImGui::SameLine();
+        presetBtn("neon",  2, 0.15f, 0.85f, 0.40f); ImGui::SameLine();
+        presetBtn("ice",   3, 0.30f, 0.60f, 0.95f);
+
+        ImGui::Spacing();
+        ImGui::TextUnformatted(T("Свой акцент", "Custom accent"));
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4, 3));
+        if (ImGui::ColorEdit4("##accent", cfg.accentColor,
+                ImGuiColorEditFlags_NoInputs |
+                ImGuiColorEditFlags_AlphaBar |
+                ImGuiColorEditFlags_NoSidePreview |
+                ImGuiColorEditFlags_DisplayHex)) {
+            cfg.colorPreset = 0;
+            ApplyAccent();
+        }
+        ImGui::PopStyleVar();
+        ImGui::SameLine();
+        ImGui::TextDisabled(T("(GUI + ESP/Chams через preset)", "(GUI + ESP/Chams via preset)"));
+    }
+
+    if (PassSearch(T("Watermark", "Watermark")) || PassSearch("watermark") || PassSearch(T("Ник", "Nick"))) {
+        SectionHeader("Watermark");
+        ImGui::Checkbox(T("Показать watermark", "Show watermark"), &cfg.showWatermark);
+        ImGui::SetNextItemWidth(180.f);
+        ImGui::InputText(T("Ник##wm", "Nick##wm"), cfg.watermarkNick, sizeof(cfg.watermarkNick));
+    }
+
+    if (PassSearch(T("Язык", "Language"))) {
+        SectionHeader(T("Язык", "Language"));
+        if (ImGui::RadioButton("RU", cfg.lang == 0)) cfg.lang = 0;
+        ImGui::SameLine();
+        if (ImGui::RadioButton("EN", cfg.lang == 1)) cfg.lang = 1;
+    }
+
+    if (PassSearch(T("Конфиг", "Config")) || PassSearch("save") || PassSearch("load")) {
+        SectionHeader(T("Конфиг", "Config"));
+        if (ImGui::Button(T("Сохранить", "Save"), ImVec2(140, 30))) {
+            Log("config save stub");
+            PushToast("config saved", 2.f);
+        }
+        ImGui::SameLine();
+        if (ImGui::Button(T("Загрузить", "Load"), ImVec2(140, 30))) {
+            Log("config load stub");
+            PushToast("config loaded", 2.f);
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("offset outdated", ImVec2(150, 30)))
+            PushToast("offset outdated", 2.f);
+    }
+
+}
+
+// -----------------------------------------------------------------------
+// DrawMenu
+// -----------------------------------------------------------------------
+void Renderer::DrawMenu() {
+    const bool ru = (cfg.lang == 0);
+
+    if (!themeApplied_ || lastDark_ != cfg.darkTheme)
+        ApplyTheme(cfg.darkTheme);
+
+    ImGui::SetNextWindowSize(ImVec2(980, 540), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowPos(ImVec2(40, 40),    ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSizeConstraints(ImVec2(760, 400), ImVec2(1400, 900));
+
+    ImGui::Begin("##sil_main", nullptr,
+        ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoTitleBar);
+
+    const float gapMid = 14.f;
+    const float btnW   = ImGui::GetFrameHeight() + 8.f;
+    const float icoGap = 4.f;
+    const float iconRowW = btnW * 7 + icoGap * 6; // +power
+
+    const float brandStart = ImGui::GetCursorPosX();
+    DrawBrand();
+    const float brandW = ImGui::GetItemRectSize().x;
+
+    const float contentMaxX = ImGui::GetWindowContentRegionMax().x;
+    const float tabsStartX  = brandStart + brandW + gapMid;
+    const float tabsEndX    = contentMaxX - iconRowW - gapMid;
+    float fillW = tabsEndX - tabsStartX;
+    if (fillW < 200.f) fillW = 200.f;
+
+    ImGui::SameLine(tabsStartX);
+    DrawHeaderTabs(ru, fillW);
+
+    ImGui::SameLine(contentMaxX - iconRowW);
+    DrawToolbar(ru);
+
+    if (searchOpen_) {
+        ImGui::Spacing();
+        DrawSearchBar(ru);
+    }
+
+    ImGui::Spacing();
+    ImGui::Separator();
+    ImGui::Spacing();
+
+    if (cfg.activeTab < 0 || cfg.activeTab > 4)
+        cfg.activeTab = 0;
+
+    ImGui::PushFont(fontBody_);
+    switch (cfg.activeTab) {
+    case 0: DrawTabAimbot(ru);    break;
+    case 1: DrawTabVisual(ru);    break;
+    case 2: DrawTabMisc(ru);      break;
+    case 3: DrawTabInventory(ru); break;
+    case 4: DrawTabSettings(ru);  break;
+    default: break;
+    }
+    ImGui::PopFont();
+
+    ImGui::End();
+}
+
+// -----------------------------------------------------------------------
+// BeginFrame / EndFrame
+// -----------------------------------------------------------------------
+void Renderer::BeginFrame() {
+    ImGui_ImplDX11_NewFrame();
+    ImGui_ImplWin32_NewFrame();
+    ImGui::NewFrame();
+
+    // always: watermark + toasts (menu or not)
+    DrawWatermark();
+    DrawToasts();
+
+    if (cfg.showMenu) {
+        // меню открыто: убираем WS_EX_TRANSPARENT чтобы получать ввод,
+        // убираем WS_EX_NOACTIVATE чтобы SetForegroundWindow сработал
+        LONG_PTR ex = GetWindowLongPtrW(hwnd_, GWL_EXSTYLE);
+        ex &= ~(WS_EX_TRANSPARENT | WS_EX_NOACTIVATE);
+        SetWindowLongPtrW(hwnd_, GWL_EXSTYLE, ex);
+        SetForegroundWindow(hwnd_);
+
+        // показываем курсор только при переходе closed→open
+        if (!menuWasOpen_) {
+            while (ShowCursor(TRUE) < 0) {}
+            menuWasOpen_ = true;
+        }
+
+        DrawMenu();
+    } else {
+        // меню закрыто: возвращаем прозрачность и неактивность
+        LONG_PTR ex = GetWindowLongPtrW(hwnd_, GWL_EXSTYLE);
+        ex |= WS_EX_TRANSPARENT | WS_EX_NOACTIVATE;
+        SetWindowLongPtrW(hwnd_, GWL_EXSTYLE, ex);
+
+        // прячем курсор только при переходе open→closed
+        if (menuWasOpen_) {
+            while (ShowCursor(FALSE) >= 0) {}
+            menuWasOpen_ = false;
+        }
+    }
+}
+
+void Renderer::EndFrame() {
+    ImGui::Render();
+    // магента = colorkey → эти пиксели становятся прозрачными через LWA_COLORKEY
+    const float clear[4] = { 1.f, 0.f, 1.f, 1.f };
+    ctx_->OMSetRenderTargets(1, &rtv_, nullptr);
+    ctx_->ClearRenderTargetView(rtv_, clear);
+    ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
+    swapchain_->Present(1, 0);
+}
+
+// -----------------------------------------------------------------------
+// WndProc
+// -----------------------------------------------------------------------
+LRESULT CALLBACK Renderer::WndProc(HWND hwnd, UINT msg,
+                                    WPARAM wParam, LPARAM lParam) {
+    if (ImGui_ImplWin32_WndProcHandler(hwnd, msg, wParam, lParam)) return true;
+    Renderer* self = nullptr;
+    if (msg == WM_NCCREATE) {
+        auto* cs = reinterpret_cast<CREATESTRUCTW*>(lParam);
+        self = static_cast<Renderer*>(cs->lpCreateParams);
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
+    } else {
+        self = reinterpret_cast<Renderer*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+    }
+    switch (msg) {
+    case WM_SIZE:
+        if (self && self->device_ && wParam != SIZE_MINIMIZED) {
+            self->CleanupRenderTarget();
+            self->swapchain_->ResizeBuffers(0, LOWORD(lParam), HIWORD(lParam),
+                DXGI_FORMAT_UNKNOWN, 0);
+            self->CreateRenderTarget();
+            self->width_  = LOWORD(lParam);
+            self->height_ = HIWORD(lParam);
+        }
+        return 0;
+    case WM_KEYDOWN:
+        if (self && wParam == VK_DELETE)
+            self->cfg.showMenu = !self->cfg.showMenu;
+        return 0;
+    case WM_DESTROY:
+        if (self) self->running_.store(false);
+        PostQuitMessage(0);
+        return 0;
+    default: break;
+    }
+    return DefWindowProcW(hwnd, msg, wParam, lParam);
+}
+
+} // namespace Silenzio

@@ -1,0 +1,11 @@
+build/
+cmake-build-*/
+.vs/
+.idea/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+*.exe
+*.dll
+*.pdb
+*.log

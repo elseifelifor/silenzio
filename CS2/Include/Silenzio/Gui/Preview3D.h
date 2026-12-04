@@ -1,0 +1,60 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+
+namespace p3d {
+
+// Input collected by the caller (e.g. from ImGui) for one frame.
+struct Input {
+    float dragX = 0.0f;  // mouse delta in pixels while dragging
+    float dragY = 0.0f;
+    float wheel = 0.0f;  // wheel delta
+};
+
+// Self-contained 3D character preview widget.
+//
+// Renders a shaded, skeleton-rigged character into a CPU buffer of RGBA8
+// pixels. No Direct3D, no ImGui, no game data: the caller decides how to
+// present the pixels. Rotation and zoom are handled internally.
+class CharacterPreview {
+public:
+    CharacterPreview();
+    ~CharacterPreview();
+
+    CharacterPreview(const CharacterPreview&) = delete;
+    CharacterPreview& operator=(const CharacterPreview&) = delete;
+
+    // Output resolution in pixels. Cheap: only reallocates on change.
+    void resize(int width, int height);
+    int width() const;
+    int height() const;
+
+    // Advances the camera by the input and re-renders one frame.
+    void update(float deltaSeconds, const Input& input);
+
+    // Tightly packed RGBA8, top-down, row-major, width * height * 4 bytes.
+    const std::uint8_t* pixels() const;
+    std::size_t pixelBytes() const;
+
+    // Loads triangle geometry from a Wavefront OBJ file. Geometry is normalized
+    // to the preview height; OBJ materials and texture maps are not loaded.
+    bool loadObj(const char* path);
+    bool hasExternalModel() const;
+
+    void resetView();
+    float zoom() const;
+    void setZoom(float distance);
+
+    void setSkeletonVisible(bool visible);
+    bool skeletonVisible() const;
+
+    void setAutoRotate(bool enabled);
+    bool autoRotate() const;
+
+private:
+    struct Impl;
+    Impl* m_impl;
+};
+
+} // namespace p3d

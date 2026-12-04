@@ -1,0 +1,206 @@
+#pragma once
+
+#include <windows.h>
+#include <d3d11.h>
+#include <atomic>
+#include <cstdint>
+#include <cstring>
+
+struct ImFont;
+
+// Font Awesome 6 solid — UTF-8 codepoints
+#define ICON_FA_MOON        "\xef\x86\x86"  // U+F186
+#define ICON_FA_SUN         "\xef\x86\x85"  // U+F185
+#define ICON_FA_GEAR        "\xef\x80\x93"  // U+F013
+#define ICON_FA_FLOPPY      "\xef\x83\x87"  // U+F0C7
+#define ICON_FA_FOLDER      "\xef\x81\xbb"  // U+F07B
+#define ICON_FA_LANGUAGE    "\xef\x86\xab"  // U+F1AB
+#define ICON_FA_CROSSHAIR   "\xef\x81\x85"  // U+F05B
+#define ICON_FA_EYE         "\xef\x81\xae"  // U+F06E
+#define ICON_FA_BOLT        "\xef\x83\xa7"  // U+F0E7
+#define ICON_FA_SHIRT       "\xef\x97\xbf"  // U+F5FF
+#define ICON_FA_SLIDERS     "\xef\x87\x9e"  // U+F1DE
+#define ICON_FA_SEARCH      "\xef\x80\x82"  // U+F002
+#define ICON_FA_POWER       "\xef\x80\x91"  // U+F011 power-off
+#define ICON_FA_USER        "\xef\x80\x87"  // U+F007
+#define ICON_FA_BONE        "\xef\x97\x8c"  // U+F5CC (approx bone/skeleton)
+
+namespace Silenzio {
+
+struct OverlayConfig {
+    bool  showMenu      = true;
+    bool  darkTheme     = true;
+
+    // ---- ESP enemies ----
+    bool  espEnabled       = false;
+    bool  espOnlyVisible   = false;
+    bool  espOnlyEnemy     = true;
+    bool  espBox           = true;
+    bool  espSkeleton      = false;
+    bool  espHead          = false;
+    bool  espHealth        = true;
+    bool  espName          = true;
+    bool  espWeapon        = true;
+    bool  espArmor         = false;
+    bool  espDistance      = true;
+    bool  espFlash         = false;
+    bool  espDefuser       = false;
+    bool  espBomb          = false;
+    bool  espGrenades      = false;
+    float espBoxColor[4]   = { 0.95f, 0.20f, 0.22f, 1.f };
+    float espSkelColor[4]  = { 1.f, 1.f, 1.f, 1.f };
+    float espNameColor[4]  = { 1.f, 1.f, 1.f, 1.f };
+    float espWeaponColor[4]= { 0.85f, 0.85f, 0.90f, 1.f };
+
+    // ---- ESP dropped weapons / world ----
+    bool  espWeaponWorld      = false;
+    bool  espWeaponBox        = true;
+    bool  espWeaponDist       = true;
+    bool  espWeaponIcon       = true;
+    bool  espWeaponName       = true;
+    float espWeaponWorldColor[4] = { 0.95f, 0.75f, 0.20f, 1.f };
+
+    // ---- Chams ----
+    bool  chamsEnabled     = false;
+    // visible
+    bool  chamsVisFlat     = false;
+    bool  chamsVisShaded   = true;
+    bool  chamsVisWire     = false;
+    bool  chamsVisGlow     = false;
+    bool  chamsVisMetallic = false;
+    float chamsVisColor[4] = { 0.20f, 0.90f, 0.45f, 1.f };
+    // occluded / through walls
+    bool  chamsOccFlat     = true;
+    bool  chamsOccShaded   = false;
+    bool  chamsOccWire     = false;
+    bool  chamsOccGlow     = false;
+    bool  chamsOccXQZ      = true; // xqz style
+    float chamsOccColor[4] = { 0.90f, 0.20f, 0.25f, 1.f };
+
+    // legacy aliases used elsewhere
+    bool  showEsp       = false;
+    bool  showChams     = false;
+    float fovRadius     = 90.f;
+    float espColor[4]   = { 1.f, 0.25f, 0.25f, 1.f };
+    float chamsColor[4] = { 0.2f, 0.9f, 0.45f, 1.f };
+    int   chamsMode     = 0;
+
+    bool  aimbotEnabled = false;
+    float aimbotFov     = 5.f;
+    float aimbotSmooth  = 3.f;
+    int   aimbotBone    = 0;
+
+    bool  bhop          = false;
+    bool  radarHack     = false;
+    bool  noFlash       = false;
+
+    bool  skinChanger   = false;
+    bool  knifeChanger  = false;
+
+    int   lang          = 0; // 0=RU 1=EN
+    int   activeTab     = 0; // 0=Aimbot 1=Visual 2=Misc 3=Inventory 4=Settings
+    int   visualSubTab  = 0; // 0=enemies 1=chams 2=player weapon 3=world 4=HUD
+
+    bool  hudEnabled    = true;
+    bool  showWatermark = true;
+    char  watermarkNick[32] = "silenzio";
+
+    int   colorPreset   = 1;
+    float accentColor[4] = { 0.90f, 0.18f, 0.18f, 1.f };
+};
+
+class Renderer {
+public:
+    Renderer()  = default;
+    ~Renderer() { Destroy(); }
+
+    Renderer(const Renderer&)            = delete;
+    Renderer& operator=(const Renderer&) = delete;
+
+    bool Create(const wchar_t* title = L"Silenzio");
+    void Destroy();
+
+    bool Pump();
+    void BeginFrame();
+    void EndFrame();
+
+    bool IsRunning() const { return running_.load(); }
+    void RequestQuit()     { running_.store(false);  }
+
+    HWND                 Hwnd()   const { return hwnd_;   }
+    ID3D11Device*        Device() const { return device_; }
+    ID3D11DeviceContext* Ctx()    const { return ctx_;    }
+    int Width()  const { return width_;  }
+    int Height() const { return height_; }
+
+    OverlayConfig cfg;
+
+    void PushToast(const char* msg, float seconds = 2.f);
+
+private:
+    bool InitD3D();
+    void CleanupD3D();
+    bool CreateRenderTarget();
+    void CleanupRenderTarget();
+    void ApplyTheme(bool dark);
+    void ApplyAccent();
+    void ApplyColorPreset(int preset);
+    void DrawMenu();
+    void DrawBrand();
+    void DrawHeaderTabs(bool ru, float fillW);
+    void DrawToolbar(bool ru);
+    void DrawSearchBar(bool ru);
+    void DrawWatermark();
+    void DrawToasts();
+    void DrawTabAimbot(bool ru);
+    void DrawTabVisual(bool ru);
+    void DrawEspEnemies(bool ru);
+    void DrawEspWeapons(bool ru);
+    void DrawChamsPanel(bool ru);
+    void DrawWorldPanel(bool ru);
+    void DrawHudPanel(bool ru);
+    void DrawEspPreview(bool ru);
+    void DrawTabMisc(bool ru);
+    void DrawTabInventory(bool ru);
+    void DrawTabSettings(bool ru);
+    bool PassSearch(const char* label) const;
+    bool CompactColorEdit(const char* label, float col[4]);
+    bool ToggleSwitch(const char* label, bool* v);
+    bool ToggleRow(const char* label, bool* v, float* color = nullptr);
+
+    static LRESULT CALLBACK WndProc(HWND, UINT, WPARAM, LPARAM);
+
+    HWND                     hwnd_      = nullptr;
+    HINSTANCE                instance_  = nullptr;
+    int                      width_     = 0;
+    int                      height_    = 0;
+    std::atomic<bool>        running_   { false };
+
+    ID3D11Device*            device_    = nullptr;
+    ID3D11DeviceContext*     ctx_       = nullptr;
+    IDXGISwapChain*          swapchain_ = nullptr;
+    ID3D11RenderTargetView*  rtv_       = nullptr;
+
+    bool   themeApplied_ = false;
+    bool   lastDark_     = true;
+    bool   menuWasOpen_  = false; // для отслеживания смены состояния курсора
+
+    ImFont* fontBody_  = nullptr;
+    ImFont* fontBold_  = nullptr;
+    ImFont* fontTitle_ = nullptr;
+    ImFont* fontIcons_ = nullptr;
+
+    bool  searchOpen_ = false;
+    char  searchBuf_[64] = {};
+
+    static constexpr int kMaxToasts = 6;
+    struct Toast {
+        char  text[96];
+        float life;
+        float maxLife;
+        bool  active;
+    };
+    Toast toasts_[kMaxToasts]{};
+};
+
+} // namespace Silenzio

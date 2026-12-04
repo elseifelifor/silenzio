@@ -1,0 +1,66 @@
+cmake_minimum_required(VERSION 3.16)
+project(Silenzio LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+# Layout:
+#   <root>/CMakeLists.txt   (this file)
+#   <root>/CS2/Source/...
+#   <root>/CS2/Include/...
+#   <root>/imgui/...
+
+set(ROOT ${CMAKE_CURRENT_SOURCE_DIR})
+set(IMGUI_DIR ${ROOT}/imgui)
+
+set(IMGUI_SOURCES
+    ${IMGUI_DIR}/imgui.cpp
+    ${IMGUI_DIR}/imgui_draw.cpp
+    ${IMGUI_DIR}/imgui_tables.cpp
+    ${IMGUI_DIR}/imgui_widgets.cpp
+    ${IMGUI_DIR}/imgui_impl_win32.cpp
+    ${IMGUI_DIR}/imgui_impl_dx11.cpp
+)
+
+add_executable(Silenzio
+    ${ROOT}/CS2/Source/main.cpp
+    ${ROOT}/CS2/Include/Silenzio/Memory/Memory.cpp
+    ${ROOT}/CS2/Include/Silenzio/Gui/Gui.cpp
+    ${ROOT}/CS2/Include/Silenzio/Gui/Preview3D.cpp
+    ${ROOT}/CS2/Include/Silenzio/ESP/ESP.cpp
+    ${IMGUI_SOURCES}
+)
+
+target_include_directories(Silenzio PRIVATE
+    ${ROOT}/CS2/Include
+    ${IMGUI_DIR}
+)
+
+target_compile_definitions(Silenzio PRIVATE
+    UNICODE
+    _UNICODE
+    WIN32_LEAN_AND_MEAN
+    NOMINMAX
+)
+
+if(MSVC)
+    target_compile_options(Silenzio PRIVATE /W4 /permissive- /EHsc)
+    # console for logs
+    set_target_properties(Silenzio PROPERTIES WIN32_EXECUTABLE FALSE)
+else()
+    target_compile_options(Silenzio PRIVATE -Wall -Wextra)
+endif()
+
+target_link_libraries(Silenzio PRIVATE
+    user32 kernel32 gdi32
+    d3d11 dxgi d3dcompiler
+    dwmapi
+)
+
+# copy font next to exe for relative path ../Resources or Resources/
+add_custom_command(TARGET Silenzio POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:Silenzio>/Resources"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${ROOT}/CS2/Resources/Roboto-Regular.ttf"
+        "$<TARGET_FILE_DIR:Silenzio>/Resources/Roboto-Regular.ttf"
+)

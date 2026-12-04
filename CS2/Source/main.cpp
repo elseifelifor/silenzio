@@ -55,26 +55,36 @@ bool AttachCS2() {
 
 Silenzio::EspConfig MakeEspConfig(const Silenzio::OverlayConfig& rc) {
     Silenzio::EspConfig ec;
+    // master ESP gate — when off, Draw() early-outs and nothing is painted
     ec.enabled       = rc.espEnabled;
+    ec.onlyEnemy     = rc.espOnlyEnemy;
+    ec.onlyVisible   = rc.espOnlyVisible;
     ec.showBox       = rc.espBox;
+    ec.showSkeleton  = rc.espSkeleton;
+    ec.showHead      = rc.espHead;
     ec.showHealth    = rc.espHealth;
     ec.showName      = rc.espName;
+    ec.showWeapon    = rc.espWeapon;
+    ec.showDistance  = rc.espDistance;
+    ec.showArmor     = rc.espArmor;
     ec.showSnapline  = false;
     ec.showFovCircle = false;
     ec.fovRadius     = rc.fovRadius;
-    ec.espColor[0]   = rc.espBoxColor[0];
-    ec.espColor[1]   = rc.espBoxColor[1];
-    ec.espColor[2]   = rc.espBoxColor[2];
-    ec.espColor[3]   = rc.espBoxColor[3];
+    for (int i = 0; i < 4; ++i) {
+        ec.espColor[i]    = rc.espBoxColor[i];
+        ec.skelColor[i]   = rc.espSkelColor[i];
+        ec.nameColor[i]   = rc.espNameColor[i];
+        ec.weaponColor[i] = rc.espWeaponColor[i];
+        ec.chamsColor[i]  = rc.chamsVisColor[i];
+        ec.chamsOccColor[i] = rc.chamsOccColor[i];
+    }
+    // master chams gate
     ec.showChams     = rc.chamsEnabled;
-    ec.chamsColor[0] = rc.chamsVisColor[0];
-    ec.chamsColor[1] = rc.chamsVisColor[1];
-    ec.chamsColor[2] = rc.chamsVisColor[2];
-    ec.chamsColor[3] = rc.chamsVisColor[3];
-    if      (rc.chamsVisGlow) ec.chamsMode = 0;
-    else if (rc.chamsVisFlat) ec.chamsMode = 1;
-    else if (rc.chamsVisWire) ec.chamsMode = 2;
-    else                      ec.chamsMode = 0;
+    if      (rc.chamsVisGlow)     ec.chamsMode = 0;
+    else if (rc.chamsVisFlat)     ec.chamsMode = 1;
+    else if (rc.chamsVisWire)     ec.chamsMode = 2;
+    else if (rc.chamsVisShaded)   ec.chamsMode = 0;
+    else                          ec.chamsMode = 0;
     return ec;
 }
 

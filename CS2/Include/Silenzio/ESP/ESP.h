@@ -78,16 +78,28 @@ struct Player {
 
 struct EspConfig {
     bool  enabled       = false;
+    bool  onlyEnemy     = true;
+    bool  onlyVisible   = false;
     bool  showBox       = true;
+    bool  showSkeleton  = false;
+    bool  showHead      = false;
     bool  showHealth    = true;
     bool  showName      = true;
+    bool  showWeapon    = false;
+    bool  showDistance  = false;
+    bool  showArmor     = false;
     bool  showSnapline  = false;
     bool  showFovCircle = false;
     float fovRadius     = 90.f;
     float espColor[4]   = { 1.f, 0.25f, 0.25f, 1.f };
+    float skelColor[4]  = { 1.f, 1.f, 1.f, 1.f };
+    float nameColor[4]  = { 1.f, 1.f, 1.f, 1.f };
+    float weaponColor[4]= { 0.85f, 0.85f, 0.90f, 1.f };
     bool  showChams     = false;
     float chamsColor[4] = { 0.2f, 0.9f, 0.45f, 1.f };
-    int   chamsMode     = 0;  // 0=glow, 1=outline, 2=wire
+    float chamsOccColor[4] = { 0.90f, 0.20f, 0.25f, 1.f };
+    int   chamsMode     = 0;  // 0=glow, 1=flat/outline, 2=wire
+    int   localTeam     = 0;
 };
 
 class EspSystem {
@@ -121,6 +133,10 @@ private:
     void DrawHealthBar(ImDrawList* dl, const Player& p) const;
     void DrawName     (ImDrawList* dl, const Player& p, ImU32 col) const;
     void DrawSnapline (ImDrawList* dl, const Player& p, int W, int H, ImU32 col) const;
+    void DrawSkeleton (ImDrawList* dl, const Player& p, ImU32 col) const;
+    void DrawHeadDot  (ImDrawList* dl, const Player& p) const;
+    void DrawDistance (ImDrawList* dl, const Player& p, ImU32 col) const;
+    void DrawWeaponTag(ImDrawList* dl, const Player& p, ImU32 col) const;
 
     std::vector<Player> players_;
     Matrix4x4           viewMatrix_ {};

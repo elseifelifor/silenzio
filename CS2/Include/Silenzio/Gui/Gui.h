@@ -99,7 +99,7 @@ struct OverlayConfig {
 
     int   lang          = 0; // 0=RU 1=EN
     int   activeTab     = 0; // 0=Aimbot 1=Visual 2=Misc 3=Inventory 4=Settings
-    int   visualSubTab  = 0; // 0=enemies 1=chams 2=player weapon 3=world 4=HUD
+    int   visualSubTab  = 0; // 0=enemies 1=weapons 2=chams 3=world 4=HUD
 
     bool  hudEnabled    = true;
     bool  showWatermark = true;

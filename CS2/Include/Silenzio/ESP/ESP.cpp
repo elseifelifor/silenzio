@@ -294,7 +294,8 @@ void EspSystem::ApplyChams(const Memory::Process& proc,
 }
 
 // ---------------------------------------------------------------------------
-// Draw
+// Draw — full overlay: box / hp / name / skeleton / head / distance / weapon
+// Master gate: cfg.enabled (maps from OverlayConfig::espEnabled)
 // ---------------------------------------------------------------------------
 void EspSystem::Draw(ImDrawList* dl,
                       int W, int H,
@@ -306,8 +307,11 @@ void EspSystem::Draw(ImDrawList* dl,
                         (int)(c[2]*255.f), (int)(c[3]*255.f));
     };
 
-    const ImU32 colEsp = toU32(cfg.espColor);
-    const ImU32 colBg  = IM_COL32(0, 0, 0, 100);
+    const ImU32 colEsp  = toU32(cfg.espColor);
+    const ImU32 colSkel = toU32(cfg.skelColor);
+    const ImU32 colName = toU32(cfg.nameColor);
+    const ImU32 colWpn  = toU32(cfg.weaponColor);
+    const ImU32 colBg   = IM_COL32(0, 0, 0, 100);
 
     if (cfg.showFovCircle) {
         const float pixR = (cfg.fovRadius / 90.f) * (H * 0.5f);
@@ -317,9 +321,15 @@ void EspSystem::Draw(ImDrawList* dl,
 
     for (const auto& p : players_) {
         if (!p.valid || !p.onScreen) continue;
+        if (cfg.onlyEnemy && cfg.localTeam != 0 && p.team == cfg.localTeam) continue;
+
         if (cfg.showBox)      DrawBox(dl, p, colEsp, colBg);
         if (cfg.showHealth)   DrawHealthBar(dl, p);
-        if (cfg.showName)     DrawName(dl, p, colEsp);
+        if (cfg.showName)     DrawName(dl, p, colName);
+        if (cfg.showSkeleton) DrawSkeleton(dl, p, colSkel);
+        if (cfg.showHead)     DrawHeadDot(dl, p);
+        if (cfg.showDistance) DrawDistance(dl, p, colEsp);
+        if (cfg.showWeapon)   DrawWeaponTag(dl, p, colWpn);
         if (cfg.showSnapline) DrawSnapline(dl, p, W, H, colEsp);
     }
 }
@@ -356,6 +366,54 @@ void EspSystem::DrawName(ImDrawList* dl, const Player& p, ImU32 col) const {
     const float ty = p.hy - tsz.y - 4.f;
     dl->AddText({ tx + 1.f, ty + 1.f }, IM_COL32(0, 0, 0, 200), p.name);
     dl->AddText({ tx, ty }, col, p.name);
+}
+
+void EspSystem::DrawSkeleton(ImDrawList* dl, const Player& p, ImU32 col) const {
+    // approximate skeleton from box (no full bone array in external path yet)
+    const float cx = p.hx;
+    const float headY = p.hy + p.boxH * 0.08f;
+    const float neckY = p.hy + p.boxH * 0.16f;
+    const float chestY = p.hy + p.boxH * 0.32f;
+    const float hipY = p.hy + p.boxH * 0.55f;
+    const float footY = p.hy + p.boxH * 0.95f;
+    const float shoulder = p.boxW * 0.55f;
+    const float hipW = p.boxW * 0.35f;
+
+    dl->AddCircle(ImVec2(cx, headY), p.boxW * 0.18f, col, 12, 1.5f);
+    dl->AddLine(ImVec2(cx, neckY), ImVec2(cx, hipY), col, 1.5f);
+    dl->AddLine(ImVec2(cx - shoulder, chestY), ImVec2(cx + shoulder, chestY), col, 1.5f);
+    dl->AddLine(ImVec2(cx - shoulder, chestY), ImVec2(cx - shoulder * 1.15f, chestY + p.boxH * 0.22f), col, 1.4f);
+    dl->AddLine(ImVec2(cx + shoulder, chestY), ImVec2(cx + shoulder * 1.15f, chestY + p.boxH * 0.22f), col, 1.4f);
+    dl->AddLine(ImVec2(cx, hipY), ImVec2(cx - hipW, footY), col, 1.5f);
+    dl->AddLine(ImVec2(cx, hipY), ImVec2(cx + hipW, footY), col, 1.5f);
+}
+
+void EspSystem::DrawHeadDot(ImDrawList* dl, const Player& p) const {
+    dl->AddCircleFilled(ImVec2(p.hx, p.hy + p.boxH * 0.08f), 3.5f, IM_COL32(80, 200, 255, 255));
+    dl->AddCircle(ImVec2(p.hx, p.hy + p.boxH * 0.08f), 3.5f, IM_COL32(0, 0, 0, 180), 0, 1.2f);
+}
+
+void EspSystem::DrawDistance(ImDrawList* dl, const Player& p, ImU32 col) const {
+    // distance from local origin is not stored; approximate via box height inverse
+    // when real origin available, replace with actual meters
+    const float approxM = (p.boxH > 1.f) ? (1800.f / p.boxH) : 0.f;
+    char buf[24];
+    snprintf(buf, sizeof(buf), "%.0fm", approxM);
+    const ImVec2 tsz = ImGui::CalcTextSize(buf);
+    const float tx = p.hx + p.boxW * 0.5f + 4.f;
+    const float ty = p.hy;
+    dl->AddText(ImVec2(tx + 1.f, ty + 1.f), IM_COL32(0, 0, 0, 200), buf);
+    dl->AddText(ImVec2(tx, ty), col, buf);
+    (void)tsz;
+}
+
+void EspSystem::DrawWeaponTag(ImDrawList* dl, const Player& p, ImU32 col) const {
+    const char* tag = "weapon";
+    const ImVec2 tsz = ImGui::CalcTextSize(tag);
+    const float tx = p.hx - tsz.x * 0.5f;
+    const float ty = p.hy + p.boxH + 2.f;
+    dl->AddText(ImVec2(tx + 1.f, ty + 1.f), IM_COL32(0, 0, 0, 200), tag);
+    dl->AddText(ImVec2(tx, ty), col, tag);
 }
 
 void EspSystem::DrawSnapline(ImDrawList* dl, const Player& p,

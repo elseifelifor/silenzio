@@ -280,30 +280,48 @@ bool Renderer::ToggleSwitch(const char* label, bool* v) {
     return ImGui::IsItemClicked();
 }
 
-// toggle + optional small color square on the right of label
+// toggle + optional small color square on the right of label (icon size == letter height)
 bool Renderer::ToggleRow(const char* label, bool* v, float* color) {
     ImGui::PushID(label);
     const float h  = ImGui::GetFrameHeight() * 0.90f;
     const float sw = h * 1.80f;
+    const float colorSz = ImGui::GetTextLineHeight(); // match letter size
     const ImVec4 acc(cfg.accentColor[0], cfg.accentColor[1], cfg.accentColor[2], 1.f);
 
-    // full-width group: text ... [color] [switch]
     const float rowStart = ImGui::GetCursorPosX();
     const float rowW = ImGui::GetContentRegionAvail().x;
+    const float rowY = ImGui::GetCursorPosY();
 
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted(label);
 
     if (color) {
-        ImGui::SameLine(0.f, 8.f);
-        ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 2.f);
-        ImGui::ColorEdit4("##c", color,
-            ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoLabel |
-            ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_NoSidePreview);
+        ImGui::SameLine(0.f, 6.f);
+        const float labelH = ImGui::GetItemRectSize().y;
+        const float yOff = (labelH - colorSz) * 0.5f;
+        ImGui::SetCursorPosY(ImGui::GetCursorPosY() + yOff);
+
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 2.f);
+        if (ImGui::ColorButton("##cbtn", ImVec4(color[0], color[1], color[2], color[3]),
+                ImGuiColorEditFlags_AlphaPreview | ImGuiColorEditFlags_NoTooltip,
+                ImVec2(colorSz, colorSz))) {
+            ImGui::OpenPopup("##cpop");
+        }
+        if (ImGui::BeginPopup("##cpop")) {
+            // slightly smaller picker window
+            ImGui::SetNextItemWidth(180.f);
+            ImGui::ColorPicker4("##cpick", color,
+                ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_NoSidePreview |
+                ImGuiColorEditFlags_DisplayHex | ImGuiColorEditFlags_PickerHueBar);
+            ImGui::EndPopup();
+        }
+        ImGui::PopStyleVar();
+        ImGui::SetCursorPosY(rowY);
     }
 
-    // place switch at right edge of current content region
+    // switch at right edge
     ImGui::SameLine(rowStart + rowW - sw);
+    ImGui::SetCursorPosY(rowY);
     ImVec2 p = ImGui::GetCursorScreenPos();
     ImDrawList* dl = ImGui::GetWindowDrawList();
     ImGui::InvisibleButton("##sw", ImVec2(sw, h));
@@ -861,13 +879,20 @@ void Renderer::DrawTabAimbot(bool ru) {
 
 void Renderer::DrawEspPreview(bool ru) {
     auto T = [ru](const char* a, const char* b) { return ru ? a : b; };
-    static p3d::CharacterPreview preview;
-    static p3d::D3D11PreviewTexture texture;
-    static bool modelLookupDone = false;
-    static bool stockModelLoaded = false;
+    const bool weaponTab = (cfg.visualSubTab == 1);
 
-    if (!modelLookupDone) {
-        modelLookupDone = true;
+    static p3d::CharacterPreview playerPreview;
+    static p3d::D3D11PreviewTexture playerTexture;
+    static bool playerLookupDone = false;
+    static bool playerModelLoaded = false;
+
+    static p3d::CharacterPreview weaponPreview;
+    static p3d::D3D11PreviewTexture weaponTexture;
+    static bool weaponLookupDone = false;
+    static bool weaponModelLoaded = false;
+
+    if (!playerLookupDone) {
+        playerLookupDone = true;
         const char* candidates[] = {
             "Resources/cs2_standard.obj",
             "CS2/Resources/cs2_standard.obj",
@@ -875,16 +900,36 @@ void Renderer::DrawEspPreview(bool ru) {
             nullptr
         };
         for (int i = 0; candidates[i]; ++i) {
-            if (FileExists(candidates[i]) && preview.loadObj(candidates[i])) {
-                stockModelLoaded = true;
+            if (FileExists(candidates[i]) && playerPreview.loadObj(candidates[i])) {
+                playerModelLoaded = true;
                 break;
             }
         }
     }
 
+    if (!weaponLookupDone) {
+        weaponLookupDone = true;
+        const char* candidates[] = {
+            "Resources/ak47_counter_strike_2.obj",
+            "CS2/Resources/ak47_counter_strike_2.obj",
+            ".\\Resources\\ak47_counter_strike_2.obj",
+            nullptr
+        };
+        for (int i = 0; candidates[i]; ++i) {
+            if (FileExists(candidates[i]) && weaponPreview.loadObj(candidates[i])) {
+                weaponModelLoaded = true;
+                break;
+            }
+        }
+    }
+
+    p3d::CharacterPreview& preview = weaponTab ? weaponPreview : playerPreview;
+    p3d::D3D11PreviewTexture& texture = weaponTab ? weaponTexture : playerTexture;
+    const bool modelLoaded = weaponTab ? weaponModelLoaded : playerModelLoaded;
+
     ImGui::BeginChild("##esp_preview", ImVec2(0, 0), true, ImGuiWindowFlags_NoScrollWithMouse);
     ImGui::PushFont(fontBold_);
-    ImGui::TextUnformatted(T("Превью", "Preview"));
+    ImGui::TextUnformatted(weaponTab ? T("Превью оружия", "Weapon preview") : T("Превью", "Preview"));
     ImGui::PopFont();
     ImGui::Separator();
 
@@ -897,57 +942,90 @@ void Renderer::DrawEspPreview(bool ru) {
                       IM_COL32(28, 28, 32, 255), 6.f);
 
     preview.setAutoRotate(true);
-    p3d::drawCharacterPreview("esp-preview-3d", preview, texture, device_, ctx_, avail, 384.f, true);
+    preview.setSkeletonVisible(!weaponTab && cfg.espSkeleton);
+    const char* canvasId = weaponTab ? "esp-preview-weapon-3d" : "esp-preview-3d";
+    p3d::drawCharacterPreview(canvasId, preview, texture, device_, ctx_, avail, 384.f, true);
     const ImVec2 canvasMin = ImGui::GetItemRectMin();
-    const float bw = avail.x * 0.60f;
-    const float bh = avail.y * 0.80f;
+    const float bw = avail.x * (weaponTab ? 0.72f : 0.60f);
+    const float bh = avail.y * (weaponTab ? 0.50f : 0.80f);
     const float bx = canvasMin.x + (avail.x - bw) * 0.5f;
-    const float by = canvasMin.y + (avail.y - bh) * 0.55f;
+    const float by = canvasMin.y + (avail.y - bh) * (weaponTab ? 0.35f : 0.55f);
 
-    if (cfg.espBox || cfg.espEnabled) {
-        const ImU32 col = ImGui::ColorConvertFloat4ToU32(ImVec4(
-            cfg.espBoxColor[0], cfg.espBoxColor[1], cfg.espBoxColor[2], 1.f));
-        dl->AddRect(ImVec2(bx, by), ImVec2(bx + bw, by + bh), col, 0.f, 0, 2.f);
-    }
-    if (cfg.espHealth) {
-        const float hx = bx - 8.f;
-        dl->AddRectFilled(ImVec2(hx, by), ImVec2(hx + 4.f, by + bh), IM_COL32(20, 20, 22, 220));
-        dl->AddRectFilled(ImVec2(hx, by + bh * 0.25f), ImVec2(hx + 4.f, by + bh), IM_COL32(40, 200, 70, 255));
-    }
-    if (cfg.espName) {
-        const char* nick = cfg.watermarkNick[0] ? cfg.watermarkNick : "enemy";
-        const ImVec2 ns = ImGui::CalcTextSize(nick);
-        dl->AddText(ImVec2(bx + (bw - ns.x) * 0.5f, by - ns.y - 4.f),
-            ImGui::ColorConvertFloat4ToU32(ImVec4(cfg.espNameColor[0], cfg.espNameColor[1], cfg.espNameColor[2], 1.f)), nick);
-    }
-    if (cfg.espWeapon) {
-        const char* weapon = "AK-47";
-        const ImVec2 ws = ImGui::CalcTextSize(weapon);
-        dl->AddText(ImVec2(bx + (bw - ws.x) * 0.5f, by + bh + 4.f),
-            ImGui::ColorConvertFloat4ToU32(ImVec4(cfg.espWeaponColor[0], cfg.espWeaponColor[1], cfg.espWeaponColor[2], 1.f)), weapon);
-    }
-    if (cfg.espDistance)
-        dl->AddText(ImVec2(bx + bw + 6.f, by), IM_COL32(200, 200, 210, 230), "18m");
+    if (weaponTab) {
+        // dropped-weapon ESP overlay on AK preview
+        if (cfg.espWeaponWorld && cfg.espWeaponBox) {
+            const ImU32 col = ImGui::ColorConvertFloat4ToU32(ImVec4(
+                cfg.espWeaponWorldColor[0], cfg.espWeaponWorldColor[1],
+                cfg.espWeaponWorldColor[2], 1.f));
+            dl->AddRect(ImVec2(bx, by), ImVec2(bx + bw, by + bh), col, 0.f, 0, 2.f);
+        }
+        if (cfg.espWeaponWorld && cfg.espWeaponName) {
+            const char* weapon = "AK-47";
+            const ImVec2 ws = ImGui::CalcTextSize(weapon);
+            dl->AddText(ImVec2(bx + (bw - ws.x) * 0.5f, by + bh + 4.f),
+                ImGui::ColorConvertFloat4ToU32(ImVec4(
+                    cfg.espWeaponWorldColor[0], cfg.espWeaponWorldColor[1],
+                    cfg.espWeaponWorldColor[2], 1.f)), weapon);
+        }
+        if (cfg.espWeaponWorld && cfg.espWeaponDist)
+            dl->AddText(ImVec2(bx + bw + 6.f, by), IM_COL32(200, 200, 210, 230), "12m");
+        if (cfg.espWeaponWorld && cfg.espWeaponIcon) {
+            dl->AddText(ImVec2(bx + 4.f, by - ImGui::GetTextLineHeight() - 2.f),
+                IM_COL32(230, 200, 80, 240), "W");
+        }
+        if (!modelLoaded) {
+            const char* note = T("OBJ оружия не найден: Resources/ak47_counter_strike_2.obj",
+                                 "Weapon OBJ not found: Resources/ak47_counter_strike_2.obj");
+            dl->AddText(ImVec2(panelMin.x + 6.f, panelMin.y + avail.y - ImGui::GetTextLineHeightWithSpacing()),
+                        IM_COL32(230, 190, 110, 230), note);
+        }
+    } else {
+        // player ESP overlay
+        if ((cfg.espBox || cfg.espEnabled) && cfg.espEnabled) {
+            const ImU32 col = ImGui::ColorConvertFloat4ToU32(ImVec4(
+                cfg.espBoxColor[0], cfg.espBoxColor[1], cfg.espBoxColor[2], 1.f));
+            dl->AddRect(ImVec2(bx, by), ImVec2(bx + bw, by + bh), col, 0.f, 0, 2.f);
+        }
+        if (cfg.espEnabled && cfg.espHealth) {
+            const float hx = bx - 8.f;
+            dl->AddRectFilled(ImVec2(hx, by), ImVec2(hx + 4.f, by + bh), IM_COL32(20, 20, 22, 220));
+            dl->AddRectFilled(ImVec2(hx, by + bh * 0.25f), ImVec2(hx + 4.f, by + bh), IM_COL32(40, 200, 70, 255));
+        }
+        if (cfg.espEnabled && cfg.espName) {
+            const char* nick = cfg.watermarkNick[0] ? cfg.watermarkNick : "enemy";
+            const ImVec2 ns = ImGui::CalcTextSize(nick);
+            dl->AddText(ImVec2(bx + (bw - ns.x) * 0.5f, by - ns.y - 4.f),
+                ImGui::ColorConvertFloat4ToU32(ImVec4(cfg.espNameColor[0], cfg.espNameColor[1], cfg.espNameColor[2], 1.f)), nick);
+        }
+        if (cfg.espEnabled && cfg.espWeapon) {
+            const char* weapon = "AK-47";
+            const ImVec2 ws = ImGui::CalcTextSize(weapon);
+            dl->AddText(ImVec2(bx + (bw - ws.x) * 0.5f, by + bh + 4.f),
+                ImGui::ColorConvertFloat4ToU32(ImVec4(cfg.espWeaponColor[0], cfg.espWeaponColor[1], cfg.espWeaponColor[2], 1.f)), weapon);
+        }
+        if (cfg.espEnabled && cfg.espDistance)
+            dl->AddText(ImVec2(bx + bw + 6.f, by), IM_COL32(200, 200, 210, 230), "18m");
 
-    if (cfg.espSkeleton && !stockModelLoaded) {
-        const ImU32 sc = ImGui::ColorConvertFloat4ToU32(ImVec4(
-            cfg.espSkelColor[0], cfg.espSkelColor[1], cfg.espSkelColor[2], 1.f));
-        const float cx = bx + bw * 0.5f, headY = by + bh * 0.12f;
-        const float hipY = by + bh * 0.52f, footY = by + bh * 0.92f, armY = by + bh * 0.28f;
-        dl->AddCircle(ImVec2(cx, headY), bw * 0.10f, sc, 0, 1.5f);
-        dl->AddLine(ImVec2(cx, headY + bw * 0.10f), ImVec2(cx, hipY), sc, 1.5f);
-        dl->AddLine(ImVec2(cx - bw * 0.28f, armY), ImVec2(cx + bw * 0.28f, armY), sc, 1.5f);
-        dl->AddLine(ImVec2(cx, hipY), ImVec2(cx - bw * 0.22f, footY), sc, 1.5f);
-        dl->AddLine(ImVec2(cx, hipY), ImVec2(cx + bw * 0.22f, footY), sc, 1.5f);
-    }
-    if (cfg.espHead) {
-        const float cx = bx + bw * 0.5f, headY = by + bh * 0.10f;
-        dl->AddCircleFilled(ImVec2(cx, headY), 4.f, IM_COL32(80, 200, 255, 255));
-    }
-    if (!stockModelLoaded) {
-        const char* note = T("OBJ персонажа не найден: Resources/cs2_standard.obj", "Player OBJ not found: Resources/cs2_standard.obj");
-        dl->AddText(ImVec2(panelMin.x + 6.f, panelMin.y + avail.y - ImGui::GetTextLineHeightWithSpacing()),
-                    IM_COL32(230, 190, 110, 230), note);
+        if (cfg.espEnabled && cfg.espSkeleton && !modelLoaded) {
+            const ImU32 sc = ImGui::ColorConvertFloat4ToU32(ImVec4(
+                cfg.espSkelColor[0], cfg.espSkelColor[1], cfg.espSkelColor[2], 1.f));
+            const float cx = bx + bw * 0.5f, headY = by + bh * 0.12f;
+            const float hipY = by + bh * 0.52f, footY = by + bh * 0.92f, armY = by + bh * 0.28f;
+            dl->AddCircle(ImVec2(cx, headY), bw * 0.10f, sc, 0, 1.5f);
+            dl->AddLine(ImVec2(cx, headY + bw * 0.10f), ImVec2(cx, hipY), sc, 1.5f);
+            dl->AddLine(ImVec2(cx - bw * 0.28f, armY), ImVec2(cx + bw * 0.28f, armY), sc, 1.5f);
+            dl->AddLine(ImVec2(cx, hipY), ImVec2(cx - bw * 0.22f, footY), sc, 1.5f);
+            dl->AddLine(ImVec2(cx, hipY), ImVec2(cx + bw * 0.22f, footY), sc, 1.5f);
+        }
+        if (cfg.espEnabled && cfg.espHead) {
+            const float cx = bx + bw * 0.5f, headY = by + bh * 0.10f;
+            dl->AddCircleFilled(ImVec2(cx, headY), 4.f, IM_COL32(80, 200, 255, 255));
+        }
+        if (!modelLoaded) {
+            const char* note = T("OBJ персонажа не найден: Resources/cs2_standard.obj", "Player OBJ not found: Resources/cs2_standard.obj");
+            dl->AddText(ImVec2(panelMin.x + 6.f, panelMin.y + avail.y - ImGui::GetTextLineHeightWithSpacing()),
+                        IM_COL32(230, 190, 110, 230), note);
+        }
     }
     ImGui::EndChild();
 }
@@ -955,10 +1033,13 @@ void Renderer::DrawEspPreview(bool ru) {
 void Renderer::DrawEspEnemies(bool ru) {
     auto T = [ru](const char* a, const char* b) { return ru ? a : b; };
 
-    // master row
+    // master: toggles entire ESP stack (enemies + world weapons + all subfeatures)
     if (PassSearch(T("Включить", "Enable")) || PassSearch("ESP"))
         ToggleRow(T("Включить ESP", "Enable ESP"), &cfg.espEnabled);
     cfg.showEsp = cfg.espEnabled;
+    if (!cfg.espEnabled) {
+        // hard gate: when master off, sub-features stay configured but inactive in render
+    }
 
     if (PassSearch(T("Только враги", "Only enemy")))
         ToggleRow(T("Только враги", "Only enemy"), &cfg.espOnlyEnemy);
@@ -1007,7 +1088,11 @@ void Renderer::DrawEspEnemies(bool ru) {
 void Renderer::DrawEspWeapons(bool ru) {
     auto T = [ru](const char* a, const char* b) { return ru ? a : b; };
 
+    // gated by master ESP (espEnabled) — local enable still stored
     ToggleRow(T("Включить", "Enable"), &cfg.espWeaponWorld);
+    if (!cfg.espEnabled) {
+        ImGui::TextDisabled(T("Мастер ESP выкл — мир-оружие тоже выкл", "Master ESP off — world weapons off"));
+    }
     ImGui::Spacing();
     ImGui::PushFont(fontBold_);
     ImGui::TextDisabled(T("Выкинутое оружие", "Dropped weapons"));
@@ -1023,6 +1108,7 @@ void Renderer::DrawEspWeapons(bool ru) {
 void Renderer::DrawChamsPanel(bool ru) {
     auto T = [ru](const char* a, const char* b) { return ru ? a : b; };
 
+    // master: toggles entire chams stack
     ToggleRow(T("Включить Chams", "Enable Chams"), &cfg.chamsEnabled);
     cfg.showChams = cfg.chamsEnabled;
 
@@ -1049,15 +1135,38 @@ void Renderer::DrawChamsPanel(bool ru) {
     ToggleRow(T("XQZ", "XQZ"), &cfg.chamsOccXQZ, cfg.chamsOccColor);
 }
 
+void Renderer::DrawWorldPanel(bool ru) {
+    auto T = [ru](const char* a, const char* b) { return ru ? a : b; };
+    ImGui::TextDisabled(T("Мир — объекты на карте", "World — map objects"));
+    ImGui::Separator();
+    ToggleRow(T("Бомба C4", "Bomb C4"), &cfg.espBomb);
+    ToggleRow(T("Гранаты", "Grenades"), &cfg.espGrenades);
+    ToggleRow(T("Дефузер", "Defuser"), &cfg.espDefuser);
+    ImGui::Spacing();
+    ImGui::TextDisabled(T("— скоро: дымы, огонь, закладки —", "— soon: smokes, fire, plants —"));
+}
+
+void Renderer::DrawHudPanel(bool ru) {
+    auto T = [ru](const char* a, const char* b) { return ru ? a : b; };
+    ImGui::TextDisabled(T("HUD оверлей", "HUD overlay"));
+    ImGui::Separator();
+    ToggleRow(T("Включить HUD", "Enable HUD"), &cfg.hudEnabled);
+    ImGui::Spacing();
+    ToggleRow(T("Watermark", "Watermark"), &cfg.showWatermark);
+    ImGui::SetNextItemWidth(180.f);
+    ImGui::InputText(T("Ник##hud_wm", "Nick##hud_wm"), cfg.watermarkNick, sizeof(cfg.watermarkNick));
+}
+
 void Renderer::DrawTabVisual(bool ru) {
-    // sub-tabs under header of this page
+    // sub-tabs: enemies / weapons / chams / world / hud
     ImGui::PushFont(fontBold_);
     ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 5.f);
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(6, 0));
-    const char* subsRU[] = { "Противники", "Оружие", "Chams" };
-    const char* subsEN[] = { "Enemies", "Weapons", "Chams" };
-    if (cfg.visualSubTab < 0 || cfg.visualSubTab > 2) cfg.visualSubTab = 0;
-    for (int i = 0; i < 3; ++i) {
+    const char* subsRU[] = { "Противники", "Оружие", "Chams", "Мир", "Худ" };
+    const char* subsEN[] = { "Enemies", "Weapons", "Chams", "World", "HUD" };
+    constexpr int kSubCount = 5;
+    if (cfg.visualSubTab < 0 || cfg.visualSubTab >= kSubCount) cfg.visualSubTab = 0;
+    for (int i = 0; i < kSubCount; ++i) {
         const bool on = (cfg.visualSubTab == i);
         if (on) {
             ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(cfg.accentColor[0], cfg.accentColor[1], cfg.accentColor[2], 1.f));
@@ -1066,10 +1175,10 @@ void Renderer::DrawTabVisual(bool ru) {
             ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.12f, 0.12f, 0.14f, 1.f));
             ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.75f, 0.75f, 0.78f, 1.f));
         }
-        if (ImGui::Button(ru ? subsRU[i] : subsEN[i], ImVec2(120, 0)))
+        if (ImGui::Button(ru ? subsRU[i] : subsEN[i], ImVec2(100, 0)))
             cfg.visualSubTab = i;
         ImGui::PopStyleColor(2);
-        if (i < 2) ImGui::SameLine();
+        if (i + 1 < kSubCount) ImGui::SameLine();
     }
     ImGui::PopStyleVar(2);
     ImGui::PopFont();
@@ -1078,13 +1187,20 @@ void Renderer::DrawTabVisual(bool ru) {
     ImGui::Separator();
     ImGui::Spacing();
 
-    // left controls + right preview (for enemies / weapons)
     if (cfg.visualSubTab == 2) {
-        // chams: full width list
         ImGui::BeginChild("##chams_left", ImVec2(0, 0), false);
         DrawChamsPanel(ru);
         ImGui::EndChild();
+    } else if (cfg.visualSubTab == 3) {
+        ImGui::BeginChild("##world_left", ImVec2(0, 0), false);
+        DrawWorldPanel(ru);
+        ImGui::EndChild();
+    } else if (cfg.visualSubTab == 4) {
+        ImGui::BeginChild("##hud_left", ImVec2(0, 0), false);
+        DrawHudPanel(ru);
+        ImGui::EndChild();
     } else {
+        // enemies (0) or weapons (1) — left controls + right 3D preview
         const float previewW = 260.f;
         ImGui::BeginChild("##vis_left", ImVec2(-previewW - 8.f, 0), false);
         if (cfg.visualSubTab == 0)
@@ -1201,12 +1317,7 @@ void Renderer::DrawTabSettings(bool ru) {
         ImGui::TextDisabled(T("(GUI + ESP/Chams через preset)", "(GUI + ESP/Chams via preset)"));
     }
 
-    if (PassSearch(T("Watermark", "Watermark")) || PassSearch("watermark") || PassSearch(T("Ник", "Nick"))) {
-        SectionHeader("Watermark");
-        ImGui::Checkbox(T("Показать watermark", "Show watermark"), &cfg.showWatermark);
-        ImGui::SetNextItemWidth(180.f);
-        ImGui::InputText(T("Ник##wm", "Nick##wm"), cfg.watermarkNick, sizeof(cfg.watermarkNick));
-    }
+    // Watermark moved to Visual → HUD
 
     if (PassSearch(T("Язык", "Language"))) {
         SectionHeader(T("Язык", "Language"));

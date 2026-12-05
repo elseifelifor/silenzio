@@ -5,6 +5,11 @@
 #include <atomic>
 #include <cstdint>
 #include <cstring>
+#include "../Input.h"
+#include "Font.h"
+#include "../Aimbot.h"
+#include "../Triggerbot.h"
+#include "../RCS.h"
 
 struct ImFont;
 
@@ -187,6 +192,7 @@ private:
     void DrawEspWeapons(bool ru);
     void DrawChamsPanel(bool ru);
     void DrawWorldPanel(bool ru);
+    void DrawNewFeatures();
     void DrawHudPanel(bool ru);
     void DrawEspPreview(bool ru);
     void DrawTabMisc(bool ru);
@@ -215,10 +221,12 @@ private:
     bool   menuWasOpen_  = false;
     bool   cursorWasVisible_ = true; // cursor state before menu open
 
-    ImFont* fontBody_  = nullptr;
-    ImFont* fontBold_  = nullptr;
-    ImFont* fontTitle_ = nullptr;
-    ImFont* fontIcons_ = nullptr;
+    public:
+    	ImFont* fontBody_  = nullptr;
+    	ImFont* fontBold_  = nullptr;
+    	ImFont* fontTitle_ = nullptr;
+    	ImFont* fontIcons_ = nullptr;
+    private:
 
     bool  searchOpen_ = false;
     char  searchBuf_[64] = {};

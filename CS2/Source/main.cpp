@@ -10,6 +10,7 @@
 #include <thread>
 #include <chrono>
 #include <cmath>
+#include <Windows.h>
 
 namespace {
 
@@ -89,10 +90,6 @@ Silenzio::EspConfig MakeEspConfig(const Silenzio::OverlayConfig& rc) {
     return ec;
 }
 
-// -----------------------------------------------------------------------
-// Triggerbot — реальный SendInput LMB
-// target: 0=голова 1=тело 2=ноги 3=руки (любая кость)
-// -----------------------------------------------------------------------
 static bool s_lmbDown = false;
 
 static void TriggerFire(bool down) {
@@ -106,17 +103,15 @@ static void TriggerFire(bool down) {
 
 struct TriggerState {
     bool  firing       = false;
-    float delayTimer   = 0.f;  // countdown before first shot
-    float cooldown     = 0.f;  // countdown after shot
+    float delayTimer   = 0.f;
+    float cooldown     = 0.f;
     int   lastSelected = -1;
 };
 
 static TriggerState g_trigState;
 
-// screen-space crosshair → bone hitbox check
-// uses projected ESP players, читает кости по targetHitbox выбору
 static bool CrosshairOnTarget(const Silenzio::EspSystem& esp,
-                               int targetHitbox,   // 0 head 1 body 2 legs 3 arms
+                               int targetHitbox,
                                int screenW, int screenH,
                                float fovPx)
 {
@@ -126,24 +121,18 @@ static bool CrosshairOnTarget(const Silenzio::EspSystem& esp,
     for (const auto& p : esp.Players()) {
         if (!p.valid || !p.onScreen) continue;
 
-        // per-hitbox: check corresponding bone screen positions
-        // bone layout (kBoneIndex order):
-        // 0 head, 1 neck, 2 spine2, 3 spine, 4 pelvis
-        // 5-7 L arm, 8-10 R arm, 11-13 L leg, 14-15 R leg
         auto boneInFov = [&](int boneIdx) -> bool {
             if (!p.hasBones || !p.boneOk[boneIdx]) {
-                // fallback to box region
                 const float bx = p.hx - p.boxW * 0.5f;
                 const float by = p.hy;
                 const float bw = p.boxW;
                 const float bh = p.boxH;
-                // regions as fraction of box height
                 float y0, y1;
                 switch (targetHitbox) {
                 case 0: y0 = 0.0f; y1 = 0.20f; break;
                 case 1: y0 = 0.20f; y1 = 0.65f; break;
                 case 2: y0 = 0.65f; y1 = 1.0f; break;
-                case 3: y0 = 0.15f; y1 = 0.60f; break; // arms ≈ upper body
+                case 3: y0 = 0.15f; y1 = 0.60f; break;
                 default: y0 = 0.0f; y1 = 1.0f; break;
                 }
                 const float rx0 = bx, rx1 = bx + bw;
@@ -157,23 +146,11 @@ static bool CrosshairOnTarget(const Silenzio::EspSystem& esp,
 
         bool hit = false;
         switch (targetHitbox) {
-        case 0: // голова
-            hit = boneInFov(0);
-            break;
-        case 1: // тело — spine bones
-            hit = boneInFov(1) || boneInFov(2) || boneInFov(3) || boneInFov(4);
-            break;
-        case 2: // ноги
-            hit = boneInFov(11) || boneInFov(12) || boneInFov(13)
-               || boneInFov(14) || boneInFov(15);
-            break;
-        case 3: // руки
-            hit = boneInFov(5) || boneInFov(6) || boneInFov(7)
-               || boneInFov(8) || boneInFov(9) || boneInFov(10);
-            break;
-        default:
-            hit = p.onScreen; // любой хитбокс
-            break;
+        case 0: hit = boneInFov(0); break;
+        case 1: hit = boneInFov(1) || boneInFov(2) || boneInFov(3) || boneInFov(4); break;
+        case 2: hit = boneInFov(11) || boneInFov(12) || boneInFov(13) || boneInFov(14) || boneInFov(15); break;
+        case 3: hit = boneInFov(5) || boneInFov(6) || boneInFov(7) || boneInFov(8) || boneInFov(9) || boneInFov(10); break;
+        default: hit = p.onScreen; break;
         }
         if (hit) return true;
     }
@@ -185,13 +162,24 @@ static void UpdateTrigger(const Silenzio::OverlayConfig& cfg,
                            int screenW, int screenH,
                            float dt)
 {
+    // Если включен новый триггербот из меню — используем его логику
+    if (Triggerbot::g_enabled) {
+        const float trigFovPx = 8.f;
+        if (CrosshairOnTarget(esp, cfg.triggerTargetHitbox, screenW, screenH, trigFovPx)) {
+            TriggerFire(true);
+        } else {
+            TriggerFire(false);
+        }
+        return;
+    }
+
+    // Оригинальная логика
     const int sel = cfg.triggerSelected;
     if (sel < 0 || sel >= Silenzio::OverlayConfig::kTrigWeaponCount) {
         TriggerFire(false);
         return;
     }
 
-    // reset state if weapon changed
     if (g_trigState.lastSelected != sel) {
         g_trigState = {};
         g_trigState.lastSelected = sel;
@@ -206,7 +194,6 @@ static void UpdateTrigger(const Silenzio::OverlayConfig& cfg,
         return;
     }
 
-    // cooldown после выстрела
     if (g_trigState.cooldown > 0.f) {
         g_trigState.cooldown -= dt;
         if (g_trigState.cooldown > 0.f) {
@@ -215,20 +202,17 @@ static void UpdateTrigger(const Silenzio::OverlayConfig& cfg,
         }
     }
 
-    // fov для триггера — 8px фиксировано, достаточно для перекрестия
     const float trigFovPx = 8.f;
     const bool onTarget = CrosshairOnTarget(esp, cfg.triggerTargetHitbox,
                                              screenW, screenH, trigFovPx);
 
     if (onTarget) {
         if (!g_trigState.firing) {
-            // начинаем задержку перед выстрелом
             if (g_trigState.delayTimer <= 0.f)
                 g_trigState.delayTimer = tw.delayBeforeMs / 1000.f;
             g_trigState.delayTimer -= dt;
             if (g_trigState.delayTimer > 0.f) return;
 
-            // жмём
             TriggerFire(true);
             g_trigState.firing = true;
         }
@@ -252,7 +236,7 @@ bool Init() {
 }
 
 void Shutdown() {
-    TriggerFire(false); // lift LMB on exit
+    TriggerFire(false);
     g_renderer.Destroy();
     g_proc.Close();
     Log("shutdown");
@@ -276,6 +260,20 @@ int main() {
         Shutdown();
         return 1;
     }
+
+    // --- HOOK & FONTS ---
+    HWND overlayHwnd = g_renderer.Hwnd();
+    if (overlayHwnd) {
+        g_originalWndProc = (WNDPROC)SetWindowLongPtrW(overlayHwnd, GWLP_WNDPROC, (LONG_PTR)Input::WndProcHook);
+    }
+
+    Render::LoadFonts(g_renderer);
+
+    ID3D11Device* dev = g_renderer.Device();
+    if (dev) {
+        Chams::InitDeviceObjects(dev);
+    }
+    // --------------------
 
     bool attached      = false;
     auto lastAttachTry = clock::now() - std::chrono::seconds(2);
@@ -302,7 +300,6 @@ int main() {
         const EspConfig ecfg = MakeEspConfig(g_renderer.cfg);
 
         if (attached) {
-            // ESP Update + project
             g_esp.Update(g_proc, g_clientBase, ecfg, g_offs);
             g_esp.ProjectToScreen(g_renderer.Width(), g_renderer.Height());
 
@@ -315,16 +312,23 @@ int main() {
                     (int)g_renderer.cfg.triggerMaster);
             }
 
-            if (ecfg.showChams)
+            if (ecfg.showChams || Chams::g_enabled)
                 g_esp.ApplyChams(g_proc, g_clientBase, ecfg, g_offs);
 
-            // Triggerbot — до рендера, после ProjectToScreen
             UpdateTrigger(g_renderer.cfg, g_esp,
                           g_renderer.Width(), g_renderer.Height(), dt);
+
+            // --- AIMBOT & RCS ---
+            Aimbot::Run(g_esp, g_renderer.Width(), g_renderer.Height());
+
+            uintptr_t localPlayer = g_proc.Read<uintptr_t>(g_clientBase + g_offs.dwLocalPlayerPawn);
+            if (RCS::g_enabled && localPlayer) {
+                int weaponId = g_proc.Read<int>(localPlayer + 0x1234); // ЗАМЕНИ ОФФСЕТ
+                RCS::Run(g_proc, localPlayer, weaponId);
+            }
+            // --------------------
         }
 
-        // --- ESP читает viewMatrix ещё раз прямо перед рендером ---
-        // Убирает визуальный lag: кости проецированы по свежей матрице того же тика
         if (attached) {
             g_esp.RefreshViewMatrix(g_proc, g_clientBase, g_offs);
             g_esp.ProjectToScreen(g_renderer.Width(), g_renderer.Height());
@@ -332,9 +336,15 @@ int main() {
 
         g_renderer.BeginFrame();
 
-        // ForegroundDrawList — поверх всего, включая меню
         g_esp.Draw(ImGui::GetForegroundDrawList(),
                    g_renderer.Width(), g_renderer.Height(), ecfg);
+
+        // --- FOV CIRCLE ---
+        Aimbot::DrawFOV(ImGui::GetForegroundDrawList());
+        // ------------------
+
+        // Меню рисуется внутри g_renderer.EndFrame() -> DrawMenu()
+        // Не вызываем Menu::Draw() здесь, оно вшито в Gui.cpp
 
         g_renderer.EndFrame();
     }

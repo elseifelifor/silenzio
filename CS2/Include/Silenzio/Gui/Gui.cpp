@@ -52,6 +52,16 @@ static bool FileExists(const char* p) {
     fclose(f);
     return true;
 }
+
+static void BuildExeRelative(char* out, size_t outSz, const char* rel) {
+    out[0] = 0;
+    char mod[MAX_PATH]{};
+    if (!GetModuleFileNameA(nullptr, mod, MAX_PATH)) return;
+    char* slash = strrchr(mod, '\\');
+    if (!slash) slash = strrchr(mod, '/');
+    if (slash) *slash = 0;
+    snprintf(out, outSz, "%s\\%s", mod, rel);
+}
 static const char* FirstExisting(const char* const* list) {
     for (int i = 0; list[i]; ++i)
         if (FileExists(list[i])) return list[i];
@@ -282,7 +292,10 @@ bool Renderer::ToggleSwitch(const char* label, bool* v) {
 
 // toggle + optional small color square on the right of label (icon size == letter height)
 bool Renderer::ToggleRow(const char* label, bool* v, float* color) {
+    // hash label + color ptr so every row is unique even with same text
     ImGui::PushID(label);
+    ImGui::PushID((void*)color);
+    ImGui::PushID((void*)v);
     const float h  = ImGui::GetFrameHeight() * 0.90f;
     const float sw = h * 1.80f;
     const float colorSz = ImGui::GetTextLineHeight(); // match letter size
@@ -302,15 +315,15 @@ bool Renderer::ToggleRow(const char* label, bool* v, float* color) {
         ImGui::SetCursorPosY(ImGui::GetCursorPosY() + yOff);
 
         ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 2.f);
-        if (ImGui::ColorButton("##cbtn", ImVec4(color[0], color[1], color[2], color[3]),
+        // unique IDs per row — avoids "2 visible items with conflicting ID"
+        if (ImGui::ColorButton("##swatch", ImVec4(color[0], color[1], color[2], color[3]),
                 ImGuiColorEditFlags_AlphaPreview | ImGuiColorEditFlags_NoTooltip,
                 ImVec2(colorSz, colorSz))) {
-            ImGui::OpenPopup("##cpop");
+            ImGui::OpenPopup("##color_popup");
         }
-        if (ImGui::BeginPopup("##cpop")) {
-            // slightly smaller picker window
+        if (ImGui::BeginPopup("##color_popup")) {
             ImGui::SetNextItemWidth(180.f);
-            ImGui::ColorPicker4("##cpick", color,
+            ImGui::ColorPicker4("##picker", color,
                 ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_NoSidePreview |
                 ImGuiColorEditFlags_DisplayHex | ImGuiColorEditFlags_PickerHueBar);
             ImGui::EndPopup();
@@ -337,7 +350,9 @@ bool Renderer::ToggleRow(const char* label, bool* v, float* color) {
     dl->AddCircleFilled(ImVec2(kx + knob * 0.5f, p.y + h * 0.5f), knob * 0.5f,
         IM_COL32(245, 245, 248, 255));
 
-    ImGui::PopID();
+    ImGui::PopID(); // v
+    ImGui::PopID(); // color
+    ImGui::PopID(); // label
     return false;
 }
 
@@ -526,6 +541,12 @@ bool Renderer::Pump() {
         DispatchMessageW(&msg);
         if (msg.message == WM_QUIT) { running_.store(false); return false; }
     }
+    // edge-triggered DEL even when overlay is click-through / unfocused
+    static bool s_delWasDown = false;
+    const bool delDown = (GetAsyncKeyState(VK_DELETE) & 0x8000) != 0;
+    if (delDown && !s_delWasDown)
+        cfg.showMenu = !cfg.showMenu;
+    s_delWasDown = delDown;
     return running_.load();
 }
 
@@ -813,73 +834,196 @@ void Renderer::DrawToasts() {
 void Renderer::DrawTabAimbot(bool ru) {
     auto T = [ru](const char* a, const char* b) { return ru ? a : b; };
 
-    ImGui::Columns(2, "aim_cols", false);
-    ImGui::SetColumnWidth(0, 200.f);
+    // Hitbox labels shared by aimbot + triggerbot
+    const char* hitboxRU[] = { "Голова", "Тело", "Ноги", "Руки" };
+    const char* hitboxEN[] = { "Head",   "Body", "Legs", "Arms" };
 
-    if (PassSearch(T("Основное", "Main")) || PassSearch(T("Включить", "Enable"))) {
-        SectionHeader(T("Основное", "Main"));
-        if (PassSearch(T("Включить", "Enable")))
-            ImGui::Checkbox(T("Включить", "Enable"), &cfg.aimbotEnabled);
+    // 4 proportional columns — gap 6px each, full available width
+    const float avail = ImGui::GetContentRegionAvail().x;
+    const float gap   = 6.f;
+    // ratios: 22% / 25% / 26% / rest
+    const float c0 = (avail - gap * 3.f) * 0.22f;
+    const float c1 = (avail - gap * 3.f) * 0.25f;
+    const float c2 = (avail - gap * 3.f) * 0.26f;
+    // c3 = 0 → fills rest
+
+    // ---- Col 0: toggles / filters ----
+    ImGui::BeginChild("##aim_c0", ImVec2(c0, 0), true,
+        ImGuiWindowFlags_NoScrollbar);
+    if (PassSearch(T("Включить", "Enable")) || PassSearch("Aim")) {
+        SectionHeader(T("Включить", "Enable"));
+        ToggleRow(T("Аимбот", "Aimbot"), &cfg.aimbotEnabled);
     }
-
-    if (PassSearch(T("Фильтры", "Filters")) || PassSearch(T("враг", "Enem")) || PassSearch(T("види", "Visib"))) {
+    if (PassSearch(T("Визуал", "Visual")) || PassSearch("FOV")) {
+        SectionHeader(T("Визуал", "Visual"));
+        ToggleRow(T("Показать FOV", "Show FOV"), &cfg.aimbotDrawFov, cfg.accentColor);
+        ToggleRow(T("Показать цель", "Show target"), &cfg.aimbotDrawTarget, cfg.accentColor);
+    }
+    if (PassSearch(T("Фильтры", "Filters"))) {
         SectionHeader(T("Фильтры", "Filters"));
-        static bool onlyVisible = true, onlyEnemy = true;
-        if (PassSearch(T("Только враги", "Enemies only")))
-            ImGui::Checkbox(T("Только враги", "Enemies only"), &onlyEnemy);
-        if (PassSearch(T("Только видимые", "Visible only")))
-            ImGui::Checkbox(T("Только видимые", "Visible only"), &onlyVisible);
+        ToggleRow(T("Только враги", "Enemies only"), &cfg.aimbotOnlyEnemy);
+        ToggleRow(T("Только видимые", "Visible only"), &cfg.aimbotOnlyVisible);
+        ToggleRow(T("Проверка ослепления", "Flash check"), &cfg.aimbotFlashCheck);
     }
+    ImGui::EndChild();
+    ImGui::SameLine(0.f, gap);
 
-    if (PassSearch(T("Калибровка", "Calibration")) || PassSearch("OK")) {
-        SectionHeader(T("Калибровка", "Calibration"));
-        ImGui::TextColored(ImVec4(0.35f, 0.90f, 0.35f, 1.f),
-            T("Статус: ОК", "Status: OK"));
+    // ---- Col 1: aimbot params ----
+    ImGui::BeginChild("##aim_c1", ImVec2(c1, 0), true,
+        ImGuiWindowFlags_NoScrollbar);
+    if (PassSearch(T("Основное", "Main")) || PassSearch(T("Плавность", "Smooth"))) {
+        SectionHeader(T("Основное", "Main"));
+        ImGui::TextUnformatted(T("Плавность", "Smooth"));
+        ImGui::SetNextItemWidth(-1.f);
+        ImGui::SliderFloat("##smooth", &cfg.aimbotSmooth, 1.f, 30.f, "%.2f");
+        ImGui::TextUnformatted("FOV");
+        ImGui::SetNextItemWidth(-1.f);
+        ImGui::SliderFloat("##fov", &cfg.aimbotFov, 0.5f, 30.f, "%.2f");
+        ImGui::Spacing();
+        ImGui::TextUnformatted(T("Хитбокс (аим)", "Hitbox (aim)"));
+        ImGui::SetNextItemWidth(-1.f);
+        ImGui::Combo("##aimhb", &cfg.aimbotTargetHitbox,
+            ru ? hitboxRU : hitboxEN, 4);
     }
-
-    ImGui::NextColumn();
-
-    if (PassSearch(T("Плавность", "Smooth")) || PassSearch("FOV") || PassSearch(T("Хитбокс", "Hitbox"))) {
-        SectionHeader(T("Параметры", "Parameters"));
-        if (PassSearch(T("Плавность", "Smooth"))) {
-            ImGui::SetNextItemWidth(-1.f);
-            ImGui::SliderFloat(T("Плавность##a", "Smooth##a"), &cfg.aimbotSmooth, 1.f, 20.f, "%.1f");
-        }
-        if (PassSearch("FOV")) {
-            ImGui::SetNextItemWidth(-1.f);
-            ImGui::SliderFloat("FOV##a", &cfg.aimbotFov, 0.5f, 30.f, "%.2f");
-        }
-        if (PassSearch(T("Хитбокс", "Hitbox"))) {
-            ImGui::Text("%s", T("Хитбокс", "Hitbox"));
-            static int hitbox = 0;
-            ImGui::SetNextItemWidth(-1.f);
-            ImGui::Combo("##hb", &hitbox,
-                ru ? "Голова\0Шея\0Грудь\0Пупок\0" : "Head\0Neck\0Chest\0Stomach\0");
-        }
-    }
-
-    if (PassSearch(T("Отдача", "Recoil")) || PassSearch(T("Компенса", "Compens"))) {
+    if (PassSearch(T("Отдача", "Recoil"))) {
         SectionHeader(T("Отдача", "Recoil"));
-        static float recoilComp = 100.f;
-        static bool  recoilAuto = true;
-        if (PassSearch(T("Компенсация", "Compensation")))
-            ImGui::SliderFloat(T("Компенсация", "Compensation"), &recoilComp, 0.f, 100.f, "%.0f%%");
-        if (PassSearch(T("Автоматически", "Automatic")))
-            ImGui::Checkbox(T("Автоматически", "Automatic"), &recoilAuto);
+        ImGui::TextUnformatted(T("Компенсация", "Compensation"));
+        ImGui::SetNextItemWidth(-1.f);
+        ImGui::SliderFloat("##rcs", &cfg.aimbotRcs, 0.f, 100.f, "%.0f");
+        ToggleRow(T("Автономно", "Standalone"), &cfg.aimbotRcsAuto);
     }
-
-    if (PassSearch(T("Задержка", "Delay")) || PassSearch(T("Смена", "Switch"))) {
+    if (PassSearch(T("Задержка", "Delay"))) {
         SectionHeader(T("Задержка", "Delay"));
-        static float switchDelay = 70.f;
-        ImGui::SliderFloat(T("Смена цели", "Switch target"), &switchDelay, 0.f, 500.f, "%.0fms");
+        ImGui::TextUnformatted(T("Смена цели", "Target switch"));
+        ImGui::SetNextItemWidth(-1.f);
+        ImGui::SliderFloat("##tsw", &cfg.aimbotTargetSwitchDelay, 0.f, 500.f, "%.0fms");
+    }
+    ImGui::EndChild();
+    ImGui::SameLine(0.f, gap);
+
+    // ---- Col 2: triggerbot ----
+    ImGui::BeginChild("##aim_c2", ImVec2(c2, 0), true,
+        ImGuiWindowFlags_NoScrollbar);
+    SectionHeader(T("Триггер", "Trigger"));
+    auto& tw = cfg.triggerWeapons[cfg.triggerSelected];
+    ToggleRow(T("Включить", "Enable"), &tw.enabled);
+    cfg.triggerMaster = tw.enabled;
+    ToggleRow(T("Использовать аим", "Use aim"), &tw.useAim);
+    ToggleRow(T("Липкий режим", "Sticky"), &tw.sticky);
+    ToggleRow(T("Компенсация отдачи", "RCS"), &tw.rcs);
+    ImGui::Spacing();
+    ImGui::TextUnformatted(T("Хитбокс (триггер)", "Hitbox (trigger)"));
+    ImGui::SetNextItemWidth(-1.f);
+    ImGui::Combo("##trighb", &cfg.triggerTargetHitbox,
+        ru ? hitboxRU : hitboxEN, 4);
+    ImGui::Spacing();
+    ImGui::TextUnformatted(T("Задержка перед", "Delay before"));
+    ImGui::SetNextItemWidth(-1.f);
+    ImGui::SliderFloat("##tdb", &tw.delayBeforeMs, 0.f, 200.f, "%.0fms");
+    ImGui::TextUnformatted(T("Задержка после", "Delay after"));
+    ImGui::SetNextItemWidth(-1.f);
+    ImGui::SliderFloat("##tda", &tw.delayAfterMs, 0.f, 300.f, "%.0fms");
+    ImGui::Spacing();
+    if (ImGui::Button(T("Копировать", "Copy"), ImVec2(-1, 0))) {
+        cfg.triggerClipboard = tw;
+        cfg.triggerClipboardValid = true;
+    }
+    if (ImGui::Button(T("Вставить", "Paste"), ImVec2(-1, 0))) {
+        if (cfg.triggerClipboardValid) tw = cfg.triggerClipboard;
+    }
+    ImGui::EndChild();
+    ImGui::SameLine(0.f, gap);
+
+    // ---- Col 3: weapon hierarchy ----
+    ImGui::BeginChild("##aim_c3", ImVec2(0, 0), true,
+        ImGuiWindowFlags_NoScrollbar);
+    SectionHeader(T("Оружие", "Weapons"));
+
+    // weapon index layout:
+    // 0 pistols, 1 AK-47, 2 Famas, 3 Galil AR, 4 M249, 5 M4A4,
+    // 6 Negev, 7 M4A1-S, 8 AWP, 9 SSG 08, 10 MP9, 11 Nova
+
+    struct WeaponCat {
+        const char* nameRU;
+        const char* nameEN;
+        int  indices[8]; // weapon slot indices, -1 = end
+    };
+
+    static WeaponCat cats[] = {
+        { "Пистолеты",   "Pistols",         { 0, -1 } },
+        { "Винтовки",    "Rifles",          { 1, 2, 3, 5, 7, -1 } },
+        { "Пулемёты",   "Machine Guns",    { 4, 6, -1 } },
+        { "Снайперки",  "Snipers",         { 8, 9, -1 } },
+        { "ПП",          "SMGs",            { 10, -1 } },
+        { "Дробовики",  "Shotguns",        { 11, -1 } },
+    };
+
+    struct WeaponName { int idx; const char* nameRU; const char* nameEN; };
+    static WeaponName wnames[] = {
+        { 0,  "Пистолет",  "Pistol"   },
+        { 1,  "AK-47",     "AK-47"    },
+        { 2,  "FAMAS",     "FAMAS"    },
+        { 3,  "Galil AR",  "Galil AR" },
+        { 4,  "M249",      "M249"     },
+        { 5,  "M4A4",      "M4A4"     },
+        { 6,  "Negev",     "Negev"    },
+        { 7,  "M4A1-S",    "M4A1-S"  },
+        { 8,  "AWP",       "AWP"      },
+        { 9,  "SSG 08",    "SSG 08"  },
+        { 10, "MP9",       "MP9"      },
+        { 11, "Nova",      "Nova"     },
+    };
+
+    static bool catOpen[6] = { false, true, false, false, false, false };
+    const ImVec4 acc(cfg.accentColor[0], cfg.accentColor[1], cfg.accentColor[2], 1.f);
+
+    for (int ci = 0; ci < 6; ++ci) {
+        // count how many weapons in this cat are enabled
+        int enabledCnt = 0;
+        for (int j = 0; cats[ci].indices[j] != -1; ++j)
+            if (cfg.triggerWeapons[cats[ci].indices[j]].enabled) ++enabledCnt;
+
+        // header button — accent tint if any child enabled
+        if (enabledCnt > 0) ImGui::PushStyleColor(ImGuiCol_Text, acc);
+        const char* catName = ru ? cats[ci].nameRU : cats[ci].nameEN;
+        char hdr[64];
+        snprintf(hdr, sizeof(hdr), "%s%s###cat%d",
+            catOpen[ci] ? "▾ " : "▸ ", catName, ci);
+        if (ImGui::Selectable(hdr, catOpen[ci])) catOpen[ci] = !catOpen[ci];
+        if (enabledCnt > 0) ImGui::PopStyleColor();
+
+        if (!catOpen[ci]) continue;
+
+        // indent children
+        ImGui::Indent(14.f);
+        for (int j = 0; cats[ci].indices[j] != -1; ++j) {
+            const int wi = cats[ci].indices[j];
+            const bool sel = (cfg.triggerSelected == wi);
+            // find display name
+            const char* wname = (ru ? wnames[wi].nameRU : wnames[wi].nameEN);
+            const bool wEnabled = cfg.triggerWeapons[wi].enabled;
+
+            if (sel)      ImGui::PushStyleColor(ImGuiCol_Text, acc);
+            else if (wEnabled) ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.85f, 0.90f, 0.70f, 1.f));
+
+            char lbl[64];
+            snprintf(lbl, sizeof(lbl), "%s%s###w%d",
+                wEnabled ? "● " : "  ", wname, wi);
+            if (ImGui::Selectable(lbl, sel))
+                cfg.triggerSelected = wi;
+
+            if (sel || wEnabled) ImGui::PopStyleColor();
+        }
+        ImGui::Unindent(14.f);
     }
 
-    ImGui::Columns(1);
+    ImGui::EndChild();
 }
+
 
 void Renderer::DrawEspPreview(bool ru) {
     auto T = [ru](const char* a, const char* b) { return ru ? a : b; };
-    const bool weaponTab = (cfg.visualSubTab == 1);
+    const bool weaponTab = (cfg.visualSubTab == 2);
 
     static p3d::CharacterPreview playerPreview;
     static p3d::D3D11PreviewTexture playerTexture;
@@ -893,15 +1037,23 @@ void Renderer::DrawEspPreview(bool ru) {
 
     if (!playerLookupDone) {
         playerLookupDone = true;
+        char a1[MAX_PATH], a2[MAX_PATH], a3[MAX_PATH], a4[MAX_PATH];
+        BuildExeRelative(a1, sizeof(a1), "Resources\\cs2_standard.obj");
+        BuildExeRelative(a2, sizeof(a2), "CS2\\Resources\\cs2_standard.obj");
+        BuildExeRelative(a3, sizeof(a3), "..\\Resources\\cs2_standard.obj");
+        BuildExeRelative(a4, sizeof(a4), "..\\CS2\\Resources\\cs2_standard.obj");
         const char* candidates[] = {
+            a1, a2, a3, a4,
             "Resources/cs2_standard.obj",
             "CS2/Resources/cs2_standard.obj",
             ".\\Resources\\cs2_standard.obj",
+            "C:\\silenzio\\CS2\\Resources\\cs2_standard.obj",
             nullptr
         };
         for (int i = 0; candidates[i]; ++i) {
-            if (FileExists(candidates[i]) && playerPreview.loadObj(candidates[i])) {
+            if (candidates[i][0] && FileExists(candidates[i]) && playerPreview.loadObj(candidates[i])) {
                 playerModelLoaded = true;
+                Log("player obj loaded: %s", candidates[i]);
                 break;
             }
         }
@@ -909,15 +1061,24 @@ void Renderer::DrawEspPreview(bool ru) {
 
     if (!weaponLookupDone) {
         weaponLookupDone = true;
+        char a1[MAX_PATH], a2[MAX_PATH], a3[MAX_PATH], a4[MAX_PATH];
+        BuildExeRelative(a1, sizeof(a1), "Resources\\ak47_counter_strike_2.obj");
+        BuildExeRelative(a2, sizeof(a2), "CS2\\Resources\\ak47_counter_strike_2.obj");
+        BuildExeRelative(a3, sizeof(a3), "..\\Resources\\ak47_counter_strike_2.obj");
+        BuildExeRelative(a4, sizeof(a4), "..\\CS2\\Resources\\ak47_counter_strike_2.obj");
         const char* candidates[] = {
+            a1, a2, a3, a4,
             "Resources/ak47_counter_strike_2.obj",
             "CS2/Resources/ak47_counter_strike_2.obj",
             ".\\Resources\\ak47_counter_strike_2.obj",
+            "C:\\silenzio\\CS2\\Resources\\ak47_counter_strike_2.obj",
             nullptr
         };
         for (int i = 0; candidates[i]; ++i) {
-            if (FileExists(candidates[i]) && weaponPreview.loadObj(candidates[i])) {
+            if (candidates[i][0] && FileExists(candidates[i]) && weaponPreview.loadObj(candidates[i])) {
                 weaponModelLoaded = true;
+                weaponPreview.setZoom(5.2f); // farther = smaller in frame
+                Log("weapon obj loaded: %s", candidates[i]);
                 break;
             }
         }
@@ -942,14 +1103,16 @@ void Renderer::DrawEspPreview(bool ru) {
                       IM_COL32(28, 28, 32, 255), 6.f);
 
     preview.setAutoRotate(true);
+    if (weaponTab) preview.setZoom(5.2f);
     preview.setSkeletonVisible(!weaponTab && cfg.espSkeleton);
     const char* canvasId = weaponTab ? "esp-preview-weapon-3d" : "esp-preview-3d";
     p3d::drawCharacterPreview(canvasId, preview, texture, device_, ctx_, avail, 384.f, true);
     const ImVec2 canvasMin = ImGui::GetItemRectMin();
-    const float bw = avail.x * (weaponTab ? 0.72f : 0.60f);
-    const float bh = avail.y * (weaponTab ? 0.50f : 0.80f);
+    // weapon box follows rifle aspect (~2.2:1); player box taller
+    const float bw = avail.x * (weaponTab ? 0.78f : 0.60f);
+    const float bh = weaponTab ? (bw * 0.38f) : (avail.y * 0.80f);
     const float bx = canvasMin.x + (avail.x - bw) * 0.5f;
-    const float by = canvasMin.y + (avail.y - bh) * (weaponTab ? 0.35f : 0.55f);
+    const float by = canvasMin.y + (avail.y - bh) * (weaponTab ? 0.42f : 0.55f);
 
     if (weaponTab) {
         // dropped-weapon ESP overlay on AK preview
@@ -1107,33 +1270,65 @@ void Renderer::DrawEspWeapons(bool ru) {
 
 void Renderer::DrawChamsPanel(bool ru) {
     auto T = [ru](const char* a, const char* b) { return ru ? a : b; };
+    const char* stylesRU[] = { "Плоский", "Затенённый", "Каркас", "Свечение", "Металл" };
+    const char* stylesEN[] = { "Flat", "Shaded", "Wire", "Glow", "Metallic" };
 
-    // master: toggles entire chams stack
     ToggleRow(T("Включить Chams", "Enable Chams"), &cfg.chamsEnabled);
     cfg.showChams = cfg.chamsEnabled;
-
     ImGui::Spacing();
+
+    const float half = ImGui::GetContentRegionAvail().x * 0.5f - 6.f;
+    // LEFT — through walls
+    ImGui::BeginChild("##chams_occ", ImVec2(half, 0), true);
     ImGui::PushFont(fontBold_);
-    ImGui::TextDisabled(T("Видимые", "Visible"));
+    ImGui::TextUnformatted(T("За стенами", "Through walls"));
     ImGui::PopFont();
     ImGui::Separator();
-    ToggleRow(T("Плоский", "Flat"), &cfg.chamsVisFlat, cfg.chamsVisColor);
-    ToggleRow(T("Затенённый", "Shaded"), &cfg.chamsVisShaded, cfg.chamsVisColor);
-    ToggleRow(T("Каркас", "Wire"), &cfg.chamsVisWire, cfg.chamsVisColor);
-    ToggleRow(T("Свечение", "Glow"), &cfg.chamsVisGlow, cfg.chamsVisColor);
-    ToggleRow(T("Металл", "Metallic"), &cfg.chamsVisMetallic, cfg.chamsVisColor);
-
+    ImGui::TextUnformatted(T("Вид", "Style"));
+    ImGui::SetNextItemWidth(-1.f);
+    if (ImGui::BeginCombo("##occ_style", ru ? stylesRU[cfg.chamsOccStyle] : stylesEN[cfg.chamsOccStyle])) {
+        for (int i = 0; i < 5; ++i) {
+            bool sel = (cfg.chamsOccStyle == i);
+            if (ImGui::Selectable(ru ? stylesRU[i] : stylesEN[i], sel))
+                cfg.chamsOccStyle = i;
+            if (sel) ImGui::SetItemDefaultFocus();
+        }
+        ImGui::EndCombo();
+    }
     ImGui::Spacing();
+    ImGui::TextUnformatted(T("Цвет", "Color"));
+    ImGui::ColorEdit4("##occ_col", cfg.chamsOccColor,
+        ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_NoSidePreview);
+    ImGui::EndChild();
+
+    ImGui::SameLine();
+
+    // RIGHT — visible
+    ImGui::BeginChild("##chams_vis", ImVec2(0, 0), true);
     ImGui::PushFont(fontBold_);
-    ImGui::TextDisabled(T("За стенами", "Through walls"));
+    ImGui::TextUnformatted(T("Видимые", "Visible"));
     ImGui::PopFont();
     ImGui::Separator();
-    ToggleRow(T("Плоский", "Flat"), &cfg.chamsOccFlat, cfg.chamsOccColor);
-    ToggleRow(T("Затенённый", "Shaded"), &cfg.chamsOccShaded, cfg.chamsOccColor);
-    ToggleRow(T("Каркас", "Wire"), &cfg.chamsOccWire, cfg.chamsOccColor);
-    ToggleRow(T("Свечение", "Glow"), &cfg.chamsOccGlow, cfg.chamsOccColor);
-    ToggleRow(T("XQZ", "XQZ"), &cfg.chamsOccXQZ, cfg.chamsOccColor);
+    ImGui::TextUnformatted(T("Вид", "Style"));
+    ImGui::SetNextItemWidth(-1.f);
+    if (ImGui::BeginCombo("##vis_style", ru ? stylesRU[cfg.chamsVisStyle] : stylesEN[cfg.chamsVisStyle])) {
+        for (int i = 0; i < 5; ++i) {
+            bool sel = (cfg.chamsVisStyle == i);
+            if (ImGui::Selectable(ru ? stylesRU[i] : stylesEN[i], sel))
+                cfg.chamsVisStyle = i;
+            if (sel) ImGui::SetItemDefaultFocus();
+        }
+        ImGui::EndCombo();
+    }
+    ImGui::Spacing();
+    ImGui::TextUnformatted(T("Цвет", "Color"));
+    ImGui::ColorEdit4("##vis_col", cfg.chamsVisColor,
+        ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_NoSidePreview);
+    // map dropdown → mode for ApplyChams
+    cfg.chamsMode = cfg.chamsVisStyle;
+    ImGui::EndChild();
 }
+
 
 void Renderer::DrawWorldPanel(bool ru) {
     auto T = [ru](const char* a, const char* b) { return ru ? a : b; };
@@ -1162,8 +1357,8 @@ void Renderer::DrawTabVisual(bool ru) {
     ImGui::PushFont(fontBold_);
     ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 5.f);
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(6, 0));
-    const char* subsRU[] = { "Противники", "Оружие", "Chams", "Мир", "Худ" };
-    const char* subsEN[] = { "Enemies", "Weapons", "Chams", "World", "HUD" };
+    const char* subsRU[] = { "Противники", "Чамсы", "Оружие", "Мир", "Худ" };
+    const char* subsEN[] = { "Enemies", "Chams", "Weapons", "World", "HUD" };
     constexpr int kSubCount = 5;
     if (cfg.visualSubTab < 0 || cfg.visualSubTab >= kSubCount) cfg.visualSubTab = 0;
     for (int i = 0; i < kSubCount; ++i) {
@@ -1187,8 +1382,9 @@ void Renderer::DrawTabVisual(bool ru) {
     ImGui::Separator();
     ImGui::Spacing();
 
-    if (cfg.visualSubTab == 2) {
-        ImGui::BeginChild("##chams_left", ImVec2(0, 0), false);
+    if (cfg.visualSubTab == 1) {
+        // Чамсы — full width custom layout
+        ImGui::BeginChild("##chams_root", ImVec2(0, 0), false);
         DrawChamsPanel(ru);
         ImGui::EndChild();
     } else if (cfg.visualSubTab == 3) {
@@ -1200,7 +1396,7 @@ void Renderer::DrawTabVisual(bool ru) {
         DrawHudPanel(ru);
         ImGui::EndChild();
     } else {
-        // enemies (0) or weapons (1) — left controls + right 3D preview
+        // enemies (0) or weapons (2) — left controls + right 3D preview
         const float previewW = 260.f;
         ImGui::BeginChild("##vis_left", ImVec2(-previewW - 8.f, 0), false);
         if (cfg.visualSubTab == 0)
@@ -1394,13 +1590,28 @@ void Renderer::DrawMenu() {
         cfg.activeTab = 0;
 
     ImGui::PushFont(fontBody_);
-    switch (cfg.activeTab) {
-    case 0: DrawTabAimbot(ru);    break;
-    case 1: DrawTabVisual(ru);    break;
-    case 2: DrawTabMisc(ru);      break;
-    case 3: DrawTabInventory(ru); break;
-    case 4: DrawTabSettings(ru);  break;
-    default: break;
+    // global search: render matching sections from all tabs
+    if (searchOpen_ && searchBuf_[0]) {
+        ImGui::TextDisabled(ru ? "Поиск по всему меню" : "Search across menu");
+        ImGui::Separator();
+        DrawTabAimbot(ru);
+        ImGui::Spacing();
+        DrawTabVisual(ru);
+        ImGui::Spacing();
+        DrawTabMisc(ru);
+        ImGui::Spacing();
+        DrawTabInventory(ru);
+        ImGui::Spacing();
+        DrawTabSettings(ru);
+    } else {
+        switch (cfg.activeTab) {
+        case 0: DrawTabAimbot(ru);    break;
+        case 1: DrawTabVisual(ru);    break;
+        case 2: DrawTabMisc(ru);      break;
+        case 3: DrawTabInventory(ru); break;
+        case 4: DrawTabSettings(ru);  break;
+        default: break;
+        }
     }
     ImGui::PopFont();
 
@@ -1427,22 +1638,28 @@ void Renderer::BeginFrame() {
         SetWindowLongPtrW(hwnd_, GWL_EXSTYLE, ex);
         SetForegroundWindow(hwnd_);
 
-        // показываем курсор только при переходе closed→open
+        // cursor: remember prior visibility, force show while menu open
         if (!menuWasOpen_) {
+            CURSORINFO ci{}; ci.cbSize = sizeof(CURSORINFO);
+            cursorWasVisible_ = true;
+            if (GetCursorInfo(&ci))
+                cursorWasVisible_ = (ci.flags == CURSOR_SHOWING);
             while (ShowCursor(TRUE) < 0) {}
             menuWasOpen_ = true;
         }
 
         DrawMenu();
     } else {
-        // меню закрыто: возвращаем прозрачность и неактивность
         LONG_PTR ex = GetWindowLongPtrW(hwnd_, GWL_EXSTYLE);
         ex |= WS_EX_TRANSPARENT | WS_EX_NOACTIVATE;
         SetWindowLongPtrW(hwnd_, GWL_EXSTYLE, ex);
 
-        // прячем курсор только при переходе open→closed
         if (menuWasOpen_) {
-            while (ShowCursor(FALSE) >= 0) {}
+            if (!cursorWasVisible_) {
+                while (ShowCursor(FALSE) >= 0) {}
+            } else {
+                while (ShowCursor(TRUE) < 0) {}
+            }
             menuWasOpen_ = false;
         }
     }

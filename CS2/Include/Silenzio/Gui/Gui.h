@@ -35,14 +35,14 @@ struct OverlayConfig {
     bool  espEnabled       = false;
     bool  espOnlyVisible   = false;
     bool  espOnlyEnemy     = true;
-    bool  espBox           = true;
+    bool  espBox           = false;
     bool  espSkeleton      = false;
     bool  espHead          = false;
-    bool  espHealth        = true;
-    bool  espName          = true;
-    bool  espWeapon        = true;
+    bool  espHealth        = false;
+    bool  espName          = false;
+    bool  espWeapon        = false;
     bool  espArmor         = false;
-    bool  espDistance      = true;
+    bool  espDistance      = false;
     bool  espFlash         = false;
     bool  espDefuser       = false;
     bool  espBomb          = false;
@@ -54,27 +54,27 @@ struct OverlayConfig {
 
     // ---- ESP dropped weapons / world ----
     bool  espWeaponWorld      = false;
-    bool  espWeaponBox        = true;
-    bool  espWeaponDist       = true;
-    bool  espWeaponIcon       = true;
-    bool  espWeaponName       = true;
+    bool  espWeaponBox        = false;
+    bool  espWeaponDist       = false;
+    bool  espWeaponIcon       = false;
+    bool  espWeaponName       = false;
     float espWeaponWorldColor[4] = { 0.95f, 0.75f, 0.20f, 1.f };
 
     // ---- Chams ----
     bool  chamsEnabled     = false;
     // visible
     bool  chamsVisFlat     = false;
-    bool  chamsVisShaded   = true;
+    bool  chamsVisShaded   = false;
     bool  chamsVisWire     = false;
     bool  chamsVisGlow     = false;
     bool  chamsVisMetallic = false;
     float chamsVisColor[4] = { 0.20f, 0.90f, 0.45f, 1.f };
     // occluded / through walls
-    bool  chamsOccFlat     = true;
+    bool  chamsOccFlat     = false;
     bool  chamsOccShaded   = false;
     bool  chamsOccWire     = false;
     bool  chamsOccGlow     = false;
-    bool  chamsOccXQZ      = true; // xqz style
+    bool  chamsOccXQZ      = false; // xqz style
     float chamsOccColor[4] = { 0.90f, 0.20f, 0.25f, 1.f };
 
     // legacy aliases used elsewhere
@@ -84,11 +84,40 @@ struct OverlayConfig {
     float espColor[4]   = { 1.f, 0.25f, 0.25f, 1.f };
     float chamsColor[4] = { 0.2f, 0.9f, 0.45f, 1.f };
     int   chamsMode     = 0;
+    int   chamsVisStyle = 0; // 0 flat 1 shaded 2 wire 3 glow 4 metallic
+    int   chamsOccStyle = 0;
 
     bool  aimbotEnabled = false;
+    bool  aimbotDrawFov = false;
+    bool  aimbotDrawTarget = false;
+    bool  aimbotOnlyEnemy = true;
+    bool  aimbotOnlyVisible = false;
+    bool  aimbotFlashCheck = false;
     float aimbotFov     = 5.f;
     float aimbotSmooth  = 3.f;
-    int   aimbotBone    = 0;
+    int   aimbotBone    = 0; // 0 nearest 1 head 2 body
+    int   aimbotTargetHitbox = 1; // 0 голова 1 тело 2 ноги 3 руки
+    float aimbotRcs     = 0.f;
+    bool  aimbotRcsAuto = false;
+    float aimbotTargetSwitchDelay = 0.f;
+
+    // triggerbot
+    struct TriggerWeaponCfg {
+        bool  enabled = false;
+        bool  useAim = false;
+        bool  sticky = false;
+        bool  rcs = false;
+        float delayBeforeMs = 0.f;
+        float delayAfterMs = 50.f;
+    };
+    static constexpr int kTrigWeaponCount = 12;
+    // 0 pistols 1 ak 2 famas 3 galil 4 m249 5 m4a4 6 negev 7 m4a1s 8 awp 9 ssg 10 mp9 11 nova
+    TriggerWeaponCfg triggerWeapons[kTrigWeaponCount]{};
+    int   triggerSelected = 1; // default AK
+    bool  triggerMaster = false;
+    int   triggerTargetHitbox = 0; // 0 голова 1 тело 2 ноги 3 руки
+    TriggerWeaponCfg triggerClipboard{};
+    bool  triggerClipboardValid = false;
 
     bool  bhop          = false;
     bool  radarHack     = false;
@@ -99,10 +128,10 @@ struct OverlayConfig {
 
     int   lang          = 0; // 0=RU 1=EN
     int   activeTab     = 0; // 0=Aimbot 1=Visual 2=Misc 3=Inventory 4=Settings
-    int   visualSubTab  = 0; // 0=enemies 1=weapons 2=chams 3=world 4=HUD
+    int   visualSubTab  = 0; // 0=enemies 1=chams 2=weapons 3=world 4=HUD
 
-    bool  hudEnabled    = true;
-    bool  showWatermark = true;
+    bool  hudEnabled    = false;
+    bool  showWatermark = false;
     char  watermarkNick[32] = "silenzio";
 
     int   colorPreset   = 1;
@@ -183,7 +212,8 @@ private:
 
     bool   themeApplied_ = false;
     bool   lastDark_     = true;
-    bool   menuWasOpen_  = false; // для отслеживания смены состояния курсора
+    bool   menuWasOpen_  = false;
+    bool   cursorWasVisible_ = true; // cursor state before menu open
 
     ImFont* fontBody_  = nullptr;
     ImFont* fontBold_  = nullptr;

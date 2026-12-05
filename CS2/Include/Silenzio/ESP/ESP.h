@@ -13,50 +13,56 @@
 namespace Silenzio {
 
 namespace off {
-    // -----------------------------------------------------------------------
-    // client.dll — global pointers
-    // FILL: если ESP не видит игроков — сначала проверь эти три через cs2-dumper
-    // -----------------------------------------------------------------------
-    constexpr uintptr_t dwEntityList      = 0x1D0FBE8;  // cs2-dumper: dwEntityList
-    constexpr uintptr_t dwViewMatrix      = 0x1E2E0F0;  // cs2-dumper: dwViewMatrix
-    constexpr uintptr_t dwLocalPlayerPawn = 0x1BEAEB8;  // cs2-dumper: dwLocalPlayerPawn
+    // client.dll globals — a2x/cs2-dumper 2026-11-24
+    constexpr uintptr_t dwEntityList      = 0x27145B0;
+    constexpr uintptr_t dwViewMatrix      = 0x25643D0;
+    constexpr uintptr_t dwLocalPlayerPawn = 0x255EAB8;
+    constexpr uintptr_t dwLocalPlayerController = 0x2536300;
 
-    // -----------------------------------------------------------------------
-    // C_BaseEntity / C_BasePlayerPawn
-    // -----------------------------------------------------------------------
-    constexpr uintptr_t m_iHealth        = 0x334;   // int32   — CBaseEntity::m_iHealth
-    constexpr uintptr_t m_iTeamNum       = 0x3CB;   // int32   — CBaseEntity::m_iTeamNum
-    constexpr uintptr_t m_lifeState      = 0x33C;   // uint8   — 0=alive
-    constexpr uintptr_t m_pGameSceneNode = 0x318;   // ptr     — CGameSceneNode*
-    constexpr uintptr_t m_vOldOrigin     = 0x1324;  // Vec3    — C_BasePlayerPawn::m_vOldOrigin
+    // C_BaseEntity / C_BasePlayerPawn — schema 2026-11-24
+    constexpr uintptr_t m_iHealth        = 0x34C;   // int32
+    constexpr uintptr_t m_iTeamNum       = 0x3E7;   // uint8
+    constexpr uintptr_t m_lifeState      = 0x354;   // uint8  0=alive
+    constexpr uintptr_t m_pGameSceneNode = 0x330;   // CGameSceneNode*
+    constexpr uintptr_t m_vOldOrigin     = 0x14A4;  // Vector
+    // C_CSPlayerPawn spotted (EntitySpottedState_t + m_bSpotted)
+    constexpr uintptr_t m_entitySpottedState = 0x26E0;
+    constexpr uintptr_t m_bSpotted = 0x8; // within state
 
-    // -----------------------------------------------------------------------
     // CCSPlayerController
-    // -----------------------------------------------------------------------
-    constexpr uintptr_t m_iszPlayerName  = 0x700;   // char[128] — m_iszPlayerName
-    constexpr uintptr_t m_hPlayerPawn    = 0x90C;   // uint32  — handle to pawn
+    constexpr uintptr_t m_iszPlayerName  = 0x6FC;   // char[128]
+    constexpr uintptr_t m_hPlayerPawn    = 0x92C;   // CHandle<C_CSPlayerPawn>
 
-    // -----------------------------------------------------------------------
-    // Bone chain (от pawnPtr):
-    //   pawnPtr + m_pGameSceneNode (0x318) → CGameSceneNode*
-    //   sceneNode + 0x160                  → CBodyComponentSkeletonInstance*
-    //   skelInstPtr + 0x80                 → CSkeletonInstance* (modelState)
-    //   modelStatePtr + 0x20              → pBoneData float*
-    //   BoneEntry: float x,y,z + float[5] pad = 32 bytes
-    //   bone index 6 = голова
-    // Fallback chain B:
-    //   sceneNode + 0x80                   → skelInstB
-    //   skelInstB + 0x80                   → pBoneData напрямую
-    // -----------------------------------------------------------------------
+    // scene / bones
+    // sceneNode + m_modelState (0x140) → CModelState
+    // modelState + 0x80 → bone array (float x,y,z + pad = 32)
+    constexpr uintptr_t m_modelState     = 0x140;
+    constexpr uintptr_t m_boneArray      = 0x80;
+    constexpr uintptr_t m_nodeToWorld    = 0x10;
+    constexpr uintptr_t m_vecAbsOrigin   = 0xC8;
 
-    // -----------------------------------------------------------------------
-    // Glow — C_CSPlayerPawn::m_pGlowServices
-    // -----------------------------------------------------------------------
-    constexpr uintptr_t m_pGlowServices  = 0x1098;  // ptr GlowServices
-    constexpr uintptr_t m_Glow           = 0x0;     // CGlowProperty внутри GlowServices (начало)
-    constexpr uintptr_t glow_m_iGlowType = 0x38;    // int32
-    constexpr uintptr_t glow_m_glowColor = 0x48;    // 4x uint8 RGBA
-    constexpr uintptr_t glow_m_bGlowing  = 0x59;    // bool
+    // Glow — prefer C_BaseModelEntity::m_Glow on pawn (safer than services write)
+    // Glow — C_BaseModelEntity::m_Glow → CGlowProperty (schema 2026-11-24)
+    constexpr uintptr_t m_Glow                = 0xDE8;
+    constexpr uintptr_t m_pGlowServices       = 0x1588;
+    constexpr uintptr_t glow_m_fGlowColor     = 0x08;  // Vector RGB 0..1 — fills mesh
+    constexpr uintptr_t glow_m_iGlowType      = 0x30;  // int32
+    constexpr uintptr_t glow_m_iGlowTeam      = 0x34;
+    constexpr uintptr_t glow_m_nGlowRange     = 0x38;  // int32
+    constexpr uintptr_t glow_m_nGlowRangeMin  = 0x3C;
+    constexpr uintptr_t glow_m_glowColorOverride = 0x40; // Color RGBA bytes
+    constexpr uintptr_t glow_m_bFlashing      = 0x44;  // bool — false or strobes
+    constexpr uintptr_t glow_m_flGlowTime     = 0x48;
+    constexpr uintptr_t glow_m_flGlowStartTime= 0x4C;
+    constexpr uintptr_t glow_m_bEligibleForScreenHighlight = 0x50;
+
+    // entity list layout (current):
+    //   list = *(client + dwEntityList)
+    //   chunk = *(list + 0x10 + 8 * (index >> 9))
+    //   entry = chunk + 0x70 * (index & 0x1FF)
+    //   entity = *(entry + 0x00)  or identity path
+    constexpr uintptr_t entityList_listOffset = 0x10;
+    constexpr uintptr_t entityList_entryStride = 0x70;
 }
 
 struct Vec3     { float x, y, z; };
@@ -69,9 +75,25 @@ struct Player {
     Vec3  origin   {};
     Vec3  head     {};
     char  name[128]{};
-    // screen-space: feet=(sx,sy), head=(hx,hy)
     float sx = 0.f, sy = 0.f;
     float hx = 0.f, hy = 0.f;
+    float boxW = 0.f, boxH = 0.f;
+    bool  onScreen = false;
+    // real skeleton
+    static constexpr int kMaxBones = 16;
+    Vec3  boneW[kMaxBones]{};   // world
+    float boneSx[kMaxBones]{};  // screen
+    float boneSy[kMaxBones]{};
+    bool  boneOk[kMaxBones]{};
+    bool  hasBones = false;
+    bool  spotted  = true;
+};
+
+struct WorldItem {
+    bool  valid = false;
+    Vec3  origin{};
+    char  name[64]{};
+    float sx = 0.f, sy = 0.f;
     float boxW = 0.f, boxH = 0.f;
     bool  onScreen = false;
 };
@@ -100,6 +122,12 @@ struct EspConfig {
     float chamsOccColor[4] = { 0.90f, 0.20f, 0.25f, 1.f };
     int   chamsMode     = 0;  // 0=glow, 1=flat/outline, 2=wire
     int   localTeam     = 0;
+    // dropped weapons
+    bool  showWeaponWorld = false;
+    bool  showWeaponBox   = true;
+    bool  showWeaponDist  = true;
+    bool  showWeaponName  = true;
+    float weaponWorldColor[4] = { 0.95f, 0.75f, 0.20f, 1.f };
 };
 
 class EspSystem {
@@ -108,6 +136,11 @@ public:
                 uintptr_t clientBase,
                 const EspConfig& cfg,
                 const Offsets& offs);
+
+    // Reads only the view matrix — call just before rendering for zero-lag projection
+    void RefreshViewMatrix(const Memory::Process& proc,
+                           uintptr_t clientBase,
+                           const Offsets& offs);
 
     void ProjectToScreen(int screenW, int screenH);
 
@@ -122,6 +155,8 @@ public:
 
     std::vector<Player>&       Players()       { return players_; }
     const std::vector<Player>& Players() const { return players_; }
+    std::vector<WorldItem>&       WorldItems()       { return worldItems_; }
+    const std::vector<WorldItem>& WorldItems() const { return worldItems_; }
 
 private:
     bool WorldToScreen(const Matrix4x4& vm,
@@ -138,9 +173,10 @@ private:
     void DrawDistance (ImDrawList* dl, const Player& p, ImU32 col) const;
     void DrawWeaponTag(ImDrawList* dl, const Player& p, ImU32 col) const;
 
-    std::vector<Player> players_;
-    Matrix4x4           viewMatrix_ {};
-    uintptr_t           localPawn_  = 0;
+    std::vector<Player>    players_;
+    std::vector<WorldItem> worldItems_;
+    Matrix4x4              viewMatrix_ {};
+    uintptr_t              localPawn_  = 0;
 };
 
 } // namespace Silenzio

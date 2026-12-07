@@ -13,11 +13,9 @@
 namespace Silenzio {
 
 namespace off {
-    // client.dll globals — a2x/cs2-dumper 2026-11-24
     constexpr uintptr_t dwEntityList      = 0x27145B0;
     constexpr uintptr_t dwViewMatrix      = 0x25643D0;
     constexpr uintptr_t dwLocalPlayerPawn = 0x255EAB8;
-    constexpr uintptr_t dwLocalPlayerController = 0x2536300;
 
     // C_BaseEntity / C_BasePlayerPawn — schema 2026-11-24
     constexpr uintptr_t m_iHealth        = 0x34C;   // int32

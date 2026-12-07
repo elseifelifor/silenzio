@@ -7,9 +7,6 @@
 #include <cstring>
 #include "../Input.h"
 #include "Font.h"
-#include "../Aimbot.h"
-#include "../Triggerbot.h"
-#include "../RCS.h"
 
 struct ImFont;
 
@@ -23,7 +20,7 @@ struct ImFont;
 #define ICON_FA_CROSSHAIR   "\xef\x81\x85"  // U+F05B
 #define ICON_FA_EYE         "\xef\x81\xae"  // U+F06E
 #define ICON_FA_BOLT        "\xef\x83\xa7"  // U+F0E7
-#define ICON_FA_SHIRT       "\xef\x97\xbf"  // U+F5FF
+#define ICON_FA_SHIRT       "\xef\x95\x93"  // U+F553 — FA6 actual (F5FF missing in font)
 #define ICON_FA_SLIDERS     "\xef\x87\x9e"  // U+F1DE
 #define ICON_FA_SEARCH      "\xef\x80\x82"  // U+F002
 #define ICON_FA_POWER       "\xef\x80\x91"  // U+F011 power-off
@@ -92,7 +89,9 @@ struct OverlayConfig {
     int   chamsVisStyle = 0; // 0 flat 1 shaded 2 wire 3 glow 4 metallic
     int   chamsOccStyle = 0;
 
+    // ---- Aimbot ----
     bool  aimbotEnabled = false;
+    int   aimbotKey = VK_XBUTTON2; // 0x05 (боковая кнопка мыши)
     bool  aimbotDrawFov = false;
     bool  aimbotDrawTarget = false;
     bool  aimbotOnlyEnemy = true;
@@ -101,28 +100,37 @@ struct OverlayConfig {
     float aimbotFov     = 5.f;
     float aimbotSmooth  = 3.f;
     int   aimbotBone    = 0; // 0 nearest 1 head 2 body
-    int   aimbotTargetHitbox = 1; // 0 голова 1 тело 2 ноги 3 руки
+    int   aimbotHitboxMask = 1; // 1=Head, 2=Body, 4=Legs, 8=Arms (по умолчанию только голова)
     float aimbotRcs     = 0.f;
     bool  aimbotRcsAuto = false;
     float aimbotTargetSwitchDelay = 0.f;
 
-    // triggerbot
+    // ---- Triggerbot ----
     struct TriggerWeaponCfg {
-        bool  enabled = false;
-        bool  useAim = false;
-        bool  sticky = false;
-        bool  rcs = false;
-        float delayBeforeMs = 0.f;
+        bool  enabled      = false;
+        bool  useAim       = false;
+        bool  sticky       = false;
+        float delayBeforeMs= 0.f;
         float delayAfterMs = 50.f;
     };
     static constexpr int kTrigWeaponCount = 12;
     // 0 pistols 1 ak 2 famas 3 galil 4 m249 5 m4a4 6 negev 7 m4a1s 8 awp 9 ssg 10 mp9 11 nova
     TriggerWeaponCfg triggerWeapons[kTrigWeaponCount]{};
-    int   triggerSelected = 1; // default AK
-    bool  triggerMaster = false;
-    int   triggerTargetHitbox = 0; // 0 голова 1 тело 2 ноги 3 руки
+    int   triggerSelected      = 1;
+    bool  triggerMaster        = false;
+    int   triggerHitboxMask    = 1; // bitmask: 1=Head 2=Body 4=Legs 8=Arms
     TriggerWeaponCfg triggerClipboard{};
-    bool  triggerClipboardValid = false;
+    bool  triggerClipboardValid= false;
+
+    // ---- Контроль отдачи (RCS) — per weapon ----
+    struct RcsCfg {
+        bool  enabled      = false;
+        float strengthX    = 50.f;  // горизонталь 0..100
+        float strengthY    = 100.f; // вертикаль   0..100
+    };
+    static constexpr int kRcsWeaponCount = 12; // same indexing as trigger
+    RcsCfg rcsWeapons[kRcsWeaponCount]{};
+    int    rcsSelected = 1; // mirrors triggerSelected by default
 
     bool  bhop          = false;
     bool  radarHack     = false;
@@ -195,6 +203,7 @@ private:
     void DrawNewFeatures();
     void DrawHudPanel(bool ru);
     void DrawEspPreview(bool ru);
+    void DrawTabRcs(bool ru);
     void DrawTabMisc(bool ru);
     void DrawTabInventory(bool ru);
     void DrawTabSettings(bool ru);

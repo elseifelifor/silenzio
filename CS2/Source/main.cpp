@@ -1,16 +1,21 @@
-// Silenzio CS2 external — entry | C++17 | Windows 11
+// Silenzio CS2 external — entry | C++17 | Windows 10/11
 
 #include "Silenzio/Silenzio.h"
 #include "Silenzio/Memory/Memory.h"
 #include "Silenzio/Gui/Gui.h"
 #include "Silenzio/ESP/ESP.h"
 #include "Silenzio/ESP/OffsetDumper.h"
+#include "Silenzio/ESP/Chams.h"
+#include "Silenzio/Aimbot.h"
+#include "Silenzio/Input.h"
 
 #include <imgui.h>
 #include <thread>
 #include <chrono>
 #include <cmath>
 #include <Windows.h>
+
+WNDPROC g_originalWndProc = nullptr;
 
 namespace {
 
@@ -27,35 +32,30 @@ bool AttachCS2() {
         return false;
     }
     g_clientBase = g_proc.ModuleBase(L"client.dll");
-    const auto engine      = g_proc.ModuleBase(L"engine2.dll");
-    const auto clientSize  = g_proc.ModuleSize(L"client.dll");
-    Silenzio::Log("attached pid=%lu client=0x%llX (%.1fMB) engine2=0x%llX",
-                  static_cast<unsigned long>(g_proc.Pid()),
-                  static_cast<unsigned long long>(g_clientBase),
-                  clientSize / 1024.f / 1024.f,
-                  static_cast<unsigned long long>(engine));
+    const auto clientSize = g_proc.ModuleSize(L"client.dll");
     if (!g_clientBase) return false;
 
     Silenzio::Offsets dumped{};
     const bool dumpOk = Silenzio::DumpOffsets(g_proc, g_clientBase, clientSize, dumped);
-
-    g_offs.dwEntityList      = Silenzio::off::dwEntityList;
-    g_offs.dwViewMatrix      = Silenzio::off::dwViewMatrix;
-    g_offs.dwLocalPlayerPawn = Silenzio::off::dwLocalPlayerPawn;
-    (void)dumped;
-
-    Silenzio::Log("offsets final: entityList=0x%llX viewMatrix=0x%llX localPawn=0x%llX (dump=%s)",
-                  (unsigned long long)g_offs.dwEntityList,
-                  (unsigned long long)g_offs.dwViewMatrix,
-                  (unsigned long long)g_offs.dwLocalPlayerPawn,
-                  dumpOk ? "ok" : "hardcode");
+    if (dumpOk && dumped.dwEntityList && dumped.dwViewMatrix && dumped.dwLocalPlayerPawn) {
+        g_offs = dumped;
+        Silenzio::Log("dynamic offsets ok");
+    } else {
+        g_offs.dwEntityList      = Silenzio::off::dwEntityList;
+        g_offs.dwViewMatrix      = Silenzio::off::dwViewMatrix;
+        g_offs.dwLocalPlayerPawn = Silenzio::off::dwLocalPlayerPawn;
+        Silenzio::Log("hardcoded offsets");
+    }
     return true;
 }
 
-Silenzio::EspConfig MakeEspConfig(const Silenzio::OverlayConfig& rc) {
+// -----------------------------------------------------------------------
+// Build EspConfig from OverlayConfig — single point of truth
+// -----------------------------------------------------------------------
+static Silenzio::EspConfig MakeEspConfig(const Silenzio::OverlayConfig& rc) {
     Silenzio::EspConfig ec;
     ec.enabled       = rc.espEnabled;
-    ec.onlyEnemy     = rc.espOnlyEnemy;
+    ec.onlyEnemy     = true;                    // always
     ec.onlyVisible   = rc.espOnlyVisible;
     ec.showBox       = rc.espBox;
     ec.showSkeleton  = rc.espSkeleton;
@@ -66,187 +66,145 @@ Silenzio::EspConfig MakeEspConfig(const Silenzio::OverlayConfig& rc) {
     ec.showDistance  = rc.espDistance;
     ec.showArmor     = rc.espArmor;
     ec.showSnapline  = false;
-    ec.showFovCircle = false;
-    ec.fovRadius     = rc.fovRadius;
+    // *** FOV CIRCLE FIX — was never set ***
+    ec.showFovCircle = rc.aimbotDrawFov;
+    ec.fovRadius     = rc.aimbotFov;
     for (int i = 0; i < 4; ++i) {
-        ec.espColor[i]    = rc.espBoxColor[i];
-        ec.skelColor[i]   = rc.espSkelColor[i];
-        ec.nameColor[i]   = rc.espNameColor[i];
-        ec.weaponColor[i] = rc.espWeaponColor[i];
-        ec.chamsColor[i]  = rc.chamsVisColor[i];
+        ec.espColor[i]      = rc.espBoxColor[i];
+        ec.skelColor[i]     = rc.espSkelColor[i];
+        ec.nameColor[i]     = rc.espNameColor[i];
+        ec.weaponColor[i]   = rc.espWeaponColor[i];
+        ec.chamsColor[i]    = rc.chamsVisColor[i];
         ec.chamsOccColor[i] = rc.chamsOccColor[i];
     }
-    ec.showChams       = rc.chamsEnabled;
-    if      (rc.chamsVisGlow)   ec.chamsMode = 0;
-    else if (rc.chamsVisFlat)   ec.chamsMode = 1;
-    else if (rc.chamsVisWire)   ec.chamsMode = 2;
-    else if (rc.chamsVisShaded) ec.chamsMode = 0;
-    else                        ec.chamsMode = 0;
-    ec.showWeaponWorld = rc.espEnabled && rc.espWeaponWorld;
-    ec.showWeaponBox   = rc.espWeaponBox;
-    ec.showWeaponDist  = rc.espWeaponDist;
-    ec.showWeaponName  = rc.espWeaponName;
-    for (int i = 0; i < 4; ++i) ec.weaponWorldColor[i] = rc.espWeaponWorldColor[i];
+    ec.showChams = rc.chamsEnabled;
+    ec.chamsMode = rc.chamsVisStyle;
     return ec;
 }
 
+// -----------------------------------------------------------------------
+// Triggerbot
+// Fix: zone-based hit check instead of single bone point
+//      mask bits: 1=Head 2=Body 4=Legs 8=Arms
+//      always only-visible (spotted=true required)
+// -----------------------------------------------------------------------
 static bool s_lmbDown = false;
-
 static void TriggerFire(bool down) {
     if (s_lmbDown == down) return;
     s_lmbDown = down;
     INPUT inp{};
-    inp.type = INPUT_MOUSE;
+    inp.type       = INPUT_MOUSE;
     inp.mi.dwFlags = down ? MOUSEEVENTF_LEFTDOWN : MOUSEEVENTF_LEFTUP;
     SendInput(1, &inp, sizeof(INPUT));
 }
 
-struct TriggerState {
-    bool  firing       = false;
-    float delayTimer   = 0.f;
-    float cooldown     = 0.f;
-    int   lastSelected = -1;
-};
-
-static TriggerState g_trigState;
-
 static bool CrosshairOnTarget(const Silenzio::EspSystem& esp,
-                               int targetHitbox,
-                               int screenW, int screenH,
-                               float fovPx)
+                               int mask, int W, int H)
 {
-    const float cx = screenW * 0.5f;
-    const float cy = screenH * 0.5f;
+    const float cx = W * 0.5f;
+    const float cy = H * 0.5f;
 
     for (const auto& p : esp.Players()) {
         if (!p.valid || !p.onScreen) continue;
+        if (!p.spotted) continue;                       // visible only
+        if (!std::isfinite(p.hx) || !std::isfinite(p.hy)) continue;
+        if (p.boxW < 1.f || p.boxH < 1.f) continue;
 
-        auto boneInFov = [&](int boneIdx) -> bool {
-            if (!p.hasBones || !p.boneOk[boneIdx]) {
-                const float bx = p.hx - p.boxW * 0.5f;
-                const float by = p.hy;
-                const float bw = p.boxW;
-                const float bh = p.boxH;
-                float y0, y1;
-                switch (targetHitbox) {
-                case 0: y0 = 0.0f; y1 = 0.20f; break;
-                case 1: y0 = 0.20f; y1 = 0.65f; break;
-                case 2: y0 = 0.65f; y1 = 1.0f; break;
-                case 3: y0 = 0.15f; y1 = 0.60f; break;
-                default: y0 = 0.0f; y1 = 1.0f; break;
-                }
-                const float rx0 = bx, rx1 = bx + bw;
-                const float ry0 = by + bh * y0, ry1 = by + bh * y1;
-                return (cx >= rx0 && cx <= rx1 && cy >= ry0 && cy <= ry1);
-            }
-            const float dx = cx - p.boneSx[boneIdx];
-            const float dy = cy - p.boneSy[boneIdx];
-            return (dx*dx + dy*dy) < fovPx * fovPx;
+        const float bx  = p.hx - p.boxW * 0.5f;
+        const float by  = p.hy;              // top of box
+        const float bw  = p.boxW;
+        const float bh  = p.boxH;
+
+        // cursor must be inside box X span
+        if (cx < bx || cx > bx + bw) continue;
+
+        // vertical regions as fraction of box height
+        // head: 0–22%  body: 22–65%  legs: 65–100%  arms: 20–62% (wide)
+        struct Zone { int bit; float y0; float y1; };
+        static constexpr Zone zones[] = {
+            { 1, 0.00f, 0.22f },   // head
+            { 2, 0.22f, 0.65f },   // body
+            { 4, 0.65f, 1.00f },   // legs
+            { 8, 0.18f, 0.62f },   // arms (overlaps body/chest)
         };
 
-        bool hit = false;
-        switch (targetHitbox) {
-        case 0: hit = boneInFov(0); break;
-        case 1: hit = boneInFov(1) || boneInFov(2) || boneInFov(3) || boneInFov(4); break;
-        case 2: hit = boneInFov(11) || boneInFov(12) || boneInFov(13) || boneInFov(14) || boneInFov(15); break;
-        case 3: hit = boneInFov(5) || boneInFov(6) || boneInFov(7) || boneInFov(8) || boneInFov(9) || boneInFov(10); break;
-        default: hit = p.onScreen; break;
+        for (const auto& z : zones) {
+            if (!(mask & z.bit)) continue;
+            const float zy0 = by + bh * z.y0;
+            const float zy1 = by + bh * z.y1;
+            if (cy >= zy0 && cy <= zy1) return true;
         }
-        if (hit) return true;
     }
     return false;
 }
 
+struct TriggerState {
+    bool  firing     = false;
+    float delayTimer = 0.f;
+    float cooldown   = 0.f;
+};
+static TriggerState g_trig;
+
 static void UpdateTrigger(const Silenzio::OverlayConfig& cfg,
                            const Silenzio::EspSystem& esp,
-                           int screenW, int screenH,
-                           float dt)
+                           int W, int H, float dt)
 {
-    // Если включен новый триггербот из меню — используем его логику
-    if (Triggerbot::g_enabled) {
-        const float trigFovPx = 8.f;
-        if (CrosshairOnTarget(esp, cfg.triggerTargetHitbox, screenW, screenH, trigFovPx)) {
-            TriggerFire(true);
-        } else {
-            TriggerFire(false);
-        }
+    if (!cfg.triggerMaster) {
+        TriggerFire(false);
+        g_trig = {};
         return;
     }
 
-    // Оригинальная логика
+    // don't override player's own click
+    if (GetAsyncKeyState(VK_LBUTTON) & 0x8000) {
+        g_trig.firing = false; g_trig.delayTimer = 0.f; g_trig.cooldown = 0.f;
+        return;
+    }
+
+    if (g_trig.cooldown > 0.f) {
+        g_trig.cooldown -= dt;
+        if (g_trig.cooldown > 0.f) { TriggerFire(false); return; }
+    }
+
+    // get config for currently selected weapon
     const int sel = cfg.triggerSelected;
-    if (sel < 0 || sel >= Silenzio::OverlayConfig::kTrigWeaponCount) {
-        TriggerFire(false);
-        return;
-    }
+    const float delayBefore =
+        (sel >= 0 && sel < Silenzio::OverlayConfig::kTrigWeaponCount)
+        ? cfg.triggerWeapons[sel].delayBeforeMs : 0.f;
+    const float delayAfter =
+        (sel >= 0 && sel < Silenzio::OverlayConfig::kTrigWeaponCount)
+        ? cfg.triggerWeapons[sel].delayAfterMs : 50.f;
 
-    if (g_trigState.lastSelected != sel) {
-        g_trigState = {};
-        g_trigState.lastSelected = sel;
-    }
-
-    const auto& tw = cfg.triggerWeapons[sel];
-    if (!tw.enabled) {
-        TriggerFire(false);
-        g_trigState.firing = false;
-        g_trigState.delayTimer = 0.f;
-        g_trigState.cooldown = 0.f;
-        return;
-    }
-
-    if (g_trigState.cooldown > 0.f) {
-        g_trigState.cooldown -= dt;
-        if (g_trigState.cooldown > 0.f) {
-            TriggerFire(false);
-            return;
-        }
-    }
-
-    const float trigFovPx = 8.f;
-    const bool onTarget = CrosshairOnTarget(esp, cfg.triggerTargetHitbox,
-                                             screenW, screenH, trigFovPx);
+    const bool onTarget = CrosshairOnTarget(esp, cfg.triggerHitboxMask, W, H);
 
     if (onTarget) {
-        if (!g_trigState.firing) {
-            if (g_trigState.delayTimer <= 0.f)
-                g_trigState.delayTimer = tw.delayBeforeMs / 1000.f;
-            g_trigState.delayTimer -= dt;
-            if (g_trigState.delayTimer > 0.f) return;
-
+        if (!g_trig.firing) {
+            if (g_trig.delayTimer <= 0.f) g_trig.delayTimer = delayBefore / 1000.f;
+            g_trig.delayTimer -= dt;
+            if (g_trig.delayTimer > 0.f) return;
             TriggerFire(true);
-            g_trigState.firing = true;
+            g_trig.firing = true;
         }
     } else {
-        if (g_trigState.firing) {
+        if (g_trig.firing) {
             TriggerFire(false);
-            g_trigState.firing  = false;
-            g_trigState.cooldown = tw.delayAfterMs / 1000.f;
+            g_trig.firing = false;
+            g_trig.cooldown = delayAfter / 1000.f;
         }
-        g_trigState.delayTimer = 0.f;
+        g_trig.delayTimer = 0.f;
     }
 }
 
 } // namespace
 
 namespace Silenzio {
-
-bool Init() {
-    Log("init %s", SILENZIO_VERSION);
-    return true;
-}
-
+bool Init() { return true; }
 void Shutdown() {
     TriggerFire(false);
     g_renderer.Destroy();
     g_proc.Close();
     Log("shutdown");
 }
-
-bool IsCS2Running() {
-    return g_proc.IsAttached()
-        || FindWindowW(nullptr, L"Counter-Strike 2") != nullptr;
-}
-
 } // namespace Silenzio
 
 int main() {
@@ -254,30 +212,17 @@ int main() {
     using clock = std::chrono::steady_clock;
 
     if (!Init()) return 1;
+    if (!g_renderer.Create(L"Silenzio")) { Shutdown(); return 1; }
 
-    if (!g_renderer.Create(L"Silenzio")) {
-        Log("renderer create failed");
-        Shutdown();
-        return 1;
-    }
-
-    // --- HOOK & FONTS ---
     HWND overlayHwnd = g_renderer.Hwnd();
-    if (overlayHwnd) {
-        g_originalWndProc = (WNDPROC)SetWindowLongPtrW(overlayHwnd, GWLP_WNDPROC, (LONG_PTR)Input::WndProcHook);
-    }
+    if (overlayHwnd)
+        g_originalWndProc = (WNDPROC)SetWindowLongPtrW(
+            overlayHwnd, GWLP_WNDPROC, (LONG_PTR)Input::WndProcHook);
 
-    Render::LoadFonts(g_renderer);
-
-    ID3D11Device* dev = g_renderer.Device();
-    if (dev) {
-        Chams::InitDeviceObjects(dev);
-    }
-    // --------------------
+    if (g_renderer.Device()) Chams::InitDeviceObjects(g_renderer.Device());
 
     bool attached      = false;
     auto lastAttachTry = clock::now() - std::chrono::seconds(2);
-    auto lastDebugLog  = clock::now() - std::chrono::seconds(10);
     auto lastFrame     = clock::now();
 
     while (g_renderer.Pump()) {
@@ -291,10 +236,7 @@ int main() {
                 attached = AttachCS2();
             }
         } else if (!g_proc.IsAttached()) {
-            g_proc.Close();
-            g_clientBase = 0;
-            attached     = false;
-            Log("cs2 lost");
+            g_proc.Close(); g_clientBase = 0; attached = false; Log("cs2 lost");
         }
 
         const EspConfig ecfg = MakeEspConfig(g_renderer.cfg);
@@ -303,49 +245,23 @@ int main() {
             g_esp.Update(g_proc, g_clientBase, ecfg, g_offs);
             g_esp.ProjectToScreen(g_renderer.Width(), g_renderer.Height());
 
-            if (now - lastDebugLog >= std::chrono::seconds(2)) {
-                lastDebugLog = now;
-                Log("players=%d screen=%dx%d esp=%d chams=%d trigger=%d",
-                    (int)g_esp.Players().size(),
-                    g_renderer.Width(), g_renderer.Height(),
-                    (int)ecfg.enabled, (int)ecfg.showChams,
-                    (int)g_renderer.cfg.triggerMaster);
-            }
-
-            if (ecfg.showChams || Chams::g_enabled)
+            if (ecfg.showChams)
                 g_esp.ApplyChams(g_proc, g_clientBase, ecfg, g_offs);
 
             UpdateTrigger(g_renderer.cfg, g_esp,
                           g_renderer.Width(), g_renderer.Height(), dt);
 
-            // --- AIMBOT & RCS ---
-            Aimbot::Run(g_esp, g_renderer.Width(), g_renderer.Height());
+            Aimbot::Run(g_esp, g_renderer.cfg,
+                        g_renderer.Width(), g_renderer.Height());
 
-            uintptr_t localPlayer = g_proc.Read<uintptr_t>(g_clientBase + g_offs.dwLocalPlayerPawn);
-            if (RCS::g_enabled && localPlayer) {
-                int weaponId = g_proc.Read<int>(localPlayer + 0x1234); // ЗАМЕНИ ОФФСЕТ
-                RCS::Run(g_proc, localPlayer, weaponId);
-            }
-            // --------------------
-        }
-
-        if (attached) {
+            // second project — latest matrix, zero-lag ESP
             g_esp.RefreshViewMatrix(g_proc, g_clientBase, g_offs);
             g_esp.ProjectToScreen(g_renderer.Width(), g_renderer.Height());
         }
 
         g_renderer.BeginFrame();
-
-        g_esp.Draw(ImGui::GetForegroundDrawList(),
-                   g_renderer.Width(), g_renderer.Height(), ecfg);
-
-        // --- FOV CIRCLE ---
-        Aimbot::DrawFOV(ImGui::GetForegroundDrawList());
-        // ------------------
-
-        // Меню рисуется внутри g_renderer.EndFrame() -> DrawMenu()
-        // Не вызываем Menu::Draw() здесь, оно вшито в Gui.cpp
-
+        ImDrawList* draw = ImGui::GetForegroundDrawList();
+        g_esp.Draw(draw, g_renderer.Width(), g_renderer.Height(), ecfg);
         g_renderer.EndFrame();
     }
 

@@ -5,7 +5,7 @@
 #include "../../imgui/imgui_impl_win32.h"
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
-extern WNDPROC g_originalWndProc; // Объявляем, но определяем в main.cpp
+extern WNDPROC g_originalWndProc;
 
 namespace Input {
     inline std::atomic<bool> g_menuOpen{ false };

@@ -403,10 +403,11 @@ void EspSystem::ApplyChams(const Memory::Process& proc,
     if (IsUserPtr(localPawn_))
         localTeam = static_cast<int>(proc.Read<uint8_t>(localPawn_ + off::m_iTeamNum));
 
-    int glowType = 1;
-    if (cfg.chamsMode == 1) glowType = 3;
-    else if (cfg.chamsMode == 2) glowType = 2;
-    else glowType = 1;
+    // GlowType meanings in CS2 CGlowProperty:
+    //   0 = disabled   1 = outline only (контур, мигает)
+    //   2 = world only 3 = full mesh fill (заливка, статик)
+    // We always want 3 (solid fill). chamsMode used for color selection only.
+    const int glowType = 3; // full solid fill — no flicker
 
     for (int i = 1; i < 64; ++i) {
         const uintptr_t controller = EntityByIndex(proc, entityList, i);
@@ -429,28 +430,32 @@ void EspSystem::ApplyChams(const Memory::Process& proc,
 
         const uintptr_t glow = pawnPtr + off::m_Glow;
 
-        // hard kill flash path every frame so game cannot re-enable strobe mid-frame
-        proc.Write<bool>(glow + off::glow_m_bFlashing, false);
-        proc.Write<float>(glow + off::glow_m_flGlowTime, 9999.f);
-        proc.Write<float>(glow + off::glow_m_flGlowStartTime, 0.f);
+        // ── kill every flash/strobe path each frame ──────────────────────
+        proc.Write<bool>(glow + off::glow_m_bFlashing,         false);
+        proc.Write<float>(glow + off::glow_m_flGlowTime,       99999.f);
+        proc.Write<float>(glow + off::glow_m_flGlowStartTime,  0.f);
 
-        proc.Write<int>(glow + off::glow_m_iGlowType, glowType);
-        proc.Write<int>(glow + off::glow_m_nGlowRange, 25000);
+        // ── solid fill settings ──────────────────────────────────────────
+        proc.Write<int>(glow + off::glow_m_iGlowType,  glowType);  // 3 = full mesh
+        proc.Write<int>(glow + off::glow_m_iGlowTeam,  0);         // 0 = no team filter
+        proc.Write<int>(glow + off::glow_m_nGlowRange,    99999);   // visible from anywhere
         proc.Write<int>(glow + off::glow_m_nGlowRangeMin, 0);
         proc.Write<bool>(glow + off::glow_m_bEligibleForScreenHighlight, true);
-        proc.Write<uint8_t>(glow + 0x51, 1);
+        proc.Write<uint8_t>(glow + 0x51, 1);                        // force active flag
 
-        // strong fill
-        const float r = cfg.chamsColor[0];
-        const float g = cfg.chamsColor[1];
-        const float b = cfg.chamsColor[2];
-        proc.Write<float>(glow + off::glow_m_fGlowColor + 0, r);
-        proc.Write<float>(glow + off::glow_m_fGlowColor + 4, g);
-        proc.Write<float>(glow + off::glow_m_fGlowColor + 8, b);
+        // ── color: use full 1.0 brightness so fill is opaque ─────────────
+        // fGlowColor drives the actual mesh fill in type 3
+        const float cr = cfg.chamsColor[0];
+        const float cg = cfg.chamsColor[1];
+        const float cb = cfg.chamsColor[2];
+        proc.Write<float>(glow + off::glow_m_fGlowColor + 0, cr);
+        proc.Write<float>(glow + off::glow_m_fGlowColor + 4, cg);
+        proc.Write<float>(glow + off::glow_m_fGlowColor + 8, cb);
 
-        proc.Write<uint8_t>(glow + off::glow_m_glowColorOverride + 0, (uint8_t)(r * 255.f));
-        proc.Write<uint8_t>(glow + off::glow_m_glowColorOverride + 1, (uint8_t)(g * 255.f));
-        proc.Write<uint8_t>(glow + off::glow_m_glowColorOverride + 2, (uint8_t)(b * 255.f));
+        // glowColorOverride: separate RGBA byte path some CS2 builds use
+        proc.Write<uint8_t>(glow + off::glow_m_glowColorOverride + 0, (uint8_t)(cr * 255.f));
+        proc.Write<uint8_t>(glow + off::glow_m_glowColorOverride + 1, (uint8_t)(cg * 255.f));
+        proc.Write<uint8_t>(glow + off::glow_m_glowColorOverride + 2, (uint8_t)(cb * 255.f));
         proc.Write<uint8_t>(glow + off::glow_m_glowColorOverride + 3, 255);
     }
 }

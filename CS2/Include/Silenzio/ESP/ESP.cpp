@@ -486,7 +486,7 @@ void EspSystem::Draw(ImDrawList* dl,
     if (cfg.showFovCircle) {
         const float pixR = (cfg.fovRadius / 90.f) * (H * 0.5f);
         dl->AddCircle({ W * 0.5f, H * 0.5f }, pixR,
-                      IM_COL32(255, 255, 255, 80), 64, 1.5f);
+                      ImGui::ColorConvertFloat4ToU32(ImVec4(cfg.fovColor[0], cfg.fovColor[1], cfg.fovColor[2], cfg.fovColor[3])), 64, 1.5f);
     }
 
     for (const auto& p : players_) {

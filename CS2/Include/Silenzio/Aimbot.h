@@ -11,12 +11,14 @@ namespace Aimbot {
 
         float cx = screenW * 0.5f;
         float cy = screenH * 0.5f;
-        float bestDist = cfg.aimbotFov * 10.0f; // FOV в пикселях
+        const float fovRadius = std::tan(cfg.aimbotFov * 3.1415926535f / 360.0f) * screenW;
+        float bestDist = fovRadius;
         float targetX = 0, targetY = 0;
         bool found = false;
 
         for (const auto& p : esp.Players()) {
             if (!p.valid || !p.onScreen) continue;
+            if (cfg.aimbotOnlyVisible && !p.spotted) continue;
             
             // Если в ESP есть фильтр "только враги", он должен применяться внутри ESP::Update. 
             // Здесь мы просто ищем ближайшую кость из выбранных.
@@ -24,7 +26,8 @@ namespace Aimbot {
             // Проверяем выбранные хитбоксы (Голова = 0, Тело = 1-4, Ноги = 11-15)
             auto checkBone = [&](int idx, int maskBit) {
                 if (!(cfg.aimbotHitboxMask & maskBit)) return;
-                if (!p.hasBones || !p.boneOk[idx]) return;
+                if (!p.hasBones || idx < 0 || idx >= Silenzio::Player::kMaxBones || !p.boneOk[idx]) return;
+                if (!std::isfinite(p.boneSx[idx]) || !std::isfinite(p.boneSy[idx])) return;
                 
                 float dx = p.boneSx[idx] - cx;
                 float dy = p.boneSy[idx] - cy;

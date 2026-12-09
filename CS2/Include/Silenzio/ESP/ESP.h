@@ -111,6 +111,7 @@ struct EspConfig {
     bool  showSnapline  = false;
     bool  showFovCircle = false;
     float fovRadius     = 90.f;
+    float fovColor[4]   = { 0.30f, 0.80f, 1.00f, 1.00f };
     float espColor[4]   = { 1.f, 0.25f, 0.25f, 1.f };
     float skelColor[4]  = { 1.f, 1.f, 1.f, 1.f };
     float nameColor[4]  = { 1.f, 1.f, 1.f, 1.f };

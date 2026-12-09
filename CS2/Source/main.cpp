@@ -17,6 +17,14 @@
 
 WNDPROC g_originalWndProc = nullptr;
 
+static bool IsCS2Foreground(DWORD pid) {
+    HWND active = GetForegroundWindow();
+    if (!active) return false;
+    DWORD activePid = 0;
+    GetWindowThreadProcessId(active, &activePid);
+    return activePid == pid;
+}
+
 namespace {
 
 Silenzio::Memory::Process g_proc;
@@ -69,6 +77,7 @@ static Silenzio::EspConfig MakeEspConfig(const Silenzio::OverlayConfig& rc) {
     // *** FOV CIRCLE FIX — was never set ***
     ec.showFovCircle = rc.aimbotDrawFov;
     ec.fovRadius     = rc.aimbotFov;
+    for (int i = 0; i < 4; ++i) ec.fovColor[i] = rc.accentColor[i];
     for (int i = 0; i < 4; ++i) {
         ec.espColor[i]      = rc.espBoxColor[i];
         ec.skelColor[i]     = rc.espSkelColor[i];
@@ -106,7 +115,8 @@ static bool CrosshairOnTarget(const Silenzio::EspSystem& esp,
 
     for (const auto& p : esp.Players()) {
         if (!p.valid || !p.onScreen) continue;
-        if (!p.spotted) continue;                       // visible only
+        // Visibility is optional. The ESP visibility bit is version-sensitive
+        // and must not disable triggerbot unless the user enabled the filter.
         if (!std::isfinite(p.hx) || !std::isfinite(p.hy)) continue;
         if (p.boxW < 1.f || p.boxH < 1.f) continue;
 
@@ -149,7 +159,7 @@ static void UpdateTrigger(const Silenzio::OverlayConfig& cfg,
                            const Silenzio::EspSystem& esp,
                            int W, int H, float dt)
 {
-    if (!cfg.triggerMaster) {
+    if (!cfg.triggerMaster || !IsCS2Foreground(g_proc.Pid())) {
         TriggerFire(false);
         g_trig = {};
         return;
@@ -251,8 +261,9 @@ int main() {
             UpdateTrigger(g_renderer.cfg, g_esp,
                           g_renderer.Width(), g_renderer.Height(), dt);
 
-            Aimbot::Run(g_esp, g_renderer.cfg,
-                        g_renderer.Width(), g_renderer.Height());
+            if (IsCS2Foreground(g_proc.Pid()))
+                Aimbot::Run(g_esp, g_renderer.cfg,
+                            g_renderer.Width(), g_renderer.Height());
 
             // second project — latest matrix, zero-lag ESP
             g_esp.RefreshViewMatrix(g_proc, g_clientBase, g_offs);
@@ -261,7 +272,8 @@ int main() {
 
         g_renderer.BeginFrame();
         ImDrawList* draw = ImGui::GetForegroundDrawList();
-        g_esp.Draw(draw, g_renderer.Width(), g_renderer.Height(), ecfg);
+        if (attached && IsCS2Foreground(g_proc.Pid()))
+            g_esp.Draw(draw, g_renderer.Width(), g_renderer.Height(), ecfg);
         g_renderer.EndFrame();
     }
 

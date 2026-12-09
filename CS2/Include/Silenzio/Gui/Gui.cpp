@@ -82,6 +82,34 @@ static bool StrContainsI(const char* hay, const char* needle) {
     return false;
 }
 
+static const char* KeyName(int key) {
+    static char name[32];
+    if (key == VK_XBUTTON1) return "Mouse 4";
+    if (key == VK_XBUTTON2) return "Mouse 5";
+    if (key == VK_LBUTTON) return "LMB";
+    if (key == VK_RBUTTON) return "RMB";
+    if (key >= 'A' && key <= 'Z') { snprintf(name, sizeof(name), "%c", key); return name; }
+    if (key >= VK_F1 && key <= VK_F24) { snprintf(name, sizeof(name), "F%d", key - VK_F1 + 1); return name; }
+    if (key == VK_SPACE) return "Space";
+    if (key == VK_SHIFT) return "Shift";
+    if (key == VK_CONTROL) return "Ctrl";
+    if (key == VK_MENU) return "Alt";
+    return "Unbound";
+}
+
+static void DrawKeyBind(const char* id, int* key, bool* capture) {
+    ImGui::PushID(id);
+    if (ImGui::Button(*capture ? "..." : KeyName(*key), ImVec2(76, 0))) *capture = true;
+    if (*capture) {
+        for (int k = 1; k < 256; ++k) {
+            if (k == VK_ESCAPE || k == VK_LBUTTON || k == VK_RBUTTON || k == VK_MBUTTON || k == VK_XBUTTON1 || k == VK_XBUTTON2) continue;
+            if (GetAsyncKeyState(k) & 1) { *key = k; *capture = false; break; }
+        }
+        ImGui::SameLine(); ImGui::TextDisabled("press a key");
+    }
+    ImGui::PopID();
+}
+
 void StyleDarkBase() {
     ImGui::StyleColorsDark();
     ImGuiStyle& s = ImGui::GetStyle();
@@ -833,6 +861,8 @@ void Renderer::DrawToasts() {
 // Tabs content
 // -----------------------------------------------------------------------
 void Renderer::DrawTabAimbot(bool ru) {
+    static bool captureAimKey = false;
+    static bool captureTriggerKey = false;
     auto T = [ru](const char* a, const char* b) { return ru ? a : b; };
 
     // Hitbox labels shared by aimbot + triggerbot
@@ -854,6 +884,8 @@ void Renderer::DrawTabAimbot(bool ru) {
     if (PassSearch(T("Включить", "Enable")) || PassSearch("Aim")) {
         SectionHeader(T("Включить", "Enable"));
         ToggleRow(T("Аимбот", "Aimbot"), &cfg.aimbotEnabled);
+        ImGui::TextUnformatted(T("Клавиша", "Key"));
+        DrawKeyBind("aim_key", &cfg.aimbotKey, &captureAimKey);
     }
     if (PassSearch(T("Визуал", "Visual")) || PassSearch("FOV")) {
         SectionHeader(T("Визуал", "Visual"));
@@ -926,6 +958,8 @@ void Renderer::DrawTabAimbot(bool ru) {
     SectionHeader(T("Триггер", "Trigger"));
     auto& tw = cfg.triggerWeapons[cfg.triggerSelected];
     ToggleRow(T("Включить", "Enable"), &tw.enabled);
+    ImGui::TextUnformatted(T("Клавиша триггера", "Trigger key"));
+    DrawKeyBind("trigger_key", &cfg.triggerKey, &captureTriggerKey);
     cfg.triggerMaster = tw.enabled;
     ToggleRow(T("Использовать аим", "Use aim"), &tw.useAim);
     ToggleRow(T("Липкий режим", "Sticky"), &tw.sticky);
@@ -1455,7 +1489,7 @@ void Renderer::DrawTabMisc(bool ru) {
     if (PassSearch(T("Движение", "Movement")) || PassSearch("Bunny") || PassSearch(T("стрейф", "strafe"))) {
         SectionHeader(T("Движение", "Movement"));
         if (PassSearch("Bunny"))
-            ImGui::Checkbox("Bunny hop", &cfg.bhop);
+            ImGui::Checkbox(T("Банихоп", "Bunny hop"), &cfg.bhop);
         static bool autoStrafe = false;
         if (PassSearch(T("Автострейф", "Auto-strafe")))
             ImGui::Checkbox(T("Автострейф", "Auto-strafe"), &autoStrafe);
@@ -1464,9 +1498,9 @@ void Renderer::DrawTabMisc(bool ru) {
     if (PassSearch(T("Прочее", "Other")) || PassSearch("flash") || PassSearch("Radar")) {
         SectionHeader(T("Прочее", "Other"));
         if (PassSearch("flash") || PassSearch("No flash"))
-            ImGui::Checkbox("No flash", &cfg.noFlash);
+            ImGui::Checkbox(T("Без ослепления", "No flash"), &cfg.noFlash);
         if (PassSearch("Radar"))
-            ImGui::Checkbox("Radar hack", &cfg.radarHack);
+            ImGui::Checkbox(T("Радар", "Radar"), &cfg.radarHack);
     }
 
     ImGui::NextColumn();

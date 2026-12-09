@@ -92,6 +92,7 @@ struct OverlayConfig {
     // ---- Aimbot ----
     bool  aimbotEnabled = false;
     int   aimbotKey = VK_XBUTTON2; // 0x05 (боковая кнопка мыши)
+    int   triggerKey = VK_XBUTTON1;
     bool  aimbotDrawFov = false;
     bool  aimbotDrawTarget = false;
     bool  aimbotOnlyEnemy = true;

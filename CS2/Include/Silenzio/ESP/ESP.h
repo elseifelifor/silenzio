@@ -19,6 +19,9 @@ namespace off {
 
     // C_BaseEntity / C_BasePlayerPawn — schema 2026-11-24
     constexpr uintptr_t m_iHealth        = 0x34C;   // int32
+    // combat — verify vs cs2-dumper for your build
+    constexpr uintptr_t m_aimPunchAngle = 0x16E4; // QAngle
+    constexpr uintptr_t m_iShotsFired   = 0x270C; // int
     constexpr uintptr_t m_iTeamNum       = 0x3E7;   // uint8
     constexpr uintptr_t m_lifeState      = 0x354;   // uint8  0=alive
     constexpr uintptr_t m_pGameSceneNode = 0x330;   // CGameSceneNode*
@@ -67,6 +70,7 @@ struct Vec3     { float x, y, z; };
 struct Matrix4x4 { float m[4][4]; };  // row-major, row3 = projection row (W)
 
 struct Player {
+    int   slot     = -1;   // controller index 1..64, stable while the player is connected
     bool  valid    = false;
     int   health   = 0;
     int   team     = 0;
@@ -85,6 +89,10 @@ struct Player {
     bool  boneOk[kMaxBones]{};
     bool  hasBones = false;
     bool  spotted  = true;
+    // movement (Sound ESP)
+    float speed     = 0.f;
+    bool  isMoving  = false;
+    float stepPhase = 0.f;
 };
 
 struct WorldItem {
@@ -127,6 +135,14 @@ struct EspConfig {
     bool  showWeaponDist  = true;
     bool  showWeaponName  = true;
     float weaponWorldColor[4] = { 0.95f, 0.75f, 0.20f, 1.f };
+
+    // Sound ESP (filled from OverlayConfig)
+    bool  soundEsp           = false;
+    bool  soundEspChamsBurst = true;
+    float soundEspColor[4]   = { 0.25f, 0.85f, 1.00f, 0.85f };
+    float soundEspMaxDist    = 1200.f;
+    float soundEspMinSpeed   = 40.f;
+    float soundEspRadius     = 28.f;
 };
 
 class EspSystem {
@@ -154,6 +170,9 @@ public:
 
     std::vector<Player>&       Players()       { return players_; }
     const std::vector<Player>& Players() const { return players_; }
+    uintptr_t LocalPawn() const { return localPawn_; }
+    const Matrix4x4& ViewMatrix() const { return viewMatrix_; }
+    Vec3 LocalOrigin() const { return localOrigin_; }
     std::vector<WorldItem>&       WorldItems()       { return worldItems_; }
     const std::vector<WorldItem>& WorldItems() const { return worldItems_; }
 
@@ -176,6 +195,7 @@ private:
     std::vector<WorldItem> worldItems_;
     Matrix4x4              viewMatrix_ {};
     uintptr_t              localPawn_  = 0;
+    Vec3                   localOrigin_{};
 };
 
 } // namespace Silenzio

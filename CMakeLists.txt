@@ -106,3 +106,26 @@ else()
         "CS2/Resources/Models/T_model.obj or "
         "CS2/Resources/cs2_standard.obj")
 endif()
+
+# grenades.json is NOT shipped with this repo. When it exists it is copied next to the exe.
+if(EXISTS "${ROOT}/CS2/Resources/grenades.json")
+    add_custom_command(TARGET Silenzio POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E make_directory
+                "$<TARGET_FILE_DIR:Silenzio>/Resources"
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+                "${ROOT}/CS2/Resources/grenades.json"
+                "$<TARGET_FILE_DIR:Silenzio>/Resources/grenades.json"
+        VERBATIM
+    )
+else()
+    message(STATUS "grenades.json not found in CS2/Resources - the grenade helper stays empty until it exists")
+endif()
+
+# Pure-math tests (no game, no Windows API):  cmake -DSILENZIO_BUILD_TESTS=ON ..
+option(SILENZIO_BUILD_TESTS "Build the AimMath / grenade JSON tests" OFF)
+if(SILENZIO_BUILD_TESTS)
+    add_executable(aimmath_test "${ROOT}/CS2/Tests/aimmath_test.cpp")
+    target_include_directories(aimmath_test PRIVATE "${ROOT}/CS2/Include/Silenzio")
+    add_executable(grenade_json_test "${ROOT}/CS2/Tests/grenade_json_test.cpp")
+    target_include_directories(grenade_json_test PRIVATE "${ROOT}/CS2/Include/Silenzio/Misc")
+endif()

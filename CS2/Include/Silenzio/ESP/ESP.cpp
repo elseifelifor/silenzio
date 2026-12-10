@@ -11,6 +11,36 @@
 
 namespace Silenzio {
 
+// last-frame origins for velocity (controller handle as key)
+static float s_lastOriginX[128]{};
+static float s_lastOriginY[128]{};
+static float s_lastOriginZ[128]{};
+static bool  s_lastValid[128]{};
+static float s_stepPhase[128]{};
+static LARGE_INTEGER s_lastQpc{};
+static double s_qpcFreq = 0.0;
+
+static double NowSec() {
+    if (s_qpcFreq <= 0.0) {
+        LARGE_INTEGER f; QueryPerformanceFrequency(&f);
+        s_qpcFreq = (double)f.QuadPart;
+    }
+    LARGE_INTEGER n; QueryPerformanceCounter(&n);
+    return (double)n.QuadPart / s_qpcFreq;
+}
+
+// soft black outline — avoids magenta colorkey fringe on AA glyphs
+static void DrawTextClean(ImDrawList* dl, ImVec2 pos, ImU32 col, const char* text) {
+    if (!text || !text[0]) return;
+    const ImU32 sh = IM_COL32(0, 0, 0, 200);
+    dl->AddText(ImVec2(pos.x - 1.f, pos.y), sh, text);
+    dl->AddText(ImVec2(pos.x + 1.f, pos.y), sh, text);
+    dl->AddText(ImVec2(pos.x, pos.y - 1.f), sh, text);
+    dl->AddText(ImVec2(pos.x, pos.y + 1.f), sh, text);
+    dl->AddText(pos, col, text);
+}
+
+
 // ---------------------------------------------------------------------------
 // WorldToScreen — CS2 ViewMatrix row-major float[4][4]
 // ---------------------------------------------------------------------------
@@ -221,11 +251,21 @@ void EspSystem::Update(const Memory::Process& proc,
                         const EspConfig& cfg,
                         const Offsets& offs) {
     players_.clear();
+    static double s_prevT = 0.0;
+    const double nowT = NowSec();
+    float dtMove = (s_prevT > 0.0) ? (float)(nowT - s_prevT) : 0.016f;
+    if (dtMove < 0.001f) dtMove = 0.001f;
+    if (dtMove > 0.2f) dtMove = 0.016f;
+    s_prevT = nowT;
     worldItems_.clear();
     if (!proc.IsAttached() || clientBase == 0) return;
 
     proc.Read(clientBase + offs.dwViewMatrix, viewMatrix_);
     localPawn_ = proc.Read<uintptr_t>(clientBase + offs.dwLocalPlayerPawn);
+    if (IsUserPtr(localPawn_))
+        localOrigin_ = proc.Read<Vec3>(localPawn_ + off::m_vOldOrigin);
+    else
+        localOrigin_ = {};
 
     if (viewMatrix_.m[0][0] == 0.f && viewMatrix_.m[1][1] == 0.f &&
         viewMatrix_.m[2][2] == 0.f && viewMatrix_.m[3][3] == 0.f) {
@@ -256,6 +296,7 @@ void EspSystem::Update(const Memory::Process& proc,
         if (lifeState != 0) continue;
 
         Player pl{};
+        pl.slot   = i;
         pl.valid  = true;
         pl.health = proc.Read<int>(pawnPtr + off::m_iHealth);
         pl.team   = static_cast<int>(proc.Read<uint8_t>(pawnPtr + off::m_iTeamNum));
@@ -289,6 +330,32 @@ void EspSystem::Update(const Memory::Process& proc,
         if (!(pl.origin.x > -16000.f && pl.origin.x < 16000.f &&
               pl.origin.y > -16000.f && pl.origin.y < 16000.f))
             continue;
+
+        // velocity from last frame (slot by controller index low bits)
+        {
+            const int slot = (int)((controller >> 4) & 127);
+            if (s_lastValid[slot]) {
+                const float dx = pl.origin.x - s_lastOriginX[slot];
+                const float dy = pl.origin.y - s_lastOriginY[slot];
+                const float dist = sqrtf(dx*dx + dy*dy);
+                pl.speed = dist / dtMove;
+                pl.isMoving = pl.speed >= cfg.soundEspMinSpeed;
+                if (pl.isMoving) {
+                    s_stepPhase[slot] = 1.f;
+                } else {
+                    s_stepPhase[slot] = (s_stepPhase[slot] > 0.f)
+                        ? s_stepPhase[slot] - dtMove * 2.2f : 0.f;
+                    if (s_stepPhase[slot] < 0.f) s_stepPhase[slot] = 0.f;
+                }
+                pl.stepPhase = s_stepPhase[slot];
+            } else {
+                pl.speed = 0.f; pl.isMoving = false; pl.stepPhase = 0.f;
+            }
+            s_lastOriginX[slot] = pl.origin.x;
+            s_lastOriginY[slot] = pl.origin.y;
+            s_lastOriginZ[slot] = pl.origin.z;
+            s_lastValid[slot] = true;
+        }
 
         if (!ReadBoneHead(proc, pawnPtr, pl.head))
             pl.head = { pl.origin.x, pl.origin.y, pl.origin.z + 72.f };
@@ -519,15 +586,56 @@ void EspSystem::Draw(ImDrawList* dl,
             }
             if (cfg.showWeaponName) {
                 const ImVec2 tsz = ImGui::CalcTextSize(w.name);
-                dl->AddText(ImVec2(w.sx - tsz.x * 0.5f, w.sy + hh + 2.f), IM_COL32(255,255,255,255), w.name);
+                DrawTextClean(dl, ImVec2(w.sx - tsz.x * 0.5f, w.sy + hh + 2.f), IM_COL32(255,255,255,255), w.name);
             }
             if (cfg.showWeaponDist) {
                 // rough meters from box size
                 const float m = (w.boxH > 1.f) ? (400.f / w.boxH) : 0.f;
                 char buf[24];
                 snprintf(buf, sizeof(buf), "%.0fm", m);
-                dl->AddText(ImVec2(w.sx + hw + 4.f, w.sy - hh), colW, buf);
+                DrawTextClean(dl, ImVec2(w.sx + hw + 4.f, w.sy - hh), colW, buf);
             }
+        }
+    }
+
+    // Sound ESP — expanding rings under moving enemies
+    if (cfg.soundEsp) {
+        const ImU32 base = IM_COL32(
+            (int)(cfg.soundEspColor[0]*255),
+            (int)(cfg.soundEspColor[1]*255),
+            (int)(cfg.soundEspColor[2]*255),
+            (int)(cfg.soundEspColor[3]*255));
+        for (const auto& p : players_) {
+            if (!p.valid || !p.onScreen) continue;
+            if (p.stepPhase <= 0.01f && !p.isMoving) continue;
+            // feet screen pos
+            float fx = p.hx;
+            float fy = p.hy + p.boxH;
+            if (p.hasBones && p.boneOk[13]) { // Lfoot approx
+                fx = p.boneSx[13]; fy = p.boneSy[13];
+            } else if (p.hasBones && p.boneOk[15]) {
+                fx = p.boneSx[15]; fy = p.boneSy[15];
+            }
+            const float phase = p.isMoving ? 1.f : p.stepPhase;
+            // multi-ring pulse
+            for (int r = 0; r < 3; ++r) {
+                const float t = fmodf(phase + r * 0.33f, 1.f);
+                const float rad = cfg.soundEspRadius * (0.35f + t * 1.6f);
+                const float a = (1.f - t) * phase * cfg.soundEspColor[3];
+                const ImU32 col = IM_COL32(
+                    (int)(cfg.soundEspColor[0]*255),
+                    (int)(cfg.soundEspColor[1]*255),
+                    (int)(cfg.soundEspColor[2]*255),
+                    (int)(a * 220.f));
+                dl->AddCircle(ImVec2(fx, fy), rad, col, 48, 2.0f + (1.f-t));
+            }
+            // soft fill core
+            dl->AddCircleFilled(ImVec2(fx, fy), 4.f + phase * 3.f,
+                IM_COL32(
+                    (int)(cfg.soundEspColor[0]*255),
+                    (int)(cfg.soundEspColor[1]*255),
+                    (int)(cfg.soundEspColor[2]*255),
+                    (int)(phase * 120.f)), 16);
         }
     }
 }
@@ -554,7 +662,7 @@ void EspSystem::DrawHealthBar(ImDrawList* dl, const Player& p) const {
     dl->AddRectFilled({ x - 3.f, y + h * (1.f - ratio) }, { x, y + h }, IM_COL32(r, g, 0, 230));
     char buf[8];
     snprintf(buf, sizeof(buf), "%d", p.health);
-    dl->AddText({ x - 3.f, y + h * (1.f - ratio) - 12.f }, IM_COL32(255, 255, 255, 200), buf);
+    DrawTextClean(dl, { x - 3.f, y + h * (1.f - ratio) - 12.f }, IM_COL32(255, 255, 255, 200), buf);
 }
 
 void EspSystem::DrawName(ImDrawList* dl, const Player& p, ImU32 /*col*/) const {
@@ -562,8 +670,7 @@ void EspSystem::DrawName(ImDrawList* dl, const Player& p, ImU32 /*col*/) const {
     const ImVec2 tsz = ImGui::CalcTextSize(p.name);
     const float tx = p.hx - tsz.x * 0.5f;
     const float ty = p.hy - tsz.y - 4.f;
-    // plain white, no shadow
-    dl->AddText({ tx, ty }, IM_COL32(255, 255, 255, 255), p.name);
+    DrawTextClean(dl, { tx, ty }, IM_COL32(255, 255, 255, 255), p.name);
 }
 
 void EspSystem::DrawSkeleton(ImDrawList* dl, const Player& p, ImU32 col) const {
@@ -625,7 +732,7 @@ void EspSystem::DrawDistance(ImDrawList* dl, const Player& p, ImU32 col) const {
     const ImVec2 tsz = ImGui::CalcTextSize(buf);
     const float tx = p.hx + p.boxW * 0.5f + 4.f;
     const float ty = p.hy;
-    dl->AddText(ImVec2(tx, ty), IM_COL32(255, 255, 255, 255), buf);
+    DrawTextClean(dl, ImVec2(tx, ty), IM_COL32(255, 255, 255, 255), buf);
     (void)tsz;
 }
 
@@ -634,7 +741,7 @@ void EspSystem::DrawWeaponTag(ImDrawList* dl, const Player& p, ImU32 col) const 
     const ImVec2 tsz = ImGui::CalcTextSize(tag);
     const float tx = p.hx - tsz.x * 0.5f;
     const float ty = p.hy + p.boxH + 2.f;
-    dl->AddText(ImVec2(tx, ty), IM_COL32(255, 255, 255, 255), tag);
+    DrawTextClean(dl, ImVec2(tx, ty), IM_COL32(255, 255, 255, 255), tag);
 }
 
 void EspSystem::DrawSnapline(ImDrawList* dl, const Player& p,

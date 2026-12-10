@@ -134,8 +134,43 @@ struct OverlayConfig {
     int    rcsSelected = 1; // mirrors triggerSelected by default
 
     bool  bhop          = false;
+    bool  autoStrafe    = false;  // А-D автострейф в воздухе
+    bool  autoStop      = false;  // легитный автостоп при аиме
     bool  radarHack     = false;
     bool  noFlash       = false;
+
+    // world visuals / weather
+    bool  fxRain        = false;
+    bool  fxSnow        = false;
+    bool  fxSparks      = false;
+    bool  fxKillAnim    = true;   // кастомная анимация убийства
+    float fxIntensity   = 0.65f;
+    // default = natural look (rain translucent blue-grey, snow white, sparks warm)
+    float fxRainColor[4]   = { 0.55f, 0.65f, 0.85f, 0.55f };
+    float fxSnowColor[4]   = { 0.95f, 0.97f, 1.00f, 0.90f };
+    float fxSparksColor[4] = { 1.00f, 0.70f, 0.25f, 0.85f };
+    float fxKillColor[4]   = { 0.95f, 0.25f, 0.20f, 0.85f };
+
+    // Sound ESP — footprint pulse when enemy moves
+    bool  soundEsp           = false;
+    bool  soundEspChamsBurst = true;   // temp chams while footsteps
+    float soundEspColor[4]   = { 0.25f, 0.85f, 1.00f, 0.85f };
+    float soundEspMaxDist    = 1200.f; // units
+    float soundEspMinSpeed   = 40.f;   // units/s to count as step
+    float soundEspRadius     = 28.f;   // base ring radius px at near
+
+    // extra visuals
+    bool  hitmarker         = true;
+    bool  hitmarkerSound    = false;
+    bool  crosshairCustom   = false;
+    float crosshairColor[4] = { 0.f, 1.f, 0.4f, 1.f };
+    float crosshairSize     = 6.f;
+    float crosshairGap      = 3.f;
+    float crosshairThick    = 1.6f;
+    bool  spectatorList     = false;
+    bool  grenadeTrajectory = false;
+    bool  bombTimer         = true;
+    bool  sniperCrosshair   = true;
 
     bool  skinChanger   = false;
     bool  knifeChanger  = false;

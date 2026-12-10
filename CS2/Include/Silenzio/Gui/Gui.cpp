@@ -99,13 +99,31 @@ static const char* KeyName(int key) {
 
 static void DrawKeyBind(const char* id, int* key, bool* capture) {
     ImGui::PushID(id);
-    if (ImGui::Button(*capture ? "..." : KeyName(*key), ImVec2(76, 0))) *capture = true;
+    // click only arms capture; actual LMB of the click is ignored until release
+    if (ImGui::Button(*capture ? "..." : KeyName(*key), ImVec2(76, 0))) {
+        *capture = true;
+    }
     if (*capture) {
-        for (int k = 1; k < 256; ++k) {
-            if (k == VK_ESCAPE || k == VK_LBUTTON || k == VK_RBUTTON || k == VK_MBUTTON || k == VK_XBUTTON1 || k == VK_XBUTTON2) continue;
-            if (GetAsyncKeyState(k) & 1) { *key = k; *capture = false; break; }
+        // wait until LMB is fully up so the activating click never binds
+        const bool lmbHeld = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
+        const bool rmbHeld = (GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0;
+        if (!lmbHeld && !rmbHeld) {
+            // keyboard + side mouse only — never ESC / LMB / RMB / MMB
+            for (int k = 1; k < 256; ++k) {
+                if (k == VK_ESCAPE || k == VK_LBUTTON || k == VK_RBUTTON || k == VK_MBUTTON)
+                    continue;
+                if (GetAsyncKeyState(k) & 1) {
+                    *key = k;
+                    *capture = false;
+                    break;
+                }
+            }
         }
-        ImGui::SameLine(); ImGui::TextDisabled("press a key");
+        // ESC cancels without binding
+        if (GetAsyncKeyState(VK_ESCAPE) & 1)
+            *capture = false;
+        ImGui::SameLine();
+        ImGui::TextDisabled("press key (not LMB/RMB/ESC)");
     }
     ImGui::PopID();
 }
@@ -615,14 +633,17 @@ void Renderer::DrawHeaderTabs(bool ru, float fillW) {
     static const TabDef tabs[] = {
         { ICON_FA_CROSSHAIR, "Аимбот",         "Aimbot"    },
         { ICON_FA_EYE,       "Визуал",         "Visual"    },
-        { ICON_FA_SLIDERS,   "Контроль отдачи","Recoil"    },
+        { ICON_FA_SLIDERS,   "Отдача",         "Recoil"    },
         { ICON_FA_BOLT,      "Разное",         "Misc"      },
         { ICON_FA_SHIRT,     "Инвентарь",      "Inventory" },
     };
     constexpr int kTabCount = 5;
     const float gap = 4.f;
-    const float tabW = (fillW > 0.f)
-        ? (fillW - gap * (kTabCount - 1)) / float(kTabCount)
+    // weighted widths so "Отдача"/"Recoil" and "Инвентарь" fit
+    static const float kWeight[kTabCount] = { 1.05f, 1.05f, 1.15f, 1.00f, 1.20f };
+    float wSum = 0.f; for (float w : kWeight) wSum += w;
+    const float unit = (fillW > 0.f)
+        ? (fillW - gap * (kTabCount - 1)) / wSum
         : 0.f;
 
     const ImVec4 a(cfg.accentColor[0], cfg.accentColor[1], cfg.accentColor[2], 1.f);
@@ -651,6 +672,7 @@ void Renderer::DrawHeaderTabs(bool ru, float fillW) {
 
         char id[64];
         snprintf(id, sizeof(id), "%s##ht%d", label.c_str(), i);
+        const float tabW = unit * kWeight[i];
         if (ImGui::Button(id, ImVec2(tabW > 8.f ? tabW : 0.f, 0)))
             cfg.activeTab = i;
         ImGui::PopStyleColor(4);
@@ -1055,8 +1077,8 @@ void Renderer::DrawTabAimbot(bool ru) {
         if (enabledCnt > 0) ImGui::PushStyleColor(ImGuiCol_Text, acc);
         const char* catName = ru ? cats[ci].nameRU : cats[ci].nameEN;
         char hdr[64];
-        snprintf(hdr, sizeof(hdr), "%s%s###cat%d",
-            catOpen[ci] ? "▾ " : "▸ ", catName, ci);
+        snprintf(hdr, sizeof(hdr), "%s %s###cat%d",
+            catOpen[ci] ? "[-]" : "[+]", catName, ci);
         if (ImGui::Selectable(hdr, catOpen[ci])) catOpen[ci] = !catOpen[ci];
         if (enabledCnt > 0) ImGui::PopStyleColor();
 
@@ -1075,8 +1097,8 @@ void Renderer::DrawTabAimbot(bool ru) {
             else if (wEnabled) ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.85f, 0.90f, 0.70f, 1.f));
 
             char lbl[64];
-            snprintf(lbl, sizeof(lbl), "%s%s###w%d",
-                wEnabled ? "● " : "  ", wname, wi);
+            snprintf(lbl, sizeof(lbl), "%s %s###w%d",
+                wEnabled ? ">" : " ", wname, wi);
             if (ImGui::Selectable(lbl, sel))
                 cfg.triggerSelected = wi;
 
@@ -1264,56 +1286,43 @@ void Renderer::DrawEspPreview(bool ru) {
 void Renderer::DrawEspEnemies(bool ru) {
     auto T = [ru](const char* a, const char* b) { return ru ? a : b; };
 
-    // master: toggles entire ESP stack (enemies + world weapons + all subfeatures)
-    if (PassSearch(T("Включить", "Enable")) || PassSearch("ESP"))
-        ToggleRow(T("Включить ESP", "Enable ESP"), &cfg.espEnabled);
+    SectionHeader(T("ESP", "ESP"));
+    ToggleRow(T("Включить ESP", "Enable ESP"), &cfg.espEnabled);
     cfg.showEsp = cfg.espEnabled;
-    if (!cfg.espEnabled) {
-        // hard gate: when master off, sub-features stay configured but inactive in render
+    ToggleRow(T("Только враги", "Only enemy"), &cfg.espOnlyEnemy);
+    ToggleRow(T("Только видимые", "Only visible"), &cfg.espOnlyVisible);
+
+    ImGui::Spacing();
+    SectionHeader(T("Игрок", "Player"));
+    ToggleRow(T("Рамка", "Box"), &cfg.espBox, cfg.espBoxColor);
+    ToggleRow(T("Скелет", "Skeleton"), &cfg.espSkeleton, cfg.espSkelColor);
+    ToggleRow(T("Голова", "Head"), &cfg.espHead);
+
+    ImGui::Spacing();
+    SectionHeader(T("Инфо", "Info"));
+    ToggleRow(T("Здоровье", "Health"), &cfg.espHealth);
+    ToggleRow(T("Оружие", "Weapon"), &cfg.espWeapon, cfg.espWeaponColor);
+    ToggleRow(T("Ник", "Name"), &cfg.espName, cfg.espNameColor);
+    ToggleRow(T("Броня", "Armor"), &cfg.espArmor);
+    ToggleRow(T("Дистанция", "Distance"), &cfg.espDistance);
+    ToggleRow(T("Флеш", "Flash progress"), &cfg.espFlash);
+
+    ImGui::Spacing();
+    SectionHeader(T("Sound ESP", "Sound ESP"));
+    ToggleRow(T("Sound ESP", "Sound ESP"), &cfg.soundEsp, cfg.soundEspColor);
+    if (cfg.soundEsp) {
+        ImGui::Checkbox(T("Чамсы на шаг", "Chams on step"), &cfg.soundEspChamsBurst);
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("%s", T(
+                "Пока враг топает — чамсы вспыхивают (даже only-visible)",
+                "While enemy steps — chams flash (even only-visible)"));
+        ImGui::SetNextItemWidth(160.f);
+        ImGui::SliderFloat(T("Дистанция##snd", "Distance##snd"), &cfg.soundEspMaxDist, 200.f, 2500.f, "%.0f");
+        ImGui::SetNextItemWidth(160.f);
+        ImGui::SliderFloat(T("Мин. скорость", "Min speed"), &cfg.soundEspMinSpeed, 10.f, 200.f, "%.0f");
+        ImGui::SetNextItemWidth(160.f);
+        ImGui::SliderFloat(T("Радиус кольца", "Ring radius"), &cfg.soundEspRadius, 10.f, 80.f, "%.0f");
     }
-
-    if (PassSearch(T("Только враги", "Only enemy")))
-        ToggleRow(T("Только враги", "Only enemy"), &cfg.espOnlyEnemy);
-    if (PassSearch(T("Только видимые", "Only visible")))
-        ToggleRow(T("Только видимые", "Only visible"), &cfg.espOnlyVisible);
-
-    ImGui::Spacing();
-    ImGui::PushFont(fontBold_);
-    ImGui::TextDisabled(T("Игрок", "Player"));
-    ImGui::PopFont();
-    ImGui::Separator();
-
-    if (PassSearch(T("Рамка", "Box")))
-        ToggleRow(T("Рамка", "Box"), &cfg.espBox, cfg.espBoxColor);
-    if (PassSearch(T("Скелет", "Skeleton")))
-        ToggleRow(T("Скелет", "Skeleton"), &cfg.espSkeleton, cfg.espSkelColor);
-    if (PassSearch(T("Голова", "Head")))
-        ToggleRow(T("Голова", "Head"), &cfg.espHead);
-
-    ImGui::Spacing();
-    ImGui::PushFont(fontBold_);
-    ImGui::TextDisabled(T("Инфо", "Player info"));
-    ImGui::PopFont();
-    ImGui::Separator();
-
-    if (PassSearch(T("Здоровье", "Health")))
-        ToggleRow(T("Здоровье", "Health"), &cfg.espHealth);
-    if (PassSearch(T("Оружие", "Weapon")))
-        ToggleRow(T("Оружие", "Weapon"), &cfg.espWeapon, cfg.espWeaponColor);
-    if (PassSearch(T("Ник", "Name")))
-        ToggleRow(T("Ник", "Name"), &cfg.espName, cfg.espNameColor);
-    if (PassSearch(T("Броня", "Armor")))
-        ToggleRow(T("Броня", "Armor"), &cfg.espArmor);
-    if (PassSearch(T("Дистанция", "Distance")))
-        ToggleRow(T("Дистанция", "Distance"), &cfg.espDistance);
-    if (PassSearch(T("Флеш", "Flash")))
-        ToggleRow(T("Флеш", "Flash progress"), &cfg.espFlash);
-    if (PassSearch(T("Дефуз", "Defuser")))
-        ToggleRow(T("Дефузер", "Defuser"), &cfg.espDefuser);
-    if (PassSearch(T("Бомба", "Bomb")))
-        ToggleRow(T("Бомба", "Bomb"), &cfg.espBomb);
-    if (PassSearch(T("Гранат", "Grenade")))
-        ToggleRow(T("Гранаты", "Grenades"), &cfg.espGrenades);
 }
 
 void Renderer::DrawEspWeapons(bool ru) {
@@ -1400,24 +1409,49 @@ void Renderer::DrawChamsPanel(bool ru) {
 
 void Renderer::DrawWorldPanel(bool ru) {
     auto T = [ru](const char* a, const char* b) { return ru ? a : b; };
-    ImGui::TextDisabled(T("Мир — объекты на карте", "World — map objects"));
-    ImGui::Separator();
+
+    SectionHeader(T("Объекты", "Objects"));
     ToggleRow(T("Бомба C4", "Bomb C4"), &cfg.espBomb);
+    ToggleRow(T("Таймер бомбы", "Bomb timer"), &cfg.bombTimer);
     ToggleRow(T("Гранаты", "Grenades"), &cfg.espGrenades);
     ToggleRow(T("Дефузер", "Defuser"), &cfg.espDefuser);
+
     ImGui::Spacing();
-    ImGui::TextDisabled(T("— скоро: дымы, огонь, закладки —", "— soon: smokes, fire, plants —"));
+    SectionHeader(T("Погода", "Weather"));
+    ToggleRow(T("Дождь", "Rain"), &cfg.fxRain, cfg.fxRainColor);
+    ToggleRow(T("Снег", "Snow"), &cfg.fxSnow, cfg.fxSnowColor);
+    ToggleRow(T("Искры / пыль", "Sparks / dust"), &cfg.fxSparks, cfg.fxSparksColor);
+    ToggleRow(T("Анимация убийства", "Kill animation"), &cfg.fxKillAnim, cfg.fxKillColor);
+    ImGui::SetNextItemWidth(180.f);
+    ImGui::SliderFloat(T("Сила FX", "FX strength"), &cfg.fxIntensity, 0.1f, 1.f, "%.2f");
+    ImGui::TextDisabled(T("цвет по умолчанию = натуральный", "default color = natural look"));
 }
 
 void Renderer::DrawHudPanel(bool ru) {
     auto T = [ru](const char* a, const char* b) { return ru ? a : b; };
-    ImGui::TextDisabled(T("HUD оверлей", "HUD overlay"));
-    ImGui::Separator();
+
+    SectionHeader(T("HUD", "HUD"));
     ToggleRow(T("Включить HUD", "Enable HUD"), &cfg.hudEnabled);
-    ImGui::Spacing();
     ToggleRow(T("Watermark", "Watermark"), &cfg.showWatermark);
     ImGui::SetNextItemWidth(180.f);
     ImGui::InputText(T("Ник##hud_wm", "Nick##hud_wm"), cfg.watermarkNick, sizeof(cfg.watermarkNick));
+
+    ImGui::Spacing();
+    SectionHeader(T("Прицел", "Crosshair"));
+    ToggleRow(T("Кастом прицел", "Custom crosshair"), &cfg.crosshairCustom, cfg.crosshairColor);
+    if (cfg.crosshairCustom) {
+        ImGui::SetNextItemWidth(160.f);
+        ImGui::SliderFloat(T("Размер##xh", "Size##xh"), &cfg.crosshairSize, 2.f, 20.f, "%.1f");
+        ImGui::SetNextItemWidth(160.f);
+        ImGui::SliderFloat(T("Зазор##xh", "Gap##xh"), &cfg.crosshairGap, 0.f, 12.f, "%.1f");
+        ImGui::SetNextItemWidth(160.f);
+        ImGui::SliderFloat(T("Толщина##xh", "Thickness##xh"), &cfg.crosshairThick, 0.5f, 4.f, "%.1f");
+    }
+    ToggleRow(T("Прицел на снайпере", "Sniper crosshair"), &cfg.sniperCrosshair);
+
+    ImGui::Spacing();
+    SectionHeader(T("Бой", "Combat"));
+    ToggleRow(T("Хитмаркер", "Hitmarker"), &cfg.hitmarker);
 }
 
 void Renderer::DrawTabVisual(bool ru) {
@@ -1484,38 +1518,31 @@ void Renderer::DrawTabMisc(bool ru) {
     auto T = [ru](const char* a, const char* b) { return ru ? a : b; };
 
     ImGui::Columns(2, "misc_cols", false);
-    ImGui::SetColumnWidth(0, 190.f);
+    ImGui::SetColumnWidth(0, 240.f);
 
-    if (PassSearch(T("Движение", "Movement")) || PassSearch("Bunny") || PassSearch(T("стрейф", "strafe"))) {
-        SectionHeader(T("Движение", "Movement"));
-        if (PassSearch("Bunny"))
-            ImGui::Checkbox(T("Банихоп", "Bunny hop"), &cfg.bhop);
-        static bool autoStrafe = false;
-        if (PassSearch(T("Автострейф", "Auto-strafe")))
-            ImGui::Checkbox(T("Автострейф", "Auto-strafe"), &autoStrafe);
-    }
+    SectionHeader(T("Движение", "Movement"));
+    ImGui::Checkbox(T("Банихоп", "Bunny hop"), &cfg.bhop);
+    ImGui::Checkbox(T("Автострейф", "Auto-strafe"), &cfg.autoStrafe);
+    ImGui::Checkbox(T("Автостоп (легит)", "Auto-stop (legit)"), &cfg.autoStop);
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("%s", T(
+            "Кратко гасит WASD при прицеливании — меньше разброс",
+            "Briefly releases WASD while aiming — less spread"));
 
-    if (PassSearch(T("Прочее", "Other")) || PassSearch("flash") || PassSearch("Radar")) {
-        SectionHeader(T("Прочее", "Other"));
-        if (PassSearch("flash") || PassSearch("No flash"))
-            ImGui::Checkbox(T("Без ослепления", "No flash"), &cfg.noFlash);
-        if (PassSearch("Radar"))
-            ImGui::Checkbox(T("Радар", "Radar"), &cfg.radarHack);
-    }
+    ImGui::Spacing();
+    SectionHeader(T("Прочее", "Other"));
+    ImGui::Checkbox(T("Без ослепления", "No flash"), &cfg.noFlash);
+    ImGui::Checkbox(T("Радар", "Radar"), &cfg.radarHack);
 
     ImGui::NextColumn();
-
-    if (PassSearch(T("Игрок", "Player"))) {
-        SectionHeader(T("Игрок", "Player"));
-        ImGui::TextDisabled(T("— скоро —", "— soon —"));
-    }
+    SectionHeader(T("Куда что лежит", "Where things live"));
+    ImGui::TextWrapped("%s", T(
+        "Sound ESP — Визуал / Противники\nПогода — Визуал / Мир\nПрицел, хитмаркер — Визуал / Худ",
+        "Sound ESP — Visual / Enemies\nWeather — Visual / World\nCrosshair, hitmarker — Visual / HUD"));
 
     ImGui::Columns(1);
 }
 
-// ---------------------------------------------------------------------------
-// DrawTabRcs — Контроль отдачи | per-weapon RCS + bullet pattern preview
-// ---------------------------------------------------------------------------
 void Renderer::DrawTabRcs(bool ru) {
     auto T = [ru](const char* a, const char* b) { return ru ? a : b; };
 
@@ -1553,8 +1580,8 @@ void Renderer::DrawTabRcs(bool ru) {
         for (int j=0; cats[ci].idx[j]!=-1; ++j)
             if (cfg.rcsWeapons[cats[ci].idx[j]].enabled) ++enCnt;
         if (enCnt) ImGui::PushStyleColor(ImGuiCol_Text, acc);
-        char hdr[64]; snprintf(hdr,sizeof(hdr),"%s%s###rcsc%d",
-            rcsCatOpen[ci]?"▾ ":"▸ ", ru?cats[ci].nameRU:cats[ci].nameEN, ci);
+        char hdr[64]; snprintf(hdr,sizeof(hdr),"%s %s###rcsc%d",
+            rcsCatOpen[ci]?"[-]":"[+]", ru?cats[ci].nameRU:cats[ci].nameEN, ci);
         if (ImGui::Selectable(hdr, rcsCatOpen[ci])) rcsCatOpen[ci]=!rcsCatOpen[ci];
         if (enCnt) ImGui::PopStyleColor();
         if (!rcsCatOpen[ci]) continue;
@@ -1566,7 +1593,7 @@ void Renderer::DrawTabRcs(bool ru) {
             bool wen = cfg.rcsWeapons[wi].enabled;
             if (sel) ImGui::PushStyleColor(ImGuiCol_Text, acc);
             else if (wen) ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.85f,0.90f,0.70f,1.f));
-            char lbl[64]; snprintf(lbl,sizeof(lbl),"%s%s###rcsw%d",wen?"● ":"  ",wn,wi);
+            char lbl[64]; snprintf(lbl,sizeof(lbl),"%s %s###rcsw%d",wen?">":" ",wn,wi);
             if (ImGui::Selectable(lbl, sel)) cfg.rcsSelected = wi;
             if (sel||wen) ImGui::PopStyleColor();
         }

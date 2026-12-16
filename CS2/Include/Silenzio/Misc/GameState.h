@@ -1,26 +1,19 @@
 #pragma once
-// Silenzio — GameState.h : validated reads shared by the Aimbot / Triggerbot /
-// Spectators / GrenadeHelper features. External, read-only.
-// Every build-dependent value comes from Config/BuildOffsets.h.
+// Silenzio — game-state reads shared by aimbot / triggerbot / spectators / grenade helper.
+// One validated read layer: every build-dependent value comes from Config/BuildOffsets.h.
 
 #include <windows.h>
 #include <cctype>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <string>
 
 #include "Silenzio/Memory/Memory.h"
-#include "Silenzio/ESP/OffsetDumper.h"
 #include "Silenzio/Config/BuildOffsets.h"
 
 namespace Silenzio {
 namespace GameState {
-
-// Module identity captured at attach time. size == 0 means "not validated yet".
-struct Module {
-    uintptr_t base = 0;
-    size_t    size = 0;
-};
 
 inline bool PlausibleAddr(uintptr_t p) {
     return p >= 0x10000 && p < 0x00007FFFFFFFFFFFull;
@@ -31,9 +24,9 @@ inline bool PlausiblePtr(uintptr_t p) {
     return PlausibleAddr(p) && (p & 0x7) == 0;
 }
 
-// RVA must be set and inside the image we attached to.
-inline bool RvaInside(const Module& m, uintptr_t rva) {
-    return bo::IsSet(rva) && m.base && m.size && rva < m.size;
+// RVA must be set and inside the module we attached to.
+inline bool RvaInside(uintptr_t base, size_t size, uintptr_t rva) {
+    return bo::IsSet(rva) && base && size && rva < size;
 }
 
 // Partial read == failure. Never returns a half-filled value as success.
@@ -46,16 +39,20 @@ inline bool ReadChecked(const Memory::Process& proc, uintptr_t addr, T& out) {
     return true;
 }
 
-// Entity list layout comes from ESP.h (off::entityList_*): chunk = list + 0x10 + 8 * (i >> 9),
-// entry = chunk + 0x70 * (i & 0x1FF), entity = *entry.
+// Entity list layout comes from BuildOffsets.h:
+//   chunk = list + 0x10 + 8 * (i >> 9)
+//   entry = chunk + 0x70 * (i & 0x1FF)
+//   entity = *entry
 inline uintptr_t EntityByIndex(const Memory::Process& proc, uintptr_t entityList, uint32_t index) {
     if (!PlausiblePtr(entityList) || index >= 0x8000) return 0;
     uintptr_t chunk = 0;
-    if (!ReadChecked(proc, entityList + 0x10 + 8 * static_cast<uintptr_t>(index >> 9), chunk) ||
+    if (!ReadChecked(proc, entityList + bo::entityList_listOffset +
+                          8 * static_cast<uintptr_t>(index >> 9), chunk) ||
         !PlausiblePtr(chunk))
         return 0;
     uintptr_t ent = 0;
-    if (!ReadChecked(proc, chunk + 0x70 * static_cast<uintptr_t>(index & 0x1FF), ent) ||
+    if (!ReadChecked(proc, chunk + bo::entityList_entryStride *
+                                     static_cast<uintptr_t>(index & 0x1FF), ent) ||
         !PlausiblePtr(ent))
         return 0;
     return ent;
@@ -66,10 +63,10 @@ inline uintptr_t ResolveHandle(const Memory::Process& proc, uintptr_t entityList
     return EntityByIndex(proc, entityList, handle & 0x7FFF);
 }
 
-inline uintptr_t ReadEntityList(const Memory::Process& proc, const Module& cl, const Offsets& offs) {
-    if (!RvaInside(cl, offs.dwEntityList)) return 0;
+inline uintptr_t ReadEntityList(const Memory::Process& proc, uintptr_t clientBase, uintptr_t rva) {
+    if (!clientBase || !bo::IsSet(rva)) return 0;
     uintptr_t list = 0;
-    if (!ReadChecked(proc, cl.base + offs.dwEntityList, list) || !PlausiblePtr(list)) return 0;
+    if (!ReadChecked(proc, clientBase + rva, list) || !PlausiblePtr(list)) return 0;
     return list;
 }
 
@@ -89,11 +86,11 @@ inline int ReadActiveWeaponDefIndex(const Memory::Process& proc, uintptr_t entit
     const uintptr_t addr = weapon + bo::C_EconEntity_m_AttributeManager +
                            bo::C_AttributeContainer_m_Item + bo::C_EconItemView_m_iItemDefinitionIndex;
     if (!ReadChecked(proc, addr, def)) return 0;
-    if (def == 0 || def > 5000) return 0; // implausible -> failure
+    if (def == 0 || def > 5000) return 0;
     return def;
 }
 
-// Trigger profile slot (see OverlayConfig::triggerWeapons comment in Gui.h):
+// Trigger profile slot (see OverlayConfig::triggerWeapons in Gui.h):
 // 0 pistols 1 ak 2 famas 3 galil 4 m249 5 m4a4 6 negev 7 m4a1s 8 awp 9 ssg 10 mp9 11 nova
 // -1 = a weapon without a profile (knife, grenade, c4, ...).
 inline int TriggerSlotForDefIndex(int def) {
@@ -118,14 +115,22 @@ inline int TriggerSlotForDefIndex(int def) {
 
 // ---- sensitivity ---------------------------------------------------------------------
 // 0 when it cannot be read or is implausible; callers then use the 1 count/px fallback.
-inline float ReadSensitivity(const Memory::Process& proc, const Module& cl) {
-    if (!RvaInside(cl, bo::dwSensitivity)) return 0.f;
+inline float ReadSensitivity(const Memory::Process& proc, uintptr_t clientBase) {
+    if (!clientBase || !bo::IsSet(bo::dwSensitivity)) return 0.f;
     uintptr_t obj = 0;
-    if (!ReadChecked(proc, cl.base + bo::dwSensitivity, obj) || !PlausiblePtr(obj)) return 0.f;
+    if (!ReadChecked(proc, clientBase + bo::dwSensitivity, obj) || !PlausiblePtr(obj)) return 0.f;
     float s = 0.f;
     if (!ReadChecked(proc, obj + bo::dwSensitivity_sensitivity, s)) return 0.f;
     if (!(s > 0.001f && s < 100.f)) return 0.f;
     return s;
+}
+
+// ---- local player --------------------------------------------------------------------
+inline bool ReadLocalFlashed(const Memory::Process& proc, uintptr_t localPawn) {
+    if (!PlausiblePtr(localPawn) || !bo::IsSet(bo::m_flFlashDuration)) return false;
+    float d = 0.f;
+    if (!ReadChecked(proc, localPawn + bo::m_flFlashDuration, d)) return false;
+    return std::isfinite(d) && d > 0.5f && d < 60.f;
 }
 
 // ---- map name ------------------------------------------------------------------------
@@ -145,13 +150,12 @@ inline std::string NormalizeMapId(std::string v) {
     return v;
 }
 
-inline std::string ReadMapName(const Memory::Process& proc, const Module& cl) {
-    if (!RvaInside(cl, bo::dwGlobalVars)) return {};
+inline std::string ReadMapName(const Memory::Process& proc, uintptr_t clientBase) {
+    if (!clientBase || !bo::IsSet(bo::dwGlobalVars)) return {};
     uintptr_t gv = 0;
-    if (!ReadChecked(proc, cl.base + bo::dwGlobalVars, gv) || !PlausiblePtr(gv)) return {};
+    if (!ReadChecked(proc, clientBase + bo::dwGlobalVars, gv) || !PlausiblePtr(gv)) return {};
     uintptr_t strPtr = 0;
     if (!ReadChecked(proc, gv + bo::globalVars_mapNamePtr, strPtr) || !PlausibleAddr(strPtr)) return {};
-    // The string may sit at the end of a mapped page: retry with shorter reads.
     for (const size_t want : { size_t(95), size_t(48), size_t(24) }) {
         char buf[96]{};
         if (!proc.Read(strPtr, buf, want)) continue;

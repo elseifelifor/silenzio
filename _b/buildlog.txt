@@ -1,0 +1,2 @@
+﻿[1/2] Building CXX object CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/Gui/Gui.cpp.obj
+[2/2] Linking CXX executable Silenzio.exe

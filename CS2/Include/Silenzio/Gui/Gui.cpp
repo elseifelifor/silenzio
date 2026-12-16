@@ -25,35 +25,15 @@ namespace {
 
 constexpr wchar_t kClassName[] = L"SilenzioOverlayClass";
 
-const char* kRegularCandidates[] = {
-    "C:\\silenzio\\CS2\\Resources\\Roboto-Regular.ttf",
-    "CS2\\Resources\\Roboto-Regular.ttf",
-    "Resources\\Roboto-Regular.ttf",
-    ".\\Resources\\Roboto-Regular.ttf",
-    nullptr
-};
-const char* kBoldCandidates[] = {
-    "C:\\silenzio\\CS2\\Resources\\Roboto-Bold.ttf",
-    "CS2\\Resources\\Roboto-Bold.ttf",
-    "Resources\\Roboto-Bold.ttf",
-    ".\\Resources\\Roboto-Bold.ttf",
-    nullptr
-};
-const char* kIconCandidates[] = {
-    "C:\\silenzio\\CS2\\Resources\\fa-solid-900.ttf",
-    "CS2\\Resources\\fa-solid-900.ttf",
-    "Resources\\fa-solid-900.ttf",
-    ".\\Resources\\fa-solid-900.ttf",
-    nullptr
-};
-
 static bool FileExists(const char* p) {
-    FILE* f = nullptr;
-    if (fopen_s(&f, p, "rb") != 0 || !f) return false;
+    if (!p || !p[0]) return false;
+    FILE* f = fopen(p, "rb");
+    if (!f) return false;
     fclose(f);
     return true;
 }
 
+// Resolves a path relative to the running .exe (Resources/ next to it, or ../Resources).
 static void BuildExeRelative(char* out, size_t outSz, const char* rel) {
     out[0] = 0;
     char mod[MAX_PATH]{};
@@ -63,10 +43,26 @@ static void BuildExeRelative(char* out, size_t outSz, const char* rel) {
     if (slash) *slash = 0;
     snprintf(out, outSz, "%s\\%s", mod, rel);
 }
-static const char* FirstExisting(const char* const* list) {
-    for (int i = 0; list[i]; ++i)
-        if (FileExists(list[i])) return list[i];
-    return nullptr;
+
+// Looks for a resource next to the exe, one level up, and in the build tree.
+// Writes the first existing path into `out`; returns false when it is nowhere.
+static bool ResourcePath(const char* fileName, char* out, size_t outSz) {
+    static const char* const kRels[] = {
+        "Resources\\%s", "..\\Resources\\%s", "CS2\\Resources\\%s",
+        "..\\CS2\\Resources\\%s", "%s"
+    };
+    for (const char* rel : kRels) {
+        char relBuf[MAX_PATH];
+        snprintf(relBuf, sizeof(relBuf), rel, fileName);
+        BuildExeRelative(out, outSz, relBuf);
+        if (FileExists(out)) return true;
+    }
+    if (FileExists(fileName)) {
+        snprintf(out, outSz, "%s", fileName);
+        return true;
+    }
+    out[0] = 0;
+    return false;
 }
 
 static bool StrContainsI(const char* hay, const char* needle) {
@@ -99,7 +95,7 @@ static const char* KeyName(int key) {
 }
 
 // Feature is active when enabled AND (no bind assigned OR bind key is held).
-// key == 0 means "always on while enabled" — standard external cheat behaviour.
+// key == 0 means "always on while enabled".
 inline bool FeatureActive(bool enabled, int key) {
     if (!enabled) return false;
     if (key == 0) return true;
@@ -234,25 +230,19 @@ void Renderer::ApplyColorPreset(int preset) {
     switch (preset) {
     case 1: // blood
         set4(cfg.accentColor, 0.90f, 0.16f, 0.18f, 1.f);
-        set4(cfg.espColor,    0.95f, 0.20f, 0.22f, 1.f);
         set4(cfg.espBoxColor, 0.95f, 0.20f, 0.22f, 1.f);
-        set4(cfg.chamsColor,  0.85f, 0.12f, 0.14f, 1.f);
         set4(cfg.chamsVisColor, 0.95f, 0.25f, 0.28f, 1.f);
         set4(cfg.chamsOccColor, 0.85f, 0.10f, 0.12f, 1.f);
         break;
     case 2: // neon
         set4(cfg.accentColor, 0.15f, 0.95f, 0.45f, 1.f);
-        set4(cfg.espColor,    0.20f, 1.00f, 0.55f, 1.f);
         set4(cfg.espBoxColor, 0.20f, 1.00f, 0.55f, 1.f);
-        set4(cfg.chamsColor,  0.10f, 0.90f, 0.50f, 1.f);
         set4(cfg.chamsVisColor, 0.15f, 0.95f, 0.50f, 1.f);
         set4(cfg.chamsOccColor, 0.10f, 0.70f, 0.40f, 1.f);
         break;
     case 3: // ice
         set4(cfg.accentColor, 0.30f, 0.65f, 1.00f, 1.f);
-        set4(cfg.espColor,    0.40f, 0.75f, 1.00f, 1.f);
         set4(cfg.espBoxColor, 0.40f, 0.75f, 1.00f, 1.f);
-        set4(cfg.chamsColor,  0.25f, 0.55f, 0.95f, 1.f);
         set4(cfg.chamsVisColor, 0.35f, 0.70f, 1.00f, 1.f);
         set4(cfg.chamsOccColor, 0.20f, 0.45f, 0.90f, 1.f);
         break;
@@ -290,6 +280,280 @@ void Renderer::PushToast(const char* msg, float seconds) {
     toasts_[oldest].active = true;
 }
 
+namespace {
+
+std::string DefaultConfigPath() {
+    char mod[MAX_PATH]{};
+    if (!GetModuleFileNameA(nullptr, mod, MAX_PATH))
+        return "silenzio.cfg";
+    char* slash = strrchr(mod, '\\');
+    if (!slash) slash = strrchr(mod, '/');
+    if (slash) *slash = 0;
+    return std::string(mod) + "\\silenzio.cfg";
+}
+
+} // namespace
+
+bool Renderer::SaveConfig(const char* path) {
+    const std::string file = (path && path[0]) ? std::string(path) : DefaultConfigPath();
+    FILE* f = fopen(file.c_str(), "wb");
+    if (!f) return false;
+    const OverlayConfig& c = cfg;
+
+    auto b = [&](const char* k, bool v) { fprintf(f, "%s %d\n", k, v ? 1 : 0); };
+    auto i = [&](const char* k, int v) { fprintf(f, "%s %d\n", k, v); };
+    auto fl = [&](const char* k, float v) { fprintf(f, "%s %.6g\n", k, v); };
+    auto col = [&](const char* k, const float v[4]) {
+        fprintf(f, "%s %.6g %.6g %.6g %.6g\n", k, v[0], v[1], v[2], v[3]);
+    };
+
+    b("darkTheme", c.darkTheme);
+    i("lang", c.lang);
+    i("colorPreset", c.colorPreset);
+    col("accentColor", c.accentColor);
+
+    b("espEnabled", c.espEnabled);
+    b("espOnlyVisible", c.espOnlyVisible);
+    b("espOnlyEnemy", c.espOnlyEnemy);
+    b("espBox", c.espBox);
+    b("espSkeleton", c.espSkeleton);
+    b("espHead", c.espHead);
+    b("espHealth", c.espHealth);
+    b("espName", c.espName);
+    b("espWeapon", c.espWeapon);
+    b("espDistance", c.espDistance);
+    col("espBoxColor", c.espBoxColor);
+    col("espSkelColor", c.espSkelColor);
+    col("espNameColor", c.espNameColor);
+    col("espWeaponColor", c.espWeaponColor);
+
+    b("espWeaponWorld", c.espWeaponWorld);
+    b("espWeaponBox", c.espWeaponBox);
+    b("espWeaponDist", c.espWeaponDist);
+    b("espWeaponName", c.espWeaponName);
+    col("espWeaponWorldColor", c.espWeaponWorldColor);
+
+    b("chamsEnabled", c.chamsEnabled);
+    col("chamsVisColor", c.chamsVisColor);
+    col("chamsOccColor", c.chamsOccColor);
+    i("chamsVisStyle", c.chamsVisStyle);
+    i("chamsOccStyle", c.chamsOccStyle);
+
+    b("aimbotEnabled", c.aimbotEnabled);
+    i("aimbotKey", c.aimbotKey);
+    i("triggerKey", c.triggerKey);
+    b("aimbotDrawFov", c.aimbotDrawFov);
+    b("aimbotDrawTarget", c.aimbotDrawTarget);
+    b("aimbotOnlyVisible", c.aimbotOnlyVisible);
+    b("aimbotFlashCheck", c.aimbotFlashCheck);
+    fl("aimbotFov", c.aimbotFov);
+    fl("aimbotSmooth", c.aimbotSmooth);
+    i("aimbotBone", c.aimbotBone);
+    i("aimbotHitboxMask", c.aimbotHitboxMask);
+    fl("aimbotTargetSwitchDelay", c.aimbotTargetSwitchDelay);
+
+    i("triggerSelected", c.triggerSelected);
+    i("triggerHitboxMask", c.triggerHitboxMask);
+    for (int w = 0; w < OverlayConfig::kTrigWeaponCount; ++w) {
+        char k[64];
+        const auto& t = c.triggerWeapons[w];
+        snprintf(k, sizeof(k), "trig%d_enabled", w);   b(k, t.enabled);
+        snprintf(k, sizeof(k), "trig%d_useAim", w);    b(k, t.useAim);
+        snprintf(k, sizeof(k), "trig%d_sticky", w);    b(k, t.sticky);
+        snprintf(k, sizeof(k), "trig%d_delayBefore", w); fl(k, t.delayBeforeMs);
+        snprintf(k, sizeof(k), "trig%d_delayAfter", w);  fl(k, t.delayAfterMs);
+    }
+
+    i("rcsSelected", c.rcsSelected);
+    for (int w = 0; w < OverlayConfig::kRcsWeaponCount; ++w) {
+        char k[64];
+        const auto& r = c.rcsWeapons[w];
+        snprintf(k, sizeof(k), "rcs%d_enabled", w);  b(k, r.enabled);
+        snprintf(k, sizeof(k), "rcs%d_strengthX", w); fl(k, r.strengthX);
+        snprintf(k, sizeof(k), "rcs%d_strengthY", w); fl(k, r.strengthY);
+    }
+
+    b("bhop", c.bhop);
+    b("autoStrafe", c.autoStrafe);
+    b("autoStop", c.autoStop);
+    b("radarHack", c.radarHack);
+    b("noFlash", c.noFlash);
+
+    i("bindEsp", c.bindEsp);
+    i("bindChams", c.bindChams);
+    i("bindBhop", c.bindBhop);
+    i("bindRadar", c.bindRadar);
+    i("bindNoFlash", c.bindNoFlash);
+    i("bindGrenadeTraj", c.bindGrenadeTraj);
+    i("bindSoundEsp", c.bindSoundEsp);
+
+    b("fxRain", c.fxRain);
+    b("fxSnow", c.fxSnow);
+    b("fxSparks", c.fxSparks);
+    b("fxKillAnim", c.fxKillAnim);
+    fl("fxIntensity", c.fxIntensity);
+    col("fxRainColor", c.fxRainColor);
+    col("fxSnowColor", c.fxSnowColor);
+    col("fxSparksColor", c.fxSparksColor);
+    col("fxKillColor", c.fxKillColor);
+
+    b("soundEsp", c.soundEsp);
+    b("soundEspChamsBurst", c.soundEspChamsBurst);
+    col("soundEspColor", c.soundEspColor);
+    fl("soundEspMaxDist", c.soundEspMaxDist);
+    fl("soundEspMinSpeed", c.soundEspMinSpeed);
+    fl("soundEspRadius", c.soundEspRadius);
+
+    b("hitmarker", c.hitmarker);
+    b("crosshairCustom", c.crosshairCustom);
+    col("crosshairColor", c.crosshairColor);
+    fl("crosshairSize", c.crosshairSize);
+    fl("crosshairGap", c.crosshairGap);
+    fl("crosshairThick", c.crosshairThick);
+    b("spectatorList", c.spectatorList);
+    b("grenadeTrajectory", c.grenadeTrajectory);
+
+    b("showWatermark", c.showWatermark);
+    fprintf(f, "watermarkNick %s\n", c.watermarkNick);
+
+    const bool ok = ferror(f) == 0;
+    fclose(f);
+    Log("config saved: %s", file.c_str());
+    return ok;
+}
+
+bool Renderer::LoadConfig(const char* path) {
+    const std::string file = (path && path[0]) ? std::string(path) : DefaultConfigPath();
+    FILE* f = fopen(file.c_str(), "rb");
+    if (!f) return false;
+    OverlayConfig nc; // keep defaults for unknown keys
+    nc.darkTheme = cfg.darkTheme;
+
+    char line[512];
+    while (fgets(line, sizeof(line), f)) {
+        char key[64]{};
+        if (sscanf(line, "%63s", key) != 1) continue;
+        const char* rest = line + strlen(key);
+        auto b = [&](bool& dst) { int v = 0; if (sscanf(rest, "%d", &v) == 1) dst = v != 0; };
+        auto i = [&](int& dst) { int v = 0; if (sscanf(rest, "%d", &v) == 1) dst = v; };
+        auto fl = [&](float& dst) { float v = 0.f; if (sscanf(rest, "%f", &v) == 1) dst = v; };
+        auto col = [&](float dst[4]) {
+            float a[4]{};
+            if (sscanf(rest, "%f %f %f %f", &a[0], &a[1], &a[2], &a[3]) == 4)
+                for (int j = 0; j < 4; ++j) dst[j] = a[j];
+        };
+
+        if (!strcmp(key, "darkTheme")) b(nc.darkTheme);
+        else if (!strcmp(key, "lang")) i(nc.lang);
+        else if (!strcmp(key, "colorPreset")) i(nc.colorPreset);
+        else if (!strcmp(key, "accentColor")) col(nc.accentColor);
+        else if (!strcmp(key, "espEnabled")) b(nc.espEnabled);
+        else if (!strcmp(key, "espOnlyVisible")) b(nc.espOnlyVisible);
+        else if (!strcmp(key, "espOnlyEnemy")) b(nc.espOnlyEnemy);
+        else if (!strcmp(key, "espBox")) b(nc.espBox);
+        else if (!strcmp(key, "espSkeleton")) b(nc.espSkeleton);
+        else if (!strcmp(key, "espHead")) b(nc.espHead);
+        else if (!strcmp(key, "espHealth")) b(nc.espHealth);
+        else if (!strcmp(key, "espName")) b(nc.espName);
+        else if (!strcmp(key, "espWeapon")) b(nc.espWeapon);
+        else if (!strcmp(key, "espDistance")) b(nc.espDistance);
+        else if (!strcmp(key, "espBoxColor")) col(nc.espBoxColor);
+        else if (!strcmp(key, "espSkelColor")) col(nc.espSkelColor);
+        else if (!strcmp(key, "espNameColor")) col(nc.espNameColor);
+        else if (!strcmp(key, "espWeaponColor")) col(nc.espWeaponColor);
+        else if (!strcmp(key, "espWeaponWorld")) b(nc.espWeaponWorld);
+        else if (!strcmp(key, "espWeaponBox")) b(nc.espWeaponBox);
+        else if (!strcmp(key, "espWeaponDist")) b(nc.espWeaponDist);
+        else if (!strcmp(key, "espWeaponName")) b(nc.espWeaponName);
+        else if (!strcmp(key, "espWeaponWorldColor")) col(nc.espWeaponWorldColor);
+        else if (!strcmp(key, "chamsEnabled")) b(nc.chamsEnabled);
+        else if (!strcmp(key, "chamsVisColor")) col(nc.chamsVisColor);
+        else if (!strcmp(key, "chamsOccColor")) col(nc.chamsOccColor);
+        else if (!strcmp(key, "chamsVisStyle")) i(nc.chamsVisStyle);
+        else if (!strcmp(key, "chamsOccStyle")) i(nc.chamsOccStyle);
+        else if (!strcmp(key, "aimbotEnabled")) b(nc.aimbotEnabled);
+        else if (!strcmp(key, "aimbotKey")) i(nc.aimbotKey);
+        else if (!strcmp(key, "triggerKey")) i(nc.triggerKey);
+        else if (!strcmp(key, "aimbotDrawFov")) b(nc.aimbotDrawFov);
+        else if (!strcmp(key, "aimbotDrawTarget")) b(nc.aimbotDrawTarget);
+        else if (!strcmp(key, "aimbotOnlyVisible")) b(nc.aimbotOnlyVisible);
+        else if (!strcmp(key, "aimbotFlashCheck")) b(nc.aimbotFlashCheck);
+        else if (!strcmp(key, "aimbotFov")) fl(nc.aimbotFov);
+        else if (!strcmp(key, "aimbotSmooth")) fl(nc.aimbotSmooth);
+        else if (!strcmp(key, "aimbotBone")) i(nc.aimbotBone);
+        else if (!strcmp(key, "aimbotHitboxMask")) i(nc.aimbotHitboxMask);
+        else if (!strcmp(key, "aimbotTargetSwitchDelay")) fl(nc.aimbotTargetSwitchDelay);
+        else if (!strcmp(key, "triggerSelected")) i(nc.triggerSelected);
+        else if (!strcmp(key, "triggerHitboxMask")) i(nc.triggerHitboxMask);
+        else if (!strcmp(key, "rcsSelected")) i(nc.rcsSelected);
+        else if (!strcmp(key, "bhop")) b(nc.bhop);
+        else if (!strcmp(key, "autoStrafe")) b(nc.autoStrafe);
+        else if (!strcmp(key, "autoStop")) b(nc.autoStop);
+        else if (!strcmp(key, "radarHack")) b(nc.radarHack);
+        else if (!strcmp(key, "noFlash")) b(nc.noFlash);
+        else if (!strcmp(key, "bindEsp")) i(nc.bindEsp);
+        else if (!strcmp(key, "bindChams")) i(nc.bindChams);
+        else if (!strcmp(key, "bindBhop")) i(nc.bindBhop);
+        else if (!strcmp(key, "bindRadar")) i(nc.bindRadar);
+        else if (!strcmp(key, "bindNoFlash")) i(nc.bindNoFlash);
+        else if (!strcmp(key, "bindGrenadeTraj")) i(nc.bindGrenadeTraj);
+        else if (!strcmp(key, "bindSoundEsp")) i(nc.bindSoundEsp);
+        else if (!strcmp(key, "fxRain")) b(nc.fxRain);
+        else if (!strcmp(key, "fxSnow")) b(nc.fxSnow);
+        else if (!strcmp(key, "fxSparks")) b(nc.fxSparks);
+        else if (!strcmp(key, "fxKillAnim")) b(nc.fxKillAnim);
+        else if (!strcmp(key, "fxIntensity")) fl(nc.fxIntensity);
+        else if (!strcmp(key, "fxRainColor")) col(nc.fxRainColor);
+        else if (!strcmp(key, "fxSnowColor")) col(nc.fxSnowColor);
+        else if (!strcmp(key, "fxSparksColor")) col(nc.fxSparksColor);
+        else if (!strcmp(key, "fxKillColor")) col(nc.fxKillColor);
+        else if (!strcmp(key, "soundEsp")) b(nc.soundEsp);
+        else if (!strcmp(key, "soundEspChamsBurst")) b(nc.soundEspChamsBurst);
+        else if (!strcmp(key, "soundEspColor")) col(nc.soundEspColor);
+        else if (!strcmp(key, "soundEspMaxDist")) fl(nc.soundEspMaxDist);
+        else if (!strcmp(key, "soundEspMinSpeed")) fl(nc.soundEspMinSpeed);
+        else if (!strcmp(key, "soundEspRadius")) fl(nc.soundEspRadius);
+        else if (!strcmp(key, "hitmarker")) b(nc.hitmarker);
+        else if (!strcmp(key, "crosshairCustom")) b(nc.crosshairCustom);
+        else if (!strcmp(key, "crosshairColor")) col(nc.crosshairColor);
+        else if (!strcmp(key, "crosshairSize")) fl(nc.crosshairSize);
+        else if (!strcmp(key, "crosshairGap")) fl(nc.crosshairGap);
+        else if (!strcmp(key, "crosshairThick")) fl(nc.crosshairThick);
+        else if (!strcmp(key, "spectatorList")) b(nc.spectatorList);
+        else if (!strcmp(key, "grenadeTrajectory")) b(nc.grenadeTrajectory);
+        else if (!strcmp(key, "showWatermark")) b(nc.showWatermark);
+        else if (!strcmp(key, "watermarkNick")) {
+            char nick[32]{};
+            if (sscanf(rest, " %31[^\r\n]", nick) == 1)
+                snprintf(nc.watermarkNick, sizeof(nc.watermarkNick), "%s", nick);
+        }
+        else {
+            int w = -1;
+            char field[32]{};
+            if (sscanf(key, "trig%d_%31s", &w, field) == 2 &&
+                w >= 0 && w < OverlayConfig::kTrigWeaponCount) {
+                auto& t = nc.triggerWeapons[w];
+                if (!strcmp(field, "enabled")) b(t.enabled);
+                else if (!strcmp(field, "useAim")) b(t.useAim);
+                else if (!strcmp(field, "sticky")) b(t.sticky);
+                else if (!strcmp(field, "delayBefore")) fl(t.delayBeforeMs);
+                else if (!strcmp(field, "delayAfter")) fl(t.delayAfterMs);
+            } else if (sscanf(key, "rcs%d_%31s", &w, field) == 2 &&
+                       w >= 0 && w < OverlayConfig::kRcsWeaponCount) {
+                auto& r = nc.rcsWeapons[w];
+                if (!strcmp(field, "enabled")) b(r.enabled);
+                else if (!strcmp(field, "strengthX")) fl(r.strengthX);
+                else if (!strcmp(field, "strengthY")) fl(r.strengthY);
+            }
+        }
+    }
+    fclose(f);
+    cfg = nc;
+    ApplyTheme(cfg.darkTheme);
+    Log("config loaded: %s", file.c_str());
+    return true;
+}
+
 bool Renderer::PassSearch(const char* label) const {
     if (!searchOpen_ || searchBuf_[0] == '\0') return true;
     return StrContainsI(label, searchBuf_);
@@ -305,44 +569,6 @@ bool Renderer::CompactColorEdit(const char* label, float col[4]) {
         ImGuiColorEditFlags_DisplayHex);
     ImGui::PopStyleVar(2);
     return changed;
-}
-
-// XONE-style toggle: label left, pill switch right (accent when on)
-bool Renderer::ToggleSwitch(const char* label, bool* v) {
-    ImGui::PushID(label);
-    const float h = ImGui::GetFrameHeight() * 0.85f;
-    const float w = h * 1.75f;
-    const ImVec4 acc(cfg.accentColor[0], cfg.accentColor[1], cfg.accentColor[2], 1.f);
-
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted(label);
-    ImGui::SameLine(ImGui::GetContentRegionAvail().x > w + 8.f
-        ? ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - w
-        : 0.f);
-
-    ImVec2 p = ImGui::GetCursorScreenPos();
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-
-    // hit box
-    ImGui::InvisibleButton("##sw", ImVec2(w, h));
-    if (ImGui::IsItemClicked())
-        *v = !*v;
-    const bool hovered = ImGui::IsItemHovered();
-
-    const float r = h * 0.5f;
-    ImU32 track = *v
-        ? ImGui::ColorConvertFloat4ToU32(acc)
-        : IM_COL32(55, 55, 62, 255);
-    if (hovered && !*v) track = IM_COL32(70, 70, 80, 255);
-    dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), track, r);
-
-    const float knob = h - 4.f;
-    const float kx = *v ? (p.x + w - knob - 2.f) : (p.x + 2.f);
-    dl->AddCircleFilled(ImVec2(kx + knob * 0.5f, p.y + h * 0.5f), knob * 0.5f,
-        IM_COL32(245, 245, 248, 255));
-
-    ImGui::PopID();
-    return ImGui::IsItemClicked();
 }
 
 // toggle + optional small color square on the right of label (icon size == letter height)
@@ -419,6 +645,16 @@ bool Renderer::Create(const wchar_t* title) {
     Destroy();
     instance_ = GetModuleHandleW(nullptr);
 
+    // Per-monitor DPI awareness so screen coordinates match game pixels on scaled displays.
+    // Resolved dynamically: older SDK headers do not declare the API or the context constant.
+    {
+        using SetDpiCtxFn = BOOL(WINAPI*)(void*);
+        HMODULE user32 = GetModuleHandleW(L"user32.dll");
+        FARPROC raw = user32 ? GetProcAddress(user32, "SetProcessDpiAwarenessContext") : nullptr;
+        auto fn = reinterpret_cast<SetDpiCtxFn>(reinterpret_cast<void*>(raw));
+        if (fn) fn(reinterpret_cast<void*>(-4)); // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
+    }
+
     WNDCLASSEXW wc{};
     wc.cbSize        = sizeof(wc);
     wc.style         = CS_HREDRAW | CS_VREDRAW;
@@ -435,15 +671,12 @@ bool Renderer::Create(const wchar_t* title) {
 
     hwnd_ = CreateWindowExW(
         WS_EX_TOPMOST | WS_EX_TRANSPARENT | WS_EX_LAYERED |
-        WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,  // NOACTIVATE: не крадём фокус у CS2
+        WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
         kClassName, title ? title : L"Silenzio", WS_POPUP,
         0, 0, width_, height_, nullptr, nullptr, instance_, this);
     if (!hwnd_) return false;
 
-    // Magenta colorkey: RGB(255,0,255) не встречается в imgui UI,
-    // поэтому прозрачные области (где D3D не рисует) становятся сквозными.
-    // EndFrame ClearRenderTargetView очищает в {0,0,0,0} — RGBA(0,0,0,0).
-    // Чтобы colorkey сработал, очищаем в магенту.
+    // Magenta colorkey: transparent areas of the D3D clear become click-through.
     SetLayeredWindowAttributes(hwnd_, RGB(255, 0, 255), 0, LWA_COLORKEY);
     ShowWindow(hwnd_, SW_SHOW);
     UpdateWindow(hwnd_);
@@ -459,16 +692,17 @@ bool Renderer::Create(const wchar_t* title) {
     static const ImWchar textRanges[] = { 0x0020,0x00FF, 0x0400,0x04FF, 0 };
     static const ImWchar iconRanges[] = { 0xE000, 0xF8FF, 0 };
 
-    const char* regPath  = FirstExisting(kRegularCandidates);
-    const char* boldPath = FirstExisting(kBoldCandidates);
-    const char* iconPath = FirstExisting(kIconCandidates);
+    char regPath[MAX_PATH]{}, boldPath[MAX_PATH]{}, iconPath[MAX_PATH]{};
+    const bool haveReg  = ResourcePath("Roboto-Regular.ttf", regPath, sizeof(regPath));
+    const bool haveBold = ResourcePath("Roboto-Bold.ttf", boldPath, sizeof(boldPath));
+    const bool haveIcon = ResourcePath("fa-solid-900.ttf", iconPath, sizeof(iconPath));
 
     // body — larger + denser
     {
         ImFontConfig fc;
         fc.OversampleH = 3; fc.OversampleV = 3;
         fc.RasterizerMultiply = 1.22f;
-        if (regPath) {
+        if (haveReg) {
             fontBody_ = io.Fonts->AddFontFromFileTTF(regPath, 18.f, &fc, textRanges);
             Log("Regular: %s", regPath);
         }
@@ -476,7 +710,7 @@ bool Renderer::Create(const wchar_t* title) {
             Log("Roboto-Regular missing — default");
             fontBody_ = io.Fonts->AddFontDefault();
         }
-        if (iconPath) {
+        if (haveIcon) {
             ImFontConfig ic;
             ic.OversampleH = 2; ic.OversampleV = 2;
             ic.MergeMode = true; ic.GlyphMinAdvanceX = 18.f;
@@ -489,15 +723,15 @@ bool Renderer::Create(const wchar_t* title) {
     {
         ImFontConfig fc;
         fc.OversampleH = 3; fc.OversampleV = 3;
-        if (boldPath) {
+        if (haveBold) {
             fontBold_ = io.Fonts->AddFontFromFileTTF(boldPath, 19.f, &fc, textRanges);
             Log("Bold: %s", boldPath);
-        } else if (regPath) {
+        } else if (haveReg) {
             fc.RasterizerMultiply = 1.40f;
             fontBold_ = io.Fonts->AddFontFromFileTTF(regPath, 19.f, &fc, textRanges);
         }
         if (!fontBold_) fontBold_ = fontBody_;
-        if (iconPath) {
+        if (haveIcon) {
             ImFontConfig ic;
             ic.OversampleH = 2; ic.OversampleV = 2;
             ic.MergeMode = true; ic.GlyphMinAdvanceX = 19.f;
@@ -509,9 +743,9 @@ bool Renderer::Create(const wchar_t* title) {
     {
         ImFontConfig fc;
         fc.OversampleH = 4; fc.OversampleV = 4;
-        if (boldPath)
+        if (haveBold)
             fontTitle_ = io.Fonts->AddFontFromFileTTF(boldPath, 26.f, &fc, textRanges);
-        else if (regPath) {
+        else if (haveReg) {
             fc.RasterizerMultiply = 1.45f;
             fontTitle_ = io.Fonts->AddFontFromFileTTF(regPath, 26.f, &fc, textRanges);
         }
@@ -596,12 +830,7 @@ bool Renderer::Pump() {
         DispatchMessageW(&msg);
         if (msg.message == WM_QUIT) { running_.store(false); return false; }
     }
-    // edge-triggered DEL even when overlay is click-through / unfocused
-    static bool s_delWasDown = false;
-    const bool delDown = (GetAsyncKeyState(VK_DELETE) & 0x8000) != 0;
-    if (delDown && !s_delWasDown)
-        cfg.showMenu = !cfg.showMenu;
-    s_delWasDown = delDown;
+    // DEL is handled once, in WndProc (overlay window) and edge-detected in the frame loop.
     return running_.load();
 }
 
@@ -644,7 +873,7 @@ void Renderer::DrawHeaderTabs(bool ru, float fillW) {
         { ICON_FA_EYE,       "Визуал",         "Visual"    },
         { ICON_FA_SLIDERS,   "Отдача",         "Recoil"    },
         { ICON_FA_BOLT,      "Разное",         "Misc"      },
-        { ICON_FA_SHIRT,     "Инвентарь",      "Inventory" },
+        { ICON_FA_GEAR,      "Настройки",      "Settings"  },
     };
     constexpr int kTabCount = 5;
     const float gap = 4.f;
@@ -720,15 +949,17 @@ void Renderer::DrawToolbar(bool ru) {
     ImGui::SameLine();
 
     if (ImGui::Button(ICON_FA_FLOPPY, ImVec2(btnW, 0))) {
-        Log("config save stub");
-        PushToast(ru ? "config saved" : "config saved", 2.f);
+        const bool ok = SaveConfig();
+        PushToast(ok ? T("Конфиг сохранён", "Config saved")
+                     : T("Не удалось сохранить", "Save failed"), 2.f);
     }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", T("Сохранить", "Save"));
     ImGui::SameLine();
 
     if (ImGui::Button(ICON_FA_FOLDER, ImVec2(btnW, 0))) {
-        Log("config load stub");
-        PushToast(ru ? "config loaded" : "config loaded", 2.f);
+        const bool ok = LoadConfig();
+        PushToast(ok ? T("Конфиг загружен", "Config loaded")
+                     : T("Не удалось загрузить", "Load failed"), 2.f);
     }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", T("Загрузить", "Load"));
     ImGui::SameLine();
@@ -896,10 +1127,6 @@ void Renderer::DrawTabAimbot(bool ru) {
     static bool captureTriggerKey = false;
     auto T = [ru](const char* a, const char* b) { return ru ? a : b; };
 
-    // Hitbox labels shared by aimbot + triggerbot
-    const char* hitboxRU[] = { "Голова", "Тело", "Ноги", "Руки" };
-    const char* hitboxEN[] = { "Head",   "Body", "Legs", "Arms" };
-
     // 4 proportional columns — gap 6px each, full available width
     const float avail = ImGui::GetContentRegionAvail().x;
     const float gap   = 6.f;
@@ -969,10 +1196,7 @@ void Renderer::DrawTabAimbot(bool ru) {
     }
     if (PassSearch(T("Отдача", "Recoil"))) {
         SectionHeader(T("Отдача", "Recoil"));
-        ImGui::TextUnformatted(T("Компенсация", "Compensation"));
-        ImGui::SetNextItemWidth(-1.f);
-        ImGui::SliderFloat("##rcs", &cfg.aimbotRcs, 0.f, 100.f, "%.0f");
-        ToggleRow(T("Автономно", "Standalone"), &cfg.aimbotRcsAuto);
+        ImGui::TextDisabled(T("Настройка — вкладка «Отдача»", "Configured on the Recoil tab"));
     }
     if (PassSearch(T("Задержка", "Delay"))) {
         SectionHeader(T("Задержка", "Delay"));
@@ -1231,10 +1455,6 @@ void Renderer::DrawEspPreview(bool ru) {
         }
         if (cfg.espWeaponWorld && cfg.espWeaponDist)
             dl->AddText(ImVec2(bx + bw + 6.f, by), IM_COL32(200, 200, 210, 230), "12m");
-        if (cfg.espWeaponWorld && cfg.espWeaponIcon) {
-            dl->AddText(ImVec2(bx + 4.f, by - ImGui::GetTextLineHeight() - 2.f),
-                IM_COL32(230, 200, 80, 240), "W");
-        }
         if (!modelLoaded) {
             const char* note = T("OBJ оружия не найден: Resources/ak47_counter_strike_2.obj",
                                  "Weapon OBJ not found: Resources/ak47_counter_strike_2.obj");
@@ -1297,7 +1517,6 @@ void Renderer::DrawEspEnemies(bool ru) {
 
     SectionHeader(T("ESP", "ESP"));
     ToggleRow(T("Включить ESP", "Enable ESP"), &cfg.espEnabled);
-    cfg.showEsp = cfg.espEnabled;
     ImGui::SameLine();
     {
         static bool capEsp = false;
@@ -1321,9 +1540,7 @@ void Renderer::DrawEspEnemies(bool ru) {
     ToggleRow(T("Здоровье", "Health"), &cfg.espHealth);
     ToggleRow(T("Оружие", "Weapon"), &cfg.espWeapon, cfg.espWeaponColor);
     ToggleRow(T("Ник", "Name"), &cfg.espName, cfg.espNameColor);
-    ToggleRow(T("Броня", "Armor"), &cfg.espArmor);
     ToggleRow(T("Дистанция", "Distance"), &cfg.espDistance);
-    ToggleRow(T("Флеш", "Flash progress"), &cfg.espFlash);
 
     ImGui::Spacing();
     SectionHeader(T("Sound ESP", "Sound ESP"));
@@ -1359,7 +1576,6 @@ void Renderer::DrawEspWeapons(bool ru) {
 
     ToggleRow(T("Рамка", "Box"), &cfg.espWeaponBox, cfg.espWeaponWorldColor);
     ToggleRow(T("Дистанция", "Distance"), &cfg.espWeaponDist);
-    ToggleRow(T("Иконка", "Icon"), &cfg.espWeaponIcon);
     ToggleRow(T("Название", "Name"), &cfg.espWeaponName);
 }
 
@@ -1373,7 +1589,6 @@ void Renderer::DrawChamsPanel(bool ru) {
     ImGui::BeginChild("##chams_left", ImVec2(-previewW - 8.f, 0), false);
 
     ToggleRow(T("Включить Chams", "Enable Chams"), &cfg.chamsEnabled);
-    cfg.showChams = cfg.chamsEnabled;
     ImGui::SameLine();
     {
         static bool capChams = false;
@@ -1383,10 +1598,6 @@ void Renderer::DrawChamsPanel(bool ru) {
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip("%s", T("Unbound = всегда при вкл", "Unbound = always while on"));
     }
-    // keep legacy + style aliases in sync for ApplyChams
-    cfg.chamsMode     = cfg.chamsVisStyle;
-    for (int i = 0; i < 4; ++i) cfg.chamsColor[i] = cfg.chamsVisColor[i];
-
     ImGui::Spacing();
     SectionHeader(T("Видимые", "Visible"));
     ImGui::TextUnformatted(T("Стиль", "Style"));
@@ -1436,7 +1647,6 @@ void Renderer::DrawChamsPanel(bool ru) {
     static p3d::CharacterPreview chamsPreview;
     static p3d::D3D11PreviewTexture chamsTexture;
     static bool chamsLookupDone = false;
-    static bool chamsModelLoaded = false;
     if (!chamsLookupDone) {
         chamsLookupDone = true;
         char a1[MAX_PATH], a2[MAX_PATH], a3[MAX_PATH], a4[MAX_PATH];
@@ -1454,7 +1664,6 @@ void Renderer::DrawChamsPanel(bool ru) {
         };
         for (int i = 0; candidates[i]; ++i) {
             if (candidates[i][0] && FileExists(candidates[i]) && chamsPreview.loadObj(candidates[i])) {
-                chamsModelLoaded = true;
                 Log("chams player obj loaded: %s", candidates[i]);
                 break;
             }
@@ -1557,13 +1766,9 @@ void Renderer::DrawWorldPanel(bool ru) {
     auto T = [ru](const char* a, const char* b) { return ru ? a : b; };
 
     SectionHeader(T("Объекты", "Objects"));
-    ToggleRow(T("Бомба C4", "Bomb C4"), &cfg.espBomb);
-    ToggleRow(T("Таймер бомбы", "Bomb timer"), &cfg.bombTimer);
-    ToggleRow(T("Гранаты ESP", "Grenades ESP"), &cfg.espGrenades);
     ToggleRow(T("Траектории гранат", "Grenade trajectory"), &cfg.grenadeTrajectory);
     ImGui::SameLine();
     { static bool c = false; DrawKeyBind("bind_nade", &cfg.bindGrenadeTraj, &c); }
-    ToggleRow(T("Дефузер", "Defuser"), &cfg.espDefuser);
 
     ImGui::Spacing();
     SectionHeader(T("Погода", "Weather"));
@@ -1580,7 +1785,6 @@ void Renderer::DrawHudPanel(bool ru) {
     auto T = [ru](const char* a, const char* b) { return ru ? a : b; };
 
     SectionHeader(T("HUD", "HUD"));
-    ToggleRow(T("Включить HUD", "Enable HUD"), &cfg.hudEnabled);
     ToggleRow(T("Watermark", "Watermark"), &cfg.showWatermark);
     ImGui::SetNextItemWidth(180.f);
     ImGui::InputText(T("Ник##hud_wm", "Nick##hud_wm"), cfg.watermarkNick, sizeof(cfg.watermarkNick));
@@ -1596,7 +1800,6 @@ void Renderer::DrawHudPanel(bool ru) {
         ImGui::SetNextItemWidth(160.f);
         ImGui::SliderFloat(T("Толщина##xh", "Thickness##xh"), &cfg.crosshairThick, 0.5f, 4.f, "%.1f");
     }
-    ToggleRow(T("Прицел на снайпере", "Sniper crosshair"), &cfg.sniperCrosshair);
 
     ImGui::Spacing();
     SectionHeader(T("Бой", "Combat"));
@@ -1735,7 +1938,7 @@ void Renderer::DrawTabRcs(bool ru) {
     const float gap   = 6.f;
     const float cWeap = 160.f;
     const float cCtrl = 220.f;
-    const float cPrev = avail - cWeap - cCtrl - gap * 2.f;
+    (void)avail;
 
     // ---- Col 0: weapon list (same hierarchy as aimbot) ----
     ImGui::BeginChild("##rcs_weap", ImVec2(cWeap, 0), true,
@@ -1881,23 +2084,6 @@ void Renderer::DrawTabRcs(bool ru) {
     ImGui::EndChild();
 }
 
-void Renderer::DrawTabInventory(bool ru) {
-    auto T = [ru](const char* a, const char* b) { return ru ? a : b; };
-
-    if (PassSearch(T("Скины", "Skins")) || PassSearch(T("скин", "skin"))) {
-        SectionHeader(T("Скины", "Skins"));
-        if (PassSearch(T("Скинченджер", "Skin changer")) || PassSearch("Skin"))
-            ImGui::Checkbox(T("Скинченджер", "Skin changer"), &cfg.skinChanger);
-        if (PassSearch(T("Нож", "Knife")))
-            ImGui::Checkbox(T("Смена ножа", "Knife changer"), &cfg.knifeChanger);
-    }
-
-    if (PassSearch(T("Оружие", "Weapons"))) {
-        SectionHeader(T("Оружие", "Weapons"));
-        ImGui::TextDisabled(T("— скоро —", "— soon —"));
-    }
-}
-
 void Renderer::DrawTabSettings(bool ru) {
     auto T = [ru](const char* a, const char* b) { return ru ? a : b; };
 
@@ -1961,13 +2147,15 @@ void Renderer::DrawTabSettings(bool ru) {
     if (PassSearch(T("Конфиг", "Config")) || PassSearch("save") || PassSearch("load")) {
         SectionHeader(T("Конфиг", "Config"));
         if (ImGui::Button(T("Сохранить", "Save"), ImVec2(140, 30))) {
-            Log("config save stub");
-            PushToast("config saved", 2.f);
+            const bool ok = SaveConfig();
+            PushToast(ok ? T("Конфиг сохранён", "Config saved")
+                         : T("Не удалось сохранить", "Save failed"), 2.f);
         }
         ImGui::SameLine();
         if (ImGui::Button(T("Загрузить", "Load"), ImVec2(140, 30))) {
-            Log("config load stub");
-            PushToast("config loaded", 2.f);
+            const bool ok = LoadConfig();
+            PushToast(ok ? T("Конфиг загружен", "Config loaded")
+                         : T("Не удалось загрузить", "Load failed"), 2.f);
         }
         ImGui::SameLine();
         if (ImGui::Button("offset outdated", ImVec2(150, 30)))
@@ -2037,8 +2225,6 @@ void Renderer::DrawMenu() {
         ImGui::Spacing();
         DrawTabMisc(ru);
         ImGui::Spacing();
-        DrawTabInventory(ru);
-        ImGui::Spacing();
         DrawTabSettings(ru);
     } else {
         switch (cfg.activeTab) {
@@ -2046,7 +2232,7 @@ void Renderer::DrawMenu() {
         case 1: DrawTabVisual(ru);    break;
         case 2: DrawTabRcs(ru);       break;
         case 3: DrawTabMisc(ru);      break;
-        case 4: DrawTabInventory(ru); break;
+        case 4: DrawTabSettings(ru);  break;
         default: break;
         }
     }
@@ -2109,7 +2295,23 @@ void Renderer::EndFrame() {
     ctx_->OMSetRenderTargets(1, &rtv_, nullptr);
     ctx_->ClearRenderTargetView(rtv_, clear);
     ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
-    swapchain_->Present(1, 0);
+    // Present without vsync and pace ourselves: vsync on a layered overlay costs up to
+    // a full refresh interval of latency, and blocking in Present also stalls the game.
+    swapchain_->Present(0, 0);
+
+    static LARGE_INTEGER freq{};
+    if (!freq.QuadPart) QueryPerformanceFrequency(&freq);
+    LARGE_INTEGER now{};
+    QueryPerformanceCounter(&now);
+    const double target = 1.0 / 144.0; // overlay redraw budget
+    if (lastPresent_.QuadPart) {
+        const double elapsed = double(now.QuadPart - lastPresent_.QuadPart) / double(freq.QuadPart);
+        if (elapsed < target) {
+            const DWORD ms = (DWORD)((target - elapsed) * 1000.0);
+            if (ms > 0) Sleep(ms);
+        }
+    }
+    QueryPerformanceCounter(&lastPresent_);
 }
 
 // -----------------------------------------------------------------------
@@ -2138,8 +2340,8 @@ LRESULT CALLBACK Renderer::WndProc(HWND hwnd, UINT msg,
         }
         return 0;
     case WM_KEYDOWN:
-        if (self && wParam == VK_DELETE)
-            self->cfg.showMenu = !self->cfg.showMenu;
+        // DEL is owned by the frame loop edge detector in main.cpp so it never toggles
+        // twice per press and only reacts while CS2 is foreground.
         return 0;
     case WM_DESTROY:
         if (self) self->running_.store(false);

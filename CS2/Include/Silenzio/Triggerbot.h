@@ -1,20 +1,25 @@
 #pragma once
-// Silenzio Triggerbot — external pulse fire
+// Silenzio Triggerbot — external pulse fire.
+// Uses the same hit volumes as the aimbot (AimMath), the weapon profile selected in the
+// UI (cfg.triggerSelected), and a per-weapon before/after delay.
 
 #include <Windows.h>
 #include <cmath>
 #include <cstdlib>
+#include <algorithm>
+
 #include "ESP/ESP.h"
 #include "Gui/Gui.h"
+#include "AimMath.h"
 
 namespace Triggerbot {
 
 inline bool g_enabled = false;
 
 struct State {
-    bool  firing = false;
+    bool  firing     = false;
     float delayTimer = 0.f;
-    float cooldown = 0.f;
+    float cooldown   = 0.f;
 };
 
 inline State g_state;
@@ -26,37 +31,42 @@ inline void Fire(bool down) {
     SendInput(1, &inp, sizeof(INPUT));
 }
 
-inline bool CrosshairOnBone(const Silenzio::Player& p, int mask, float cx, float cy, float maxPx) {
-    auto hit = [&](int idx, int bit) -> bool {
-        if (!(mask & bit)) return false;
-        if (!p.hasBones || idx < 0 || idx >= Silenzio::Player::kMaxBones || !p.boneOk[idx])
-            return false;
-        float dx = p.boneSx[idx] - cx;
-        float dy = p.boneSy[idx] - cy;
-        return (dx * dx + dy * dy) <= maxPx * maxPx;
-    };
-
-    if (hit(0, 1)) return true;
-    if (hit(2, 2) || hit(1, 2)) return true;
-    if (hit(12, 4) || hit(13, 4)) return true;
-    if (hit(8, 8) || hit(10, 8)) return true;
-
-    if ((mask & 1) && p.hx > 0.f) {
-        float dx = p.hx - cx, dy = p.hy - cy;
-        if (dx * dx + dy * dy <= maxPx * maxPx) return true;
-    }
-    return false;
-}
-
-inline bool CrosshairOnTarget(const Silenzio::EspSystem& esp, int hitboxMask, int W, int H) {
+// True when the crosshair is inside one of the enabled hit volumes of any enemy.
+inline bool CrosshairOnTarget(const Silenzio::EspSystem& esp,
+                              int hitboxMask,
+                              int W, int H) {
+    using namespace Silenzio::AimMath;
     const float cx = W * 0.5f;
     const float cy = H * 0.5f;
-    const float maxPx = 12.f;
+
+    const Silenzio::Matrix4x4& vm = esp.ViewMatrix();
+    const float focal = FocalPx(&vm.m[0][0], W);
+    if (focal <= 0.f) return false;
 
     for (const auto& p : esp.Players()) {
         if (!p.valid || !p.onScreen || p.health <= 0) continue;
-        if (CrosshairOnBone(p, hitboxMask, cx, cy, maxPx))
-            return true;
+
+        BoneSample bones[kBones];
+        for (int i = 0; i < kBones; ++i) {
+            BoneSample& b = bones[i];
+            b = {};
+            if (!p.hasBones || !p.boneOk[i]) continue;
+            if (!std::isfinite(p.boneSx[i]) || !std::isfinite(p.boneSy[i])) continue;
+            b.ok = true;
+            b.sx = p.boneSx[i];
+            b.sy = p.boneSy[i];
+            b.w  = ClipW(&vm.m[0][0], p.boneW[i].x, p.boneW[i].y, p.boneW[i].z);
+        }
+
+        const float norm = CrosshairNorm(bones, hitboxMask, cx, cy, focal);
+        if (norm <= 1.f) return true;
+
+        // head-dot fallback when bones are unavailable
+        if (!p.hasBones && (hitboxMask & ZHead) && p.hx > 0.f) {
+            const float dx = p.hx - cx;
+            const float dy = p.hy - cy;
+            if (dx * dx + dy * dy <= 12.f * 12.f) return true;
+        }
     }
     return false;
 }
@@ -79,8 +89,9 @@ inline void Update(const Silenzio::OverlayConfig& cfg,
         return;
     }
 
+    g_state.cooldown = (std::max)(0.f, g_state.cooldown - dt);
     if (g_state.cooldown > 0.f) {
-        g_state.cooldown -= dt;
+        if (g_state.firing) { Fire(false); g_state.firing = false; }
         return;
     }
 
@@ -117,6 +128,8 @@ inline void Update(const Silenzio::OverlayConfig& cfg,
         if (g_state.firing) {
             Fire(false);
             g_state.firing = false;
+            // Do not re-fire the instant the target comes back under the crosshair.
+            g_state.cooldown = delayAfter / 1000.f;
         }
         g_state.delayTimer = 0.f;
     }
@@ -126,7 +139,5 @@ inline void Shutdown() {
     if (g_state.firing) Fire(false);
     g_state = {};
 }
-
-inline void Run() {}
 
 } // namespace Triggerbot

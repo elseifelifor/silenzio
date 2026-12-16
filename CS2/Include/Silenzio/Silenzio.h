@@ -1,7 +1,5 @@
 #pragma once
 
-// Silenzio CS2 external — core
-
 #include <windows.h>
 #include <cstdint>
 #include <cstdarg>
@@ -25,6 +23,5 @@ inline void Log(const char* fmt, ...) {
 
 bool Init();
 void Shutdown();
-bool IsCS2Running();
 
 } // namespace Silenzio

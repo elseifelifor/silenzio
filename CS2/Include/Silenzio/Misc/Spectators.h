@@ -1,5 +1,7 @@
 #pragma once
-// Silenzio — spectator list (external)
+// Silenzio — spectator list (external).
+// Reads each controller's pawn; a dead pawn's observer target pointing at the local
+// pawn means that player is watching us. Offsets: Config/BuildOffsets.h.
 
 #include <windows.h>
 #include <imgui.h>
@@ -9,78 +11,53 @@
 #include <cstring>
 
 #include "Silenzio/Memory/Memory.h"
-#include "Silenzio/ESP/ESP.h"
+#include "Silenzio/Config/BuildOffsets.h"
+#include "Silenzio/Misc/GameState.h"
 #include "Silenzio/Gui/Gui.h"
 
 namespace Silenzio {
 namespace Spectators {
 
-namespace so {
-    constexpr uintptr_t m_pObserverServices = 0x13F0;
-    constexpr uintptr_t m_hObserverTarget   = 0x44;
-}
-
 inline std::vector<std::string> g_names;
 inline float g_x = -1.f;
 inline float g_y = 120.f;
 
-inline uintptr_t ResolveHandle(const Memory::Process& proc, uintptr_t entityList, uint32_t handle) {
-    if (!handle || handle == 0xFFFFFFFF || !entityList) return 0;
-    uint32_t index = handle & 0x7FFF;
-    uintptr_t listEntry = 0;
-    if (!proc.Read(entityList + 0x10 + 8 * (index >> 9), listEntry) || !listEntry)
-        return 0;
-    uintptr_t ent = 0;
-    proc.Read(listEntry + 0x70 * (index & 0x1FF), ent);
-    return ent;
-}
-
 inline void Update(const Memory::Process& proc,
                    uintptr_t clientBase,
                    uintptr_t localPawn,
-                   uintptr_t /*localController*/,
                    const Offsets& offs)
 {
     g_names.clear();
     if (!proc.IsAttached() || !clientBase || !localPawn) return;
 
-    uintptr_t entityList = 0;
-    uintptr_t elOff = offs.dwEntityList ? offs.dwEntityList : off::dwEntityList;
-    if (!proc.Read(clientBase + elOff, entityList) || !entityList) return;
-
-    uint32_t localHandlePawn = 0;
-    // reverse-resolve local handle is optional; match by resolved pawn ptr
+    const uintptr_t entityList = GameState::ReadEntityList(proc, clientBase, offs.dwEntityList);
+    if (!entityList) return;
 
     for (int i = 1; i < 64; ++i) {
-        uintptr_t listEntry = 0;
-        if (!proc.Read(entityList + 0x10 + 8 * (i >> 9), listEntry) || !listEntry)
-            continue;
-        uintptr_t controller = 0;
-        if (!proc.Read(listEntry + 0x70 * (i & 0x1FF), controller) || !controller)
-            continue;
+        const uintptr_t controller = GameState::EntityByIndex(proc, entityList, i);
+        if (!controller) continue;
 
         char name[128]{};
         proc.Read(controller + off::m_iszPlayerName, name, sizeof(name) - 1);
         if (!name[0]) continue;
 
         uint32_t pawnHandle = 0;
-        if (!proc.Read(controller + off::m_hPlayerPawn, pawnHandle) || !pawnHandle)
-            continue;
-        uintptr_t pawn = ResolveHandle(proc, entityList, pawnHandle);
+        if (!proc.Read(controller + off::m_hPlayerPawn, pawnHandle)) continue;
+        const uintptr_t pawn = GameState::ResolveHandle(proc, entityList, pawnHandle);
         if (!pawn || pawn == localPawn) continue;
 
         int health = 0;
-        proc.Read(pawn + off::m_iHealth, health);
-        if (health > 0) continue;
+        if (proc.Read(pawn + off::m_iHealth, health) && health > 0) continue;
 
         uintptr_t obsSvc = 0;
-        if (!proc.Read(pawn + so::m_pObserverServices, obsSvc) || !obsSvc)
-            continue;
-        uint32_t obsTarget = 0;
-        if (!proc.Read(obsSvc + so::m_hObserverTarget, obsTarget) || !obsTarget || obsTarget == 0xFFFFFFFF)
-            continue;
+        if (!proc.Read(pawn + bo::C_BasePlayerPawn_m_pObserverServices, obsSvc)) continue;
+        if (!GameState::PlausiblePtr(obsSvc)) continue;
 
-        uintptr_t resolved = ResolveHandle(proc, entityList, obsTarget);
+        uint32_t obsTarget = 0;
+        if (!proc.Read(obsSvc + bo::CPlayer_ObserverServices_m_hObserverTarget, obsTarget)) continue;
+        if (!obsTarget || obsTarget == 0xFFFFFFFFu) continue;
+
+        const uintptr_t resolved = GameState::ResolveHandle(proc, entityList, obsTarget);
         if (resolved != localPawn) continue;
 
         bool dup = false;
@@ -96,7 +73,7 @@ inline void Draw(int screenW, const OverlayConfig& cfg) {
     char title[64];
     snprintf(title, sizeof(title), "Spectators (%d)###sil_spec", (int)g_names.size());
 
-    float windowW = 240.f;
+    const float windowW = 240.f;
     float sx = g_x;
     float sy = g_y;
     if (sx < 0.f) sx = (float)screenW - windowW - 12.f;
@@ -105,7 +82,7 @@ inline void Draw(int screenW, const OverlayConfig& cfg) {
     ImGui::SetNextWindowSizeConstraints({ windowW, 0 }, { windowW, 600 });
     ImGui::SetNextWindowBgAlpha(0.72f);
 
-    ImGuiWindowFlags flags =
+    const ImGuiWindowFlags flags =
         ImGuiWindowFlags_NoCollapse |
         ImGuiWindowFlags_AlwaysAutoResize |
         ImGuiWindowFlags_NoFocusOnAppearing |

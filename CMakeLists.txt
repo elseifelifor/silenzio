@@ -44,7 +44,7 @@ target_compile_definitions(Silenzio PRIVATE
 )
 
 if(MSVC)
-    target_compile_options(Silenzio PRIVATE /W4 /permissive- /EHsc)
+    target_compile_options(Silenzio PRIVATE /W4 /permissive- /EHsc /utf-8)
     set_target_properties(Silenzio PROPERTIES WIN32_EXECUTABLE FALSE)
 else()
     target_compile_options(Silenzio PRIVATE -Wall -Wextra)
@@ -60,72 +60,64 @@ target_link_libraries(Silenzio PRIVATE
     dwmapi
 )
 
-# Создать Resources рядом с .exe и скопировать шрифт.
-add_custom_command(TARGET Silenzio POST_BUILD
-    COMMAND "${CMAKE_COMMAND}" -E make_directory
-            "$<TARGET_FILE_DIR:Silenzio>/Resources"
-
-    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-            "${ROOT}/CS2/Resources/Roboto-Regular.ttf"
-            "$<TARGET_FILE_DIR:Silenzio>/Resources/Roboto-Regular.ttf"
-
-    VERBATIM
+# Copy every runtime resource next to the .exe (fonts, models, optional grenades.json).
+set(SILENZIO_RESOURCES
+    "Roboto-Regular.ttf"
+    "Roboto-Bold.ttf"
+    "fa-solid-900.ttf"
+    "cs2_standard.obj"
+    "ak47_counter_strike_2.obj"
 )
 
-# Найти OBJ в папках, предложенных ранее.
-# В выходной папке он будет называться cs2_standard.obj —
-# это имя ожидает загрузчик в Gui.cpp.
-set(CHARACTER_OBJ_SOURCE "")
+set(SILENZIO_RESOURCE_ARGS)
+foreach(_res IN LISTS SILENZIO_RESOURCES)
+    set(_src "${ROOT}/CS2/Resources/${_res}")
+    if(NOT EXISTS "${_src}" AND _res STREQUAL "cs2_standard.obj")
+        set(_src "${ROOT}/CS2/Resources/Models/cs2_standard.obj")
+    endif()
+    if(NOT EXISTS "${_src}" AND _res STREQUAL "cs2_standard.obj")
+        set(_src "${ROOT}/CS2/Resources/Models/T_model.obj")
+    endif()
+    if(EXISTS "${_src}")
+        set(_dst_name "${_res}")
+        if(_res STREQUAL "cs2_standard.obj" AND NOT _src MATCHES "cs2_standard\\.obj$")
+            set(_dst_name "cs2_standard.obj")
+        endif()
+        list(APPEND SILENZIO_RESOURCE_ARGS
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+                    "${_src}"
+                    "$<TARGET_FILE_DIR:Silenzio>/Resources/${_dst_name}")
+        message(STATUS "Resource: ${_src}")
+    else()
+        message(WARNING "Resource missing: ${_res}")
+    endif()
+endforeach()
 
-if(EXISTS "${ROOT}/CS2/Resources/Models/T_model.obj")
-    set(CHARACTER_OBJ_SOURCE
-        "${ROOT}/CS2/Resources/Models/T_model.obj")
-elseif(EXISTS "${ROOT}/CS2/Resources/Models/cs2_standard.obj")
-    set(CHARACTER_OBJ_SOURCE
-        "${ROOT}/CS2/Resources/Models/cs2_standard.obj")
-elseif(EXISTS "${ROOT}/CS2/Resources/cs2_standard.obj")
-    set(CHARACTER_OBJ_SOURCE
-        "${ROOT}/CS2/Resources/cs2_standard.obj")
-endif()
-
-if(CHARACTER_OBJ_SOURCE)
-    add_custom_command(TARGET Silenzio POST_BUILD
-        COMMAND "${CMAKE_COMMAND}" -E make_directory
-                "$<TARGET_FILE_DIR:Silenzio>/Resources"
-
-        COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-                "${CHARACTER_OBJ_SOURCE}"
-                "$<TARGET_FILE_DIR:Silenzio>/Resources/cs2_standard.obj"
-
-        VERBATIM
-    )
-    message(STATUS "Character OBJ: ${CHARACTER_OBJ_SOURCE}")
-else()
-    message(WARNING
-        "Character OBJ not found. Put it in "
-        "CS2/Resources/Models/T_model.obj or "
-        "CS2/Resources/cs2_standard.obj")
-endif()
-
-# grenades.json is NOT shipped with this repo. When it exists it is copied next to the exe.
 if(EXISTS "${ROOT}/CS2/Resources/grenades.json")
-    add_custom_command(TARGET Silenzio POST_BUILD
-        COMMAND "${CMAKE_COMMAND}" -E make_directory
-                "$<TARGET_FILE_DIR:Silenzio>/Resources"
+    list(APPEND SILENZIO_RESOURCE_ARGS
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different
                 "${ROOT}/CS2/Resources/grenades.json"
-                "$<TARGET_FILE_DIR:Silenzio>/Resources/grenades.json"
-        VERBATIM
-    )
+                "$<TARGET_FILE_DIR:Silenzio>/Resources/grenades.json")
+    message(STATUS "Resource: grenades.json")
 else()
     message(STATUS "grenades.json not found in CS2/Resources - the grenade helper stays empty until it exists")
 endif()
 
+add_custom_command(TARGET Silenzio POST_BUILD
+    COMMAND "${CMAKE_COMMAND}" -E make_directory
+            "$<TARGET_FILE_DIR:Silenzio>/Resources"
+    ${SILENZIO_RESOURCE_ARGS}
+    VERBATIM
+)
+
 # Pure-math tests (no game, no Windows API):  cmake -DSILENZIO_BUILD_TESTS=ON ..
 option(SILENZIO_BUILD_TESTS "Build the AimMath / grenade JSON tests" OFF)
 if(SILENZIO_BUILD_TESTS)
+    enable_testing()
     add_executable(aimmath_test "${ROOT}/CS2/Tests/aimmath_test.cpp")
     target_include_directories(aimmath_test PRIVATE "${ROOT}/CS2/Include/Silenzio")
+    add_test(NAME aimmath_test COMMAND aimmath_test)
     add_executable(grenade_json_test "${ROOT}/CS2/Tests/grenade_json_test.cpp")
     target_include_directories(grenade_json_test PRIVATE "${ROOT}/CS2/Include/Silenzio/Misc")
+    add_test(NAME grenade_json_test COMMAND grenade_json_test)
 endif()

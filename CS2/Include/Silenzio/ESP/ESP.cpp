@@ -242,6 +242,48 @@ static bool ReadBoneHead(const Memory::Process& proc, uintptr_t pawnPtr, Vec3& o
     return ReadBonePos(proc, bones, 6, out);
 }
 
+void EspSystem::RefreshTransforms(const Memory::Process& proc) {
+    if (!proc.IsAttached()) return;
+    for (auto& pl : players_) {
+        if (!pl.valid || !pl.pawn || !IsUserPtr(pl.pawn)) continue;
+        // prefer scene abs origin (current pose); fall back to vOldOrigin
+        Vec3 o = proc.Read<Vec3>(pl.pawn + off::m_vOldOrigin);
+        const uintptr_t scene = proc.Read<uintptr_t>(pl.pawn + off::m_pGameSceneNode);
+        if (IsUserPtr(scene)) {
+            const Vec3 absO = proc.Read<Vec3>(scene + off::m_vecAbsOrigin);
+            if (absO.x > -16000.f && absO.x < 16000.f &&
+                absO.y > -16000.f && absO.y < 16000.f)
+                o = absO;
+        }
+        if (o.x > -16000.f && o.x < 16000.f && o.y > -16000.f && o.y < 16000.f)
+            pl.origin = o;
+
+        if (!ReadBoneHead(proc, pl.pawn, pl.head))
+            pl.head = { pl.origin.x, pl.origin.y, pl.origin.z + 72.f };
+
+        const uintptr_t boneArr = ResolveBoneArray(proc, pl.pawn);
+        if (boneArr) {
+            int ok = 0;
+            for (int bi = 0; bi < Player::kMaxBones; ++bi) {
+                Vec3 bp{};
+                if (ReadBonePos(proc, boneArr, kBoneIndex[bi], bp)) {
+                    pl.boneW[bi] = bp;
+                    pl.boneOk[bi] = true;
+                    ++ok;
+                } else {
+                    pl.boneOk[bi] = false;
+                }
+            }
+            pl.hasBones = ok >= 5;
+        }
+        // health for hitmarker / validity
+        const int hp = proc.Read<int>(pl.pawn + off::m_iHealth);
+        if (hp <= 0 || hp > 100) pl.valid = false;
+        else pl.health = hp;
+    }
+}
+
+
 
 // ---------------------------------------------------------------------------
 // Update — real match players via entity list
@@ -296,8 +338,8 @@ void EspSystem::Update(const Memory::Process& proc,
         if (lifeState != 0) continue;
 
         Player pl{};
-        pl.slot   = i;
         pl.valid  = true;
+        pl.pawn   = pawnPtr;
         pl.health = proc.Read<int>(pawnPtr + off::m_iHealth);
         pl.team   = static_cast<int>(proc.Read<uint8_t>(pawnPtr + off::m_iTeamNum));
         if (pl.health <= 0 || pl.health > 100) continue;
@@ -454,8 +496,10 @@ void EspSystem::Update(const Memory::Process& proc,
 }
 
 // ---------------------------------------------------------------------------
-// ApplyChams — write CGlowProperty on pawn (validated). Fail-closed.
-// Wrong glow offsets crash the game; we only write when every pointer checks out.
+// ApplyChams — solid mesh fill via CGlowProperty (type 3). Fail-closed.
+// Styles: 0 flat / 1 shaded / 2 wire(outline) / 3 glow / 4 metallic
+// Visible path uses chamsColor + chamsMode; occluded uses chamsOccColor.
+// External glow is one layer: we pick color by spotted (vis) vs not (occ).
 // ---------------------------------------------------------------------------
 void EspSystem::ApplyChams(const Memory::Process& proc,
                              uintptr_t clientBase,
@@ -470,11 +514,14 @@ void EspSystem::ApplyChams(const Memory::Process& proc,
     if (IsUserPtr(localPawn_))
         localTeam = static_cast<int>(proc.Read<uint8_t>(localPawn_ + off::m_iTeamNum));
 
-    // GlowType meanings in CS2 CGlowProperty:
-    //   0 = disabled   1 = outline only (контур, мигает)
-    //   2 = world only 3 = full mesh fill (заливка, статик)
-    // We always want 3 (solid fill). chamsMode used for color selection only.
-    const int glowType = 3; // full solid fill — no flicker
+    // Map UI style → CS2 glow type
+    // 0 flat, 1 shaded, 4 metallic → full mesh fill (3)
+    // 2 wire → outline (1)
+    // 3 glow → soft edge fill (still type 3, brighter)
+    auto styleToType = [](int style) -> int {
+        if (style == 2) return 1; // wire / outline
+        return 3;                 // solid fill for everything else
+    };
 
     for (int i = 1; i < 64; ++i) {
         const uintptr_t controller = EntityByIndex(proc, entityList, i);
@@ -495,35 +542,54 @@ void EspSystem::ApplyChams(const Memory::Process& proc,
         const int team = static_cast<int>(proc.Read<uint8_t>(pawnPtr + off::m_iTeamNum));
         if (localTeam != 0 && team == localTeam) continue;
 
+        const bool spotted = proc.Read<bool>(
+            pawnPtr + off::m_entitySpottedState + off::m_bSpotted);
+
+        // Visible style/color when spotted, occluded otherwise
+        const int   style    = spotted ? cfg.chamsMode : cfg.chamsOccMode;
+        const float* col     = spotted ? cfg.chamsColor : cfg.chamsOccColor;
+        const int   glowType = styleToType(style);
+
+        // Brightness boost so fill reads solid (not edge outline)
+        float boost = 1.f;
+        if (style == 3) boost = 1.15f;      // glow
+        else if (style == 4) boost = 1.05f; // metallic
+        else if (style == 1) boost = 0.92f; // shaded slightly darker
+        else if (style == 0) boost = 1.0f;  // flat full fill
+
+        float cr = col[0] * boost;
+        float cg = col[1] * boost;
+        float cb = col[2] * boost;
+        if (cr > 1.f) cr = 1.f;
+        if (cg > 1.f) cg = 1.f;
+        if (cb > 1.f) cb = 1.f;
+
         const uintptr_t glow = pawnPtr + off::m_Glow;
 
-        // ── kill every flash/strobe path each frame ──────────────────────
+        // Kill flash / strobe every frame — this is what caused the blink
         proc.Write<bool>(glow + off::glow_m_bFlashing,         false);
         proc.Write<float>(glow + off::glow_m_flGlowTime,       99999.f);
         proc.Write<float>(glow + off::glow_m_flGlowStartTime,  0.f);
 
-        // ── solid fill settings ──────────────────────────────────────────
-        proc.Write<int>(glow + off::glow_m_iGlowType,  glowType);  // 3 = full mesh
-        proc.Write<int>(glow + off::glow_m_iGlowTeam,  0);         // 0 = no team filter
-        proc.Write<int>(glow + off::glow_m_nGlowRange,    99999);   // visible from anywhere
+        proc.Write<int>(glow + off::glow_m_iGlowType,  glowType);
+        proc.Write<int>(glow + off::glow_m_iGlowTeam,  0);
+        proc.Write<int>(glow + off::glow_m_nGlowRange,    99999);
         proc.Write<int>(glow + off::glow_m_nGlowRangeMin, 0);
         proc.Write<bool>(glow + off::glow_m_bEligibleForScreenHighlight, true);
-        proc.Write<uint8_t>(glow + 0x51, 1);                        // force active flag
+        proc.Write<uint8_t>(glow + 0x51, 1); // force active
 
-        // ── color: use full 1.0 brightness so fill is opaque ─────────────
-        // fGlowColor drives the actual mesh fill in type 3
-        const float cr = cfg.chamsColor[0];
-        const float cg = cfg.chamsColor[1];
-        const float cb = cfg.chamsColor[2];
+        // fGlowColor = mesh fill (type 3)
         proc.Write<float>(glow + off::glow_m_fGlowColor + 0, cr);
         proc.Write<float>(glow + off::glow_m_fGlowColor + 4, cg);
         proc.Write<float>(glow + off::glow_m_fGlowColor + 8, cb);
 
-        // glowColorOverride: separate RGBA byte path some CS2 builds use
+        // override path some builds prefer
+        const uint8_t a = static_cast<uint8_t>(
+            (col[3] > 0.f && col[3] <= 1.f) ? (col[3] * 255.f) : 255.f);
         proc.Write<uint8_t>(glow + off::glow_m_glowColorOverride + 0, (uint8_t)(cr * 255.f));
         proc.Write<uint8_t>(glow + off::glow_m_glowColorOverride + 1, (uint8_t)(cg * 255.f));
         proc.Write<uint8_t>(glow + off::glow_m_glowColorOverride + 2, (uint8_t)(cb * 255.f));
-        proc.Write<uint8_t>(glow + off::glow_m_glowColorOverride + 3, 255);
+        proc.Write<uint8_t>(glow + off::glow_m_glowColorOverride + 3, a);
     }
 }
 

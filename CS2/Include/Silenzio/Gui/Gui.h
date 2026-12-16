@@ -139,6 +139,18 @@ struct OverlayConfig {
     bool  radarHack     = false;
     bool  noFlash       = false;
 
+    // ---- Per-module binds (0 = always on when feature enabled) ----
+    // Rule: enabled && (key==0 || key held) → active
+    int   bindEsp       = 0;
+    int   bindChams     = 0;
+    int   bindAimbot    = 0; // mirrors aimbotKey if set; 0 = hold aimbotKey only when aiming
+    int   bindTrigger   = 0;
+    int   bindBhop      = 0;
+    int   bindRadar     = 0;
+    int   bindNoFlash   = 0;
+    int   bindGrenadeTraj = 0;
+    int   bindSoundEsp  = 0;
+
     // world visuals / weather
     bool  fxRain        = false;
     bool  fxSnow        = false;

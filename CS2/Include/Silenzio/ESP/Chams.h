@@ -1,6 +1,8 @@
 #pragma once
-// Chams.h — D3D11 chams stubs (glow handled via CGlowProperty in ESP.cpp)
-// InitDeviceObjects kept for linker compat; actual chams = memory glow write
+// Chams.h — external CS2 chams via CGlowProperty memory writes (see EspSystem::ApplyChams).
+// InitDeviceObjects kept for linker / future overlay material path.
+// Live path: glow type 3 = solid mesh fill, type 1 = outline only. No flash.
+
 #include <d3d11.h>
 #include <d3dcompiler.h>
 
@@ -11,7 +13,7 @@ namespace Chams {
     inline bool g_enabled = false;
 
     inline void InitDeviceObjects(ID3D11Device* device) {
-        // depth stencil states kept for future use
+        if (!device) return;
         D3D11_DEPTH_STENCIL_DESC dsDesc{};
         dsDesc.DepthEnable    = FALSE;
         dsDesc.StencilEnable  = TRUE;
@@ -21,7 +23,6 @@ namespace Chams {
         dsDesc.DepthEnable = TRUE;
         device->CreateDepthStencilState(&dsDesc, &g_stencilWrite);
 
-        // flat pixel shader — solid color fill
         const char* psCode = R"(
             cbuffer CB : register(b0) { float4 color; }
             float4 main() : SV_Target { return color; }

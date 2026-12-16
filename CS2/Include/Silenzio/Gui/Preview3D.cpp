@@ -13,7 +13,7 @@ namespace {
 
 constexpr float kPi = 3.14159265358979f;
 constexpr float kNearPlane = 0.05f;
-constexpr int   kSuperSample = 2;
+constexpr int   kSuperSample = 1; // fast GUI
 
 // ------------------------------------------------------------------ math
 
@@ -385,6 +385,10 @@ struct CharacterPreview::Impl
     bool showSkeleton = false;
     bool autoRotate = false;
     bool externalModel = false;
+    // chams-style mesh tint (multiply vertex albedo)
+    float tintR = 1.0f;
+    float tintG = 1.0f;
+    float tintB = 1.0f;
 
     void build();
     void render(int ssWidth, int ssHeight);
@@ -503,9 +507,29 @@ void CharacterPreview::Impl::render(int ssWidth, int ssHeight)
         const Vertex& b = mesh.vertices[mesh.indices[t + 1]];
         const Vertex& c = mesh.vertices[mesh.indices[t + 2]];
 
-        const ViewVert va{ toView(basis, a.p), normalToView(basis, a.n), a.c };
-        const ViewVert vb{ toView(basis, b.p), normalToView(basis, b.n), b.c };
-        const ViewVert vc{ toView(basis, c.p), normalToView(basis, c.n), c.c };
+        // apply chams tint to albedo (keeps lighting gradients)
+        Color ca{ a.c.r * tintR, a.c.g * tintG, a.c.b * tintB };
+        Color cb{ b.c.r * tintR, b.c.g * tintG, b.c.b * tintB };
+        Color cc{ c.c.r * tintR, c.c.g * tintG, c.c.b * tintB };
+        // when tint is strong/saturated, lean toward flat fill look
+        const float sat = std::max(tintR, std::max(tintG, tintB));
+        if (sat > 0.01f && (tintR + tintG + tintB) < 2.85f) {
+            // blend base gray into pure tint for solid chams feel
+            const float flat = 0.55f;
+            ca = Color{ ca.r * (1.f - flat) + tintR * flat,
+                        ca.g * (1.f - flat) + tintG * flat,
+                        ca.b * (1.f - flat) + tintB * flat };
+            cb = Color{ cb.r * (1.f - flat) + tintR * flat,
+                        cb.g * (1.f - flat) + tintG * flat,
+                        cb.b * (1.f - flat) + tintB * flat };
+            cc = Color{ cc.r * (1.f - flat) + tintR * flat,
+                        cc.g * (1.f - flat) + tintG * flat,
+                        cc.b * (1.f - flat) + tintB * flat };
+        }
+
+        const ViewVert va{ toView(basis, a.p), normalToView(basis, a.n), ca };
+        const ViewVert vb{ toView(basis, b.p), normalToView(basis, b.n), cb };
+        const ViewVert vc{ toView(basis, c.p), normalToView(basis, c.n), cc };
 
         emitTriangle(ssColor, ssDepth, ssWidth, ssHeight, basis, va, vb, vc, lightA, lightB);
     }
@@ -736,5 +760,19 @@ bool CharacterPreview::skeletonVisible() const { return m_impl->showSkeleton; }
 
 void CharacterPreview::setAutoRotate(bool enabled) { m_impl->autoRotate = enabled; }
 bool CharacterPreview::autoRotate() const { return m_impl->autoRotate; }
+
+void CharacterPreview::setMeshTint(float r, float g, float b)
+{
+    m_impl->tintR = clampf(r, 0.0f, 1.5f);
+    m_impl->tintG = clampf(g, 0.0f, 1.5f);
+    m_impl->tintB = clampf(b, 0.0f, 1.5f);
+}
+
+void CharacterPreview::getMeshTint(float& r, float& g, float& b) const
+{
+    r = m_impl->tintR;
+    g = m_impl->tintG;
+    b = m_impl->tintB;
+}
 
 } // namespace p3d

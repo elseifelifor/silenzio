@@ -157,17 +157,20 @@ inline ImVec2 drawCharacterPreview(const char* id,
     if (hovered && io.MouseWheel != 0.0f)
         input.wheel = io.MouseWheel;
 
-    // ограничение частоты: перерисовываем не чаще ~40 раз в секунду
+    // throttle CPU raster: ~12 fps idle, full rate while dragging
     static float s_accum = 0.0f;
     const bool interacting = active || input.wheel != 0.0f;
     s_accum += io.DeltaTime;
-    const bool due = interacting || s_accum >= 0.025f;
+    const bool due = interacting || s_accum >= 0.083f; // ~12 Hz
 
     if (due) {
         s_accum = 0.0f;
-        preview.resize(rw, rh);
-        preview.update(interacting ? io.DeltaTime : 0.025f, input);
-        if (texture.ensure(device, rw, rh))
+        // hard cap internal res for menu FPS
+        const int crw = std::min(rw, 180);
+        const int crh = std::min(rh, 220);
+        preview.resize(crw, crh);
+        preview.update(interacting ? io.DeltaTime : 0.083f, input);
+        if (texture.ensure(device, crw, crh))
             texture.upload(context, preview, hardAlpha);
     }
 

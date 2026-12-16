@@ -70,10 +70,10 @@ struct Vec3     { float x, y, z; };
 struct Matrix4x4 { float m[4][4]; };  // row-major, row3 = projection row (W)
 
 struct Player {
-    int   slot     = -1;   // controller index 1..64, stable while the player is connected
     bool  valid    = false;
     int   health   = 0;
     int   team     = 0;
+    uintptr_t pawn = 0; // live pawn for zero-lag transform refresh
     Vec3  origin   {};
     Vec3  head     {};
     char  name[128]{};
@@ -127,7 +127,8 @@ struct EspConfig {
     bool  showChams     = false;
     float chamsColor[4] = { 0.2f, 0.9f, 0.45f, 1.f };
     float chamsOccColor[4] = { 0.90f, 0.20f, 0.25f, 1.f };
-    int   chamsMode     = 0;  // 0=glow, 1=flat/outline, 2=wire
+    int   chamsMode     = 0;  // vis style: 0 flat 1 shaded 2 wire 3 glow 4 metallic
+    int   chamsOccMode  = 0;  // occ style, same enum
     int   localTeam     = 0;
     // dropped weapons
     bool  showWeaponWorld = false;
@@ -156,6 +157,9 @@ public:
     void RefreshViewMatrix(const Memory::Process& proc,
                            uintptr_t clientBase,
                            const Offsets& offs);
+
+    // Re-read origin + bones for already-tracked pawns (cheap, every frame)
+    void RefreshTransforms(const Memory::Process& proc);
 
     void ProjectToScreen(int screenW, int screenH);
 

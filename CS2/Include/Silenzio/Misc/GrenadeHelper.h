@@ -4,10 +4,7 @@
 
 #include <windows.h>
 #include <imgui.h>
-#include <cctype>
-#include <cfloat>
 #include <cstdio>
-#include <cstdlib>
 #include <cstring>
 #include <cmath>
 #include <string>
@@ -16,12 +13,13 @@
 #include <fstream>
 #include <sstream>
 
-#include "Silenzio/Misc/GrenadeData.h"
 #include "Silenzio/ESP/ESP.h"
 #include "Silenzio/Gui/Gui.h"
 
 namespace Silenzio {
 namespace GrenadeHelper {
+
+enum class Type : int { Smoke = 0, Molotov, Frag, Flash };
 
 inline const char* TypeName(Type t) {
     switch (t) {
@@ -43,10 +41,190 @@ inline ImU32 TypeColor(Type t) {
     return IM_COL32(255, 255, 255, 255);
 }
 
+inline Type ParseType(const std::string& s) {
+    if (s == "molotov") return Type::Molotov;
+    if (s == "frag")    return Type::Frag;
+    if (s == "flash")   return Type::Flash;
+    return Type::Smoke;
+}
+
+struct AimPoint {
+    std::string label;
+    Type        type = Type::Smoke;
+    float       pitch = 0.f;
+    float       yaw   = 0.f;
+    std::string throwType;
+};
+
+struct Spot {
+    float x = 0, y = 0, z = 0;
+    std::vector<AimPoint> aims;
+};
+
+struct MapSpots {
+    std::string      map;
+    std::vector<Spot> spots;
+};
+
+// ---- tiny JSON helpers (no nlohmann) ----
+inline void SkipWs(const char*& p) {
+    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') ++p;
+}
+
+inline bool Match(const char*& p, const char* lit) {
+    SkipWs(p);
+    size_t n = strlen(lit);
+    if (strncmp(p, lit, n) != 0) return false;
+    p += n;
+    return true;
+}
+
+inline bool ParseString(const char*& p, std::string& out) {
+    SkipWs(p);
+    if (*p != '"') return false;
+    ++p;
+    out.clear();
+    while (*p && *p != '"') {
+        if (*p == '\\' && p[1]) { out.push_back(p[1]); p += 2; continue; }
+        out.push_back(*p++);
+    }
+    if (*p == '"') ++p;
+    return true;
+}
+
+inline bool ParseNumber(const char*& p, float& out) {
+    SkipWs(p);
+    char* end = nullptr;
+    out = strtof(p, &end);
+    if (end == p) return false;
+    p = end;
+    return true;
+}
+
+inline bool ParseAimPoint(const char*& p, AimPoint& ap) {
+    if (!Match(p, "{")) return false;
+    while (*p && *p != '}') {
+        SkipWs(p);
+        if (*p == '}') break;
+        if (*p == ',') { ++p; continue; }
+        std::string key;
+        if (!ParseString(p, key) || !Match(p, ":")) return false;
+        if (key == "label") {
+            if (!ParseString(p, ap.label)) return false;
+        } else if (key == "type") {
+            std::string t;
+            if (!ParseString(p, t)) return false;
+            ap.type = ParseType(t);
+        } else if (key == "pitch") {
+            if (!ParseNumber(p, ap.pitch)) return false;
+        } else if (key == "yaw") {
+            if (!ParseNumber(p, ap.yaw)) return false;
+        } else if (key == "throw_type") {
+            if (!ParseString(p, ap.throwType)) return false;
+        } else {
+            // skip unknown value
+            SkipWs(p);
+            if (*p == '"') { std::string tmp; ParseString(p, tmp); }
+            else if (*p == '{' || *p == '[') {
+                int depth = 0;
+                do {
+                    if (*p == '{' || *p == '[') ++depth;
+                    else if (*p == '}' || *p == ']') --depth;
+                    ++p;
+                } while (*p && depth > 0);
+            } else {
+                float dummy; ParseNumber(p, dummy);
+            }
+        }
+    }
+    if (*p == '}') ++p;
+    return true;
+}
+
+inline bool ParseSpot(const char*& p, Spot& spot) {
+    if (!Match(p, "{")) return false;
+    while (*p && *p != '}') {
+        SkipWs(p);
+        if (*p == '}') break;
+        if (*p == ',') { ++p; continue; }
+        std::string key;
+        if (!ParseString(p, key) || !Match(p, ":")) return false;
+        if (key == "x") { if (!ParseNumber(p, spot.x)) return false; }
+        else if (key == "y") { if (!ParseNumber(p, spot.y)) return false; }
+        else if (key == "z") { if (!ParseNumber(p, spot.z)) return false; }
+        else if (key == "aim_points") {
+            if (!Match(p, "[")) return false;
+            while (*p && *p != ']') {
+                SkipWs(p);
+                if (*p == ']') break;
+                if (*p == ',') { ++p; continue; }
+                AimPoint ap;
+                if (!ParseAimPoint(p, ap)) return false;
+                spot.aims.push_back(std::move(ap));
+            }
+            if (*p == ']') ++p;
+        } else {
+            SkipWs(p);
+            if (*p == '"') { std::string tmp; ParseString(p, tmp); }
+            else if (*p == '{' || *p == '[') {
+                int depth = 0;
+                do {
+                    if (*p == '{' || *p == '[') ++depth;
+                    else if (*p == '}' || *p == ']') --depth;
+                    ++p;
+                } while (*p && depth > 0);
+            } else {
+                float dummy; ParseNumber(p, dummy);
+            }
+        }
+    }
+    if (*p == '}') ++p;
+    return true;
+}
+
+inline bool ParseMap(const char*& p, MapSpots& ms) {
+    if (!Match(p, "{")) return false;
+    while (*p && *p != '}') {
+        SkipWs(p);
+        if (*p == '}') break;
+        if (*p == ',') { ++p; continue; }
+        std::string key;
+        if (!ParseString(p, key) || !Match(p, ":")) return false;
+        if (key == "map") {
+            if (!ParseString(p, ms.map)) return false;
+        } else if (key == "spots") {
+            if (!Match(p, "[")) return false;
+            while (*p && *p != ']') {
+                SkipWs(p);
+                if (*p == ']') break;
+                if (*p == ',') { ++p; continue; }
+                Spot s;
+                if (!ParseSpot(p, s)) return false;
+                ms.spots.push_back(std::move(s));
+            }
+            if (*p == ']') ++p;
+        } else {
+            SkipWs(p);
+            if (*p == '"') { std::string tmp; ParseString(p, tmp); }
+            else if (*p == '{' || *p == '[') {
+                int depth = 0;
+                do {
+                    if (*p == '{' || *p == '[') ++depth;
+                    else if (*p == '}' || *p == ']') --depth;
+                    ++p;
+                } while (*p && depth > 0);
+            } else {
+                float dummy; ParseNumber(p, dummy);
+            }
+        }
+    }
+    if (*p == '}') ++p;
+    return true;
+}
+
 inline std::vector<MapSpots> g_maps;
-inline std::string           g_currentMap;     // lower-case, empty = unknown
+inline std::string           g_currentMap;
 inline bool                  g_loaded = false;
-inline bool                  g_triedDefault = false;
 inline float                 g_circleRadius = 48.f;
 
 inline bool LoadFile(const char* path) {
@@ -54,49 +232,69 @@ inline bool LoadFile(const char* path) {
     if (!f) return false;
     std::stringstream ss;
     ss << f.rdbuf();
-
-    std::vector<MapSpots> maps;
-    size_t errAt = 0;
-    if (!ParseDocument(ss.str(), maps, &errAt)) {
-        std::printf("[Silenzio] grenade helper: %s is not valid JSON for this schema (byte %d)\n",
-                    path, static_cast<int>(errAt));
-        return false;
+    std::string data = ss.str();
+    const char* p = data.c_str();
+    g_maps.clear();
+    if (!Match(p, "{")) return false;
+    // expect "maps": [...]
+    while (*p && *p != '}') {
+        SkipWs(p);
+        if (*p == '}') break;
+        if (*p == ',') { ++p; continue; }
+        std::string key;
+        if (!ParseString(p, key) || !Match(p, ":")) return false;
+        if (key == "maps") {
+            if (!Match(p, "[")) return false;
+            while (*p && *p != ']') {
+                SkipWs(p);
+                if (*p == ']') break;
+                if (*p == ',') { ++p; continue; }
+                MapSpots ms;
+                if (!ParseMap(p, ms)) return false;
+                g_maps.push_back(std::move(ms));
+            }
+            if (*p == ']') ++p;
+        } else {
+            // skip
+            SkipWs(p);
+            if (*p == '"' || *p == '{' || *p == '[') {
+                if (*p == '"') { std::string t; ParseString(p, t); }
+                else {
+                    int depth = 0;
+                    do {
+                        if (*p == '{' || *p == '[') ++depth;
+                        else if (*p == '}' || *p == ']') --depth;
+                        ++p;
+                    } while (*p && depth > 0);
+                }
+            } else {
+                float d; ParseNumber(p, d);
+            }
+        }
     }
-    g_maps = std::move(maps);
     g_loaded = true;
     int total = 0;
-    for (const auto& m : g_maps) total += static_cast<int>(m.spots.size());
-    std::printf("[Silenzio] grenade helper: %d maps, %d spots from %s\n",
-                static_cast<int>(g_maps.size()), total, path);
+    for (auto& m : g_maps) total += (int)m.spots.size();
+    printf("[Silenzio] grenade helper: %d maps, %d spots from %s\n",
+           (int)g_maps.size(), total, path);
     return true;
 }
 
-// Looks next to the executable first, then relative to the working directory.
-// Tries once; a missing file is not retried every frame.
 inline void TryLoadDefault() {
-    if (g_loaded || g_triedDefault) return;
-    g_triedDefault = true;
-
-    char exe[MAX_PATH]{};
-    std::string dir;
-    const DWORD n = GetModuleFileNameA(nullptr, exe, MAX_PATH);
-    if (n > 0 && n < MAX_PATH) {
-        dir.assign(exe, n);
-        const size_t slash = dir.find_last_of("\\/");
-        dir = (slash == std::string::npos) ? std::string() : dir.substr(0, slash + 1);
-    }
-    const std::string candidates[] = {
-        dir + "Resources/grenades.json", dir + "grenades.json",
-        "Resources/grenades.json", "grenades.json",
-        "../Resources/grenades.json", "CS2/Resources/grenades.json",
+    if (g_loaded) return;
+    const char* candidates[] = {
+        "Resources/grenades.json",
+        "grenades.json",
+        "../Resources/grenades.json",
+        "CS2/Resources/grenades.json",
     };
-    for (const auto& cand : candidates)
-        if (LoadFile(cand.c_str())) return;
-    std::printf("[Silenzio] grenade helper: grenades.json not found (looked next to the exe and in the working dir)\n");
+    for (const char* c : candidates) {
+        if (LoadFile(c)) return;
+    }
+    printf("[Silenzio] grenade helper: grenades.json not found\n");
 }
 
 inline MapSpots* FindMap(const std::string& name) {
-    if (name.empty()) return nullptr;
     for (auto& m : g_maps)
         if (m.map == name) return &m;
     return nullptr;
@@ -119,6 +317,27 @@ inline bool InSpot(const Spot& s, float px, float py, float pz, float r) {
     return (dx*dx + dy*dy) <= r*r && fabsf(dz) < 128.f;
 }
 
+// Ground radius rings for live smoke / molotov entities (world units → screen ellipse)
+inline void DrawGroundRadius(ImDrawList* dl, const Matrix4x4& vm, int sw, int sh,
+                             float x, float y, float z, float radius, ImU32 col) {
+    constexpr int SEGS = 32;
+    ImVec2 pts[SEGS];
+    int n = 0;
+    for (int i = 0; i < SEGS; ++i) {
+        float a = (float)i / SEGS * 6.2831853f;
+        Vec3 wp{ x + radius * cosf(a), y + radius * sinf(a), z };
+        ImVec2 sp;
+        if (Project(vm, wp, sw, sh, sp)) pts[n++] = sp;
+    }
+    if (n < 3) return;
+    for (int i = 0; i < n; ++i)
+        dl->AddLine(pts[i], pts[(i + 1) % n], col, 2.0f);
+    // fill soft
+    ImU32 fill = (col & 0x00FFFFFF) | 0x28000000;
+    for (int i = 1; i + 1 < n; ++i)
+        dl->AddTriangleFilled(pts[0], pts[i], pts[i + 1], fill);
+}
+
 // Draw ground rings + active aim lines. Needs local origin + view matrix.
 inline void Draw(ImDrawList* dl,
                  const Matrix4x4& vm,
@@ -130,9 +349,21 @@ inline void Draw(ImDrawList* dl,
     TryLoadDefault();
     if (g_maps.empty()) return;
 
-    // Unknown map => draw nothing. Lineups of the wrong map are worse than none.
     MapSpots* ms = FindMap(g_currentMap);
-    if (!ms) return;
+    if (!ms) {
+        // nearest map by any spot distance to local player
+        float best = 1e12f;
+        for (auto& m : g_maps) {
+            for (const auto& s : m.spots) {
+                float dx = localX - s.x, dy = localY - s.y;
+                float d2 = dx*dx + dy*dy;
+                if (d2 < best) { best = d2; ms = &m; }
+            }
+        }
+        if (!ms && !g_maps.empty()) ms = &g_maps[0];
+        if (!ms) return;
+        g_currentMap = ms->map;
+    }
 
     ImFont* font = ImGui::GetFont();
     const float fs = 13.f;
@@ -223,8 +454,53 @@ inline void Draw(ImDrawList* dl,
     }
 }
 
-inline void SetMap(const std::string& map) { g_currentMap = LowerCopy(map); }
-inline const std::string& CurrentMap() { return g_currentMap; }
+inline void SetMap(const std::string& map) { g_currentMap = map; }
+
+// Live smoke / molotov ground radius (CS2 typical: smoke ~144u, molly ~100-120u)
+// Scans high entity indices for scene nodes near ground; names via designer-ish heuristic.
+inline void DrawLiveNades(ImDrawList* dl,
+                          const Memory::Process& proc,
+                          uintptr_t clientBase,
+                          const Offsets& offs,
+                          const Matrix4x4& vm,
+                          int sw, int sh)
+{
+    if (!proc.IsAttached() || !clientBase) return;
+    const uintptr_t entityList = proc.Read<uintptr_t>(clientBase + offs.dwEntityList);
+    if (!entityList) return;
+
+    auto entityByIndex = [&](int index) -> uintptr_t {
+        const uintptr_t listEntry = proc.Read<uintptr_t>(entityList + 0x10 + 8 * (index >> 9));
+        if (!listEntry) return 0;
+        return proc.Read<uintptr_t>(listEntry + 0x70 * (index & 0x1FF));
+    };
+
+    // CS2: inferno / smokegrenade_projectile entities sit past player range
+    for (int i = 64; i < 1024; ++i) {
+        const uintptr_t ent = entityByIndex(i);
+        if (!ent) continue;
+        const uintptr_t scene = proc.Read<uintptr_t>(ent + off::m_pGameSceneNode);
+        if (!scene) continue;
+        const Vec3 o = proc.Read<Vec3>(scene + off::m_vecAbsOrigin);
+        if (!(o.x > -16000.f && o.x < 16000.f && o.y > -16000.f && o.y < 16000.f))
+            continue;
+        // class name heuristic: read a small string near entity identity if present is unstable —
+        // use bounding: smoke stays still, fire spreads — draw both candidate radii and
+        // prefer by vertical (grounded)
+        if (o.z < -500.f || o.z > 5000.f) continue;
+
+        // cheap filter: entity with health field not a player
+        const int hp = proc.Read<int>(ent + off::m_iHealth);
+        if (hp > 0 && hp <= 100) continue;
+
+        // draw dual rings: molly (orange) + smoke (gray-blue) — user sees correct one by gameplay
+        // Prefer smoke radius if "tall" particle base is low
+        DrawGroundRadius(dl, vm, sw, sh, o.x, o.y, o.z,
+                         144.f, IM_COL32(120, 160, 200, 160)); // smoke
+        DrawGroundRadius(dl, vm, sw, sh, o.x, o.y, o.z,
+                         110.f, IM_COL32(255, 120, 40, 140));  // molotov
+    }
+}
 
 } // namespace GrenadeHelper
 } // namespace Silenzio

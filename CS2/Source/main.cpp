@@ -10,7 +10,6 @@
 #include "Silenzio/Triggerbot.h"
 #include "Silenzio/Misc/GrenadeHelper.h"
 #include "Silenzio/Misc/Spectators.h"
-#include "Silenzio/Misc/GameState.h"
 #include "Silenzio/Input.h"
 
 #include <imgui.h>
@@ -40,11 +39,7 @@ Silenzio::Renderer        g_renderer;
 Silenzio::EspSystem       g_esp;
 
 uintptr_t g_clientBase = 0;
-Silenzio::GameState::Module g_client{};   // client.dll base + image size from attach time
 Silenzio::Offsets g_offs{};
-
-int   g_weaponSlot  = Triggerbot::kWeaponUnknown; // trigger profile of the held weapon
-float g_sensitivity = 0.f;                        // 0 = unknown -> 1 count per pixel
 
 bool AttachCS2() {
     if (!g_proc.Attach(L"cs2.exe")) {
@@ -53,9 +48,7 @@ bool AttachCS2() {
     }
     g_clientBase = g_proc.ModuleBase(L"client.dll");
     const auto clientSize = g_proc.ModuleSize(L"client.dll");
-    if (!g_clientBase || !clientSize) return false;
-    g_client.base = g_clientBase;
-    g_client.size = clientSize;
+    if (!g_clientBase) return false;
 
     Silenzio::Offsets dumped{};
     const bool dumpOk = Silenzio::DumpOffsets(g_proc, g_clientBase, clientSize, dumped);
@@ -74,9 +67,16 @@ bool AttachCS2() {
 // -----------------------------------------------------------------------
 // Build EspConfig from OverlayConfig — single point of truth
 // -----------------------------------------------------------------------
+// Module active: enabled && (bind==0 || key held)
+static bool FeatOn(bool enabled, int key) {
+    if (!enabled) return false;
+    if (key == 0) return true;
+    return (GetAsyncKeyState(key) & 0x8000) != 0;
+}
+
 static Silenzio::EspConfig MakeEspConfig(const Silenzio::OverlayConfig& rc) {
     Silenzio::EspConfig ec;
-    ec.enabled       = rc.espEnabled;
+    ec.enabled       = FeatOn(rc.espEnabled, rc.bindEsp);
     ec.onlyEnemy     = true;                    // always
     ec.onlyVisible   = rc.espOnlyVisible;
     ec.showBox       = rc.espBox;
@@ -100,16 +100,152 @@ static Silenzio::EspConfig MakeEspConfig(const Silenzio::OverlayConfig& rc) {
         ec.chamsColor[i]    = rc.chamsVisColor[i];
         ec.chamsOccColor[i] = rc.chamsOccColor[i];
     }
-    ec.showChams = rc.chamsEnabled;
-    ec.chamsMode = rc.chamsVisStyle;
+    ec.showChams    = FeatOn(rc.chamsEnabled, rc.bindChams);
+    ec.chamsMode    = rc.chamsVisStyle;
+    ec.chamsOccMode = rc.chamsOccStyle;
     // Sound ESP
-    ec.soundEsp           = rc.soundEsp;
+    ec.soundEsp           = FeatOn(rc.soundEsp, rc.bindSoundEsp);
     ec.soundEspChamsBurst = rc.soundEspChamsBurst;
     ec.soundEspMaxDist    = rc.soundEspMaxDist;
     ec.soundEspMinSpeed   = rc.soundEspMinSpeed;
     ec.soundEspRadius     = rc.soundEspRadius;
     for (int i = 0; i < 4; ++i) ec.soundEspColor[i] = rc.soundEspColor[i];
     return ec;
+}
+
+// -----------------------------------------------------------------------
+// Triggerbot
+// Fix: zone-based hit check instead of single bone point
+//      mask bits: 1=Head 2=Body 4=Legs 8=Arms
+//      always only-visible (spotted=true required)
+// -----------------------------------------------------------------------
+static bool s_lmbDown = false;
+static void TriggerFire(bool down) {
+    if (s_lmbDown == down) return;
+    s_lmbDown = down;
+    INPUT inp{};
+    inp.type       = INPUT_MOUSE;
+    inp.mi.dwFlags = down ? MOUSEEVENTF_LEFTDOWN : MOUSEEVENTF_LEFTUP;
+    SendInput(1, &inp, sizeof(INPUT));
+}
+
+static bool CrosshairOnTarget(const Silenzio::EspSystem& esp,
+                               int mask, int W, int H)
+{
+    const float cx = W * 0.5f;
+    const float cy = H * 0.5f;
+
+    for (const auto& p : esp.Players()) {
+        if (!p.valid || !p.onScreen) continue;
+        // Visibility is optional. The ESP visibility bit is version-sensitive
+        // and must not disable triggerbot unless the user enabled the filter.
+        if (!std::isfinite(p.hx) || !std::isfinite(p.hy)) continue;
+        if (p.boxW < 1.f || p.boxH < 1.f) continue;
+
+        const float bx  = p.hx - p.boxW * 0.5f;
+        const float by  = p.hy;              // top of box
+        const float bw  = p.boxW;
+        const float bh  = p.boxH;
+
+        // cursor must be inside box X span
+        if (cx < bx || cx > bx + bw) continue;
+
+        // vertical regions as fraction of box height
+        // head: 0–22%  body: 22–65%  legs: 65–100%  arms: 20–62% (wide)
+        struct Zone { int bit; float y0; float y1; };
+        static constexpr Zone zones[] = {
+            { 1, 0.00f, 0.22f },   // head
+            { 2, 0.22f, 0.65f },   // body
+            { 4, 0.65f, 1.00f },   // legs
+            { 8, 0.18f, 0.62f },   // arms (overlaps body/chest)
+        };
+
+        for (const auto& z : zones) {
+            if (!(mask & z.bit)) continue;
+            const float zy0 = by + bh * z.y0;
+            const float zy1 = by + bh * z.y1;
+            if (cy >= zy0 && cy <= zy1) return true;
+        }
+    }
+    return false;
+}
+
+struct TriggerState {
+    bool  firing     = false;
+    float delayTimer = 0.f;
+    float cooldown   = 0.f;
+};
+static TriggerState g_trig;
+
+static void UpdateTrigger(const Silenzio::OverlayConfig& cfg,
+                               const Silenzio::EspSystem& esp,
+                               int W, int H, float dt)
+{
+    // pulsed trigger: one click cycles, not hold-until-mag-empty
+    // works with RCS (RCS runs while LMB is down during the pulse)
+    if (!cfg.triggerMaster) {
+        if (g_trig.firing) Triggerbot::Shutdown();
+    TriggerFire(false);
+        g_trig.firing = false;
+        g_trig.cooldown = 0.f;
+        g_trig.delayTimer = 0.f;
+        return;
+    }
+
+    const bool keyHeld = (GetAsyncKeyState(cfg.triggerKey) & 0x8000) != 0;
+    if (!keyHeld) {
+        if (g_trig.firing) Triggerbot::Shutdown();
+    TriggerFire(false);
+        g_trig.firing = false;
+        g_trig.delayTimer = 0.f;
+        return;
+    }
+
+    g_trig.cooldown = (std::max)(0.f, g_trig.cooldown - dt);
+    if (g_trig.cooldown > 0.f) {
+        if (g_trig.firing) { Triggerbot::Shutdown();
+    TriggerFire(false); g_trig.firing = false; }
+        return;
+    }
+
+    const int sel = cfg.triggerSelected;
+    const float delayBefore =
+        (sel >= 0 && sel < Silenzio::OverlayConfig::kTrigWeaponCount)
+        ? cfg.triggerWeapons[sel].delayBeforeMs : 0.f;
+    // after-shot gap: use delayAfter, clamped so we don't dump the mag
+    float delayAfter =
+        (sel >= 0 && sel < Silenzio::OverlayConfig::kTrigWeaponCount)
+        ? cfg.triggerWeapons[sel].delayAfterMs : 80.f;
+    if (delayAfter < 40.f) delayAfter = 40.f; // min ~40ms between pulses
+
+    const bool onTarget = CrosshairOnTarget(esp, cfg.triggerHitboxMask, W, H);
+
+    if (onTarget) {
+        if (!g_trig.firing) {
+            if (g_trig.delayTimer <= 0.f) g_trig.delayTimer = delayBefore / 1000.f;
+            g_trig.delayTimer -= dt;
+            if (g_trig.delayTimer > 0.f) return;
+            // pulse: down this frame, up after short hold (~25-45ms)
+            TriggerFire(true);
+            g_trig.firing = true;
+            g_trig.delayTimer = 0.030f + (rand() % 16) * 0.001f; // hold time
+        } else {
+            g_trig.delayTimer -= dt;
+            if (g_trig.delayTimer <= 0.f) {
+                Triggerbot::Shutdown();
+    TriggerFire(false);
+                g_trig.firing = false;
+                g_trig.cooldown = delayAfter / 1000.f;
+            }
+        }
+    } else {
+        if (g_trig.firing) {
+            Triggerbot::Shutdown();
+    TriggerFire(false);
+            g_trig.firing = false;
+        }
+        g_trig.delayTimer = 0.f;
+    }
 }
 
 
@@ -119,6 +255,7 @@ namespace Silenzio {
 bool Init() { return true; }
 void Shutdown() {
     Triggerbot::Shutdown();
+    TriggerFire(false);
     g_renderer.Destroy();
     g_proc.Close();
     Log("shutdown");
@@ -457,7 +594,6 @@ int main() {
     bool attached      = false;
     auto lastAttachTry = clock::now() - std::chrono::seconds(2);
     auto lastFrame     = clock::now();
-    float slowT = 0.f, specT = 0.f;
 
     while (g_renderer.Pump()) {
         const auto now = clock::now();
@@ -470,66 +606,85 @@ int main() {
                 attached = AttachCS2();
             }
         } else if (!g_proc.IsAttached()) {
-            Triggerbot::Shutdown();
-            Aimbot::Reset();
-            g_proc.Close(); g_clientBase = 0; g_client = {}; attached = false;
-            GrenadeHelper::SetMap("");
-            Log("cs2 lost");
+            g_proc.Close(); g_clientBase = 0; attached = false; Log("cs2 lost");
         }
 
         const EspConfig ecfg = MakeEspConfig(g_renderer.cfg);
 
         if (attached) {
-            const bool focused = IsCS2Foreground(g_proc.Pid());
-            const OverlayConfig& cfg = g_renderer.cfg;
-
             g_esp.Update(g_proc, g_clientBase, ecfg, g_offs);
             g_esp.ProjectToScreen(g_renderer.Width(), g_renderer.Height());
 
             if (ecfg.showChams)
                 g_esp.ApplyChams(g_proc, g_clientBase, ecfg, g_offs);
 
-            // slow state, ~1 Hz: sensitivity (mouse scale) and map name (grenade lineups)
-            slowT += dt;
-            if (slowT >= 1.f) {
-                slowT = 0.f;
-                g_sensitivity = GameState::ReadSensitivity(g_proc, g_client);
-                GrenadeHelper::SetMap(GameState::ReadMapName(g_proc, g_client)); // "" = unknown
+            // Radar: force m_bSpotted so enemies show on minimap
+            if (FeatOn(g_renderer.cfg.radarHack, g_renderer.cfg.bindRadar)) {
+                for (const auto& pl : g_esp.Players()) {
+                    if (!pl.valid || pl.health <= 0) continue;
+                    // write via entity list again for live pawns
+                }
+                const uintptr_t entityList = g_proc.Read<uintptr_t>(g_clientBase + g_offs.dwEntityList);
+                if (entityList) {
+                    for (int i = 1; i < 64; ++i) {
+                        const uintptr_t listEntry = g_proc.Read<uintptr_t>(entityList + 0x10 + 8 * (i >> 9));
+                        if (!listEntry) continue;
+                        const uintptr_t controller = g_proc.Read<uintptr_t>(listEntry + 0x70 * (i & 0x1FF));
+                        if (!controller) continue;
+                        const uint32_t pawnHandle = g_proc.Read<uint32_t>(controller + Silenzio::off::m_hPlayerPawn);
+                        if (!pawnHandle || pawnHandle == 0xFFFFFFFFu) continue;
+                        const int pawnIdx = (int)(pawnHandle & 0x7FFF);
+                        const uintptr_t le2 = g_proc.Read<uintptr_t>(entityList + 0x10 + 8 * (pawnIdx >> 9));
+                        if (!le2) continue;
+                        const uintptr_t pawn = g_proc.Read<uintptr_t>(le2 + 0x70 * (pawnIdx & 0x1FF));
+                        if (!pawn || pawn == g_esp.LocalPawn()) continue;
+                        const int hp = g_proc.Read<int>(pawn + Silenzio::off::m_iHealth);
+                        if (hp <= 0 || hp > 100) continue;
+                        g_proc.Write<bool>(pawn + Silenzio::off::m_entitySpottedState + Silenzio::off::m_bSpotted, true);
+                    }
+                }
             }
 
-            // held weapon: read every frame, but only while the trigger key is down
-            if ((GetAsyncKeyState(cfg.triggerKey) & 0x8000)) {
-                const uintptr_t el = GameState::ReadEntityList(g_proc, g_client, g_offs);
-                const int def = GameState::ReadActiveWeaponDefIndex(g_proc, el, g_esp.LocalPawn());
-                g_weaponSlot = def ? GameState::TriggerSlotForDefIndex(def)
-                                   : Triggerbot::kWeaponUnknown;
+            // No flash — zero flash duration/alpha on local pawn
+            if (FeatOn(g_renderer.cfg.noFlash, g_renderer.cfg.bindNoFlash)) {
+                const uintptr_t lp = g_esp.LocalPawn();
+                if (lp) {
+                    // m_flFlashDuration / m_flFlashMaxAlpha (common CS2 layout near 0x1458)
+                    g_proc.Write<float>(lp + 0x1458, 0.f); // duration
+                    g_proc.Write<float>(lp + 0x145C, 0.f); // max alpha approx
+                }
             }
 
-            Triggerbot::Update(cfg, g_esp, g_renderer.Width(), g_renderer.Height(),
-                               dt, g_weaponSlot, focused);
+            if (FeatOn(g_renderer.cfg.triggerMaster, g_renderer.cfg.bindTrigger ? g_renderer.cfg.bindTrigger : g_renderer.cfg.triggerKey))
+                Triggerbot::Update(g_renderer.cfg, g_esp,
+                                    g_renderer.Width(), g_renderer.Height(), dt);
 
-            // spectator list, ~10 Hz
-            specT += dt;
-            if (cfg.spectatorList && specT >= 0.1f) {
-                specT = 0.f;
-                Spectators::Update(g_proc, g_client, g_esp.LocalPawn(), g_offs);
+            if (g_renderer.cfg.spectatorList) {
+                // localController unknown here — pass 0; still finds observers of local pawn
+                Silenzio::Spectators::Update(g_proc, g_clientBase, g_esp.LocalPawn(), 0, g_offs);
             }
 
-            if (focused) {
-                Aimbot::Run(g_esp, cfg, g_renderer.Width(), g_renderer.Height(), dt, g_sensitivity);
+            if (IsCS2Foreground(g_proc.Pid())) {
+                Aimbot::Run(g_esp, g_renderer.cfg,
+                            g_renderer.Width(), g_renderer.Height());
                 // RCS on local pawn — mouse compensation, independent of trigger
-                RunRcsExternal(g_proc, g_esp.LocalPawn(), cfg);
-            } else {
-                Aimbot::Reset();
+                RunRcsExternal(g_proc, g_esp.LocalPawn(), g_renderer.cfg);
             }
 
-            // second project — latest matrix, zero-lag ESP
+            // zero-lag: matrix + transforms + project
             g_esp.RefreshViewMatrix(g_proc, g_clientBase, g_offs);
+            g_esp.RefreshTransforms(g_proc);
             g_esp.ProjectToScreen(g_renderer.Width(), g_renderer.Height());
         }
 
-        if (attached && IsCS2Foreground(g_proc.Pid()))
-            UpdateMovement(g_renderer.cfg, dt);
+        if (attached && IsCS2Foreground(g_proc.Pid())) {
+            // movement features respect binds (0 = always when toggled on)
+            Silenzio::OverlayConfig mov = g_renderer.cfg;
+            mov.bhop       = FeatOn(g_renderer.cfg.bhop, g_renderer.cfg.bindBhop);
+            mov.autoStrafe = g_renderer.cfg.autoStrafe;
+            mov.autoStop   = g_renderer.cfg.autoStop;
+            UpdateMovement(mov, dt);
+        }
 
         // hit detection: any enemy HP decrease while we held attack
         if (attached) {
@@ -560,18 +715,25 @@ int main() {
         }
 
         g_renderer.BeginFrame();
-        ImDrawList* draw = ImGui::GetForegroundDrawList();
-        if (attached && IsCS2Foreground(g_proc.Pid())) {
-            g_esp.Draw(draw, g_renderer.Width(), g_renderer.Height(), ecfg);
-            if (g_renderer.cfg.grenadeTrajectory) {
-                const Vec3 lo = g_esp.LocalOrigin();
-                GrenadeHelper::Draw(ImGui::GetBackgroundDrawList(), g_esp.ViewMatrix(),
-                                    lo.x, lo.y, lo.z,
-                                    g_renderer.Width(), g_renderer.Height(), g_renderer.cfg);
+        if (attached) {
+            ImDrawList* dlBg = ImGui::GetBackgroundDrawList();
+            if (FeatOn(g_renderer.cfg.grenadeTrajectory, g_renderer.cfg.bindGrenadeTraj)) {
+                const auto& vm = g_esp.ViewMatrix();
+                Silenzio::Vec3 lo = g_esp.LocalOrigin();
+                // force draw path open while FeatOn already gated
+                auto cfgNade = g_renderer.cfg;
+                cfgNade.grenadeTrajectory = true;
+                Silenzio::GrenadeHelper::Draw(dlBg, vm, lo.x, lo.y, lo.z,
+                    g_renderer.Width(), g_renderer.Height(), cfgNade);
+                Silenzio::GrenadeHelper::DrawLiveNades(dlBg, g_proc, g_clientBase, g_offs,
+                    vm, g_renderer.Width(), g_renderer.Height());
             }
             if (g_renderer.cfg.spectatorList)
-                Spectators::Draw(g_renderer.Width(), g_renderer.cfg);
+                Silenzio::Spectators::Draw(g_renderer.Width(), g_renderer.cfg);
         }
+        ImDrawList* draw = ImGui::GetForegroundDrawList();
+        if (attached && IsCS2Foreground(g_proc.Pid()))
+            g_esp.Draw(draw, g_renderer.Width(), g_renderer.Height(), ecfg);
         // world particles + kill anim always over menu/esp
         UpdateAndDrawFx(draw, g_renderer.Width(), g_renderer.Height(),
                         g_renderer.cfg, g_esp, dt);

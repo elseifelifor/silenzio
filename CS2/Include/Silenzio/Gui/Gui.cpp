@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <ctime>
 #include <cctype>
+#include <cmath>
 #include <algorithm>
 
 #include "Silenzio/Silenzio.h"
@@ -95,6 +96,14 @@ static const char* KeyName(int key) {
     if (key == VK_CONTROL) return "Ctrl";
     if (key == VK_MENU) return "Alt";
     return "Unbound";
+}
+
+// Feature is active when enabled AND (no bind assigned OR bind key is held).
+// key == 0 means "always on while enabled" — standard external cheat behaviour.
+inline bool FeatureActive(bool enabled, int key) {
+    if (!enabled) return false;
+    if (key == 0) return true;
+    return (GetAsyncKeyState(key) & 0x8000) != 0;
 }
 
 static void DrawKeyBind(const char* id, int* key, bool* capture) {
@@ -1196,7 +1205,7 @@ void Renderer::DrawEspPreview(bool ru) {
     if (weaponTab) preview.setZoom(5.2f);
     preview.setSkeletonVisible(!weaponTab && cfg.espSkeleton);
     const char* canvasId = weaponTab ? "esp-preview-weapon-3d" : "esp-preview-3d";
-    p3d::drawCharacterPreview(canvasId, preview, texture, device_, ctx_, avail, 384.f, true);
+    p3d::drawCharacterPreview(canvasId, preview, texture, device_, ctx_, avail, 180.f, true);
     const ImVec2 canvasMin = ImGui::GetItemRectMin();
     // weapon box follows rifle aspect (~2.2:1); player box taller
     const float bw = avail.x * (weaponTab ? 0.78f : 0.60f);
@@ -1289,6 +1298,15 @@ void Renderer::DrawEspEnemies(bool ru) {
     SectionHeader(T("ESP", "ESP"));
     ToggleRow(T("Включить ESP", "Enable ESP"), &cfg.espEnabled);
     cfg.showEsp = cfg.espEnabled;
+    ImGui::SameLine();
+    {
+        static bool capEsp = false;
+        ImGui::TextUnformatted(T("Бинд", "Bind"));
+        ImGui::SameLine();
+        DrawKeyBind("bind_esp", &cfg.bindEsp, &capEsp);
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("%s", T("0 / Unbound = всегда при включении", "Unbound = always on while enabled"));
+    }
     ToggleRow(T("Только враги", "Only enemy"), &cfg.espOnlyEnemy);
     ToggleRow(T("Только видимые", "Only visible"), &cfg.espOnlyVisible);
 
@@ -1347,46 +1365,31 @@ void Renderer::DrawEspWeapons(bool ru) {
 
 void Renderer::DrawChamsPanel(bool ru) {
     auto T = [ru](const char* a, const char* b) { return ru ? a : b; };
-    const char* stylesRU[] = { "Плоский", "Затенённый", "Каркас", "Свечение", "Металл" };
-    const char* stylesEN[] = { "Flat", "Shaded", "Wire", "Glow", "Metallic" };
+    const char* stylesRU[] = { "Плоский (заливка)", "Затенённый", "Каркас", "Свечение", "Металл" };
+    const char* stylesEN[] = { "Flat (fill)", "Shaded", "Wire", "Glow", "Metallic" };
+
+    // left controls + right 3D model (same layout as ESP enemies tab)
+    const float previewW = 260.f;
+    ImGui::BeginChild("##chams_left", ImVec2(-previewW - 8.f, 0), false);
 
     ToggleRow(T("Включить Chams", "Enable Chams"), &cfg.chamsEnabled);
     cfg.showChams = cfg.chamsEnabled;
-    ImGui::Spacing();
-
-    const float half = ImGui::GetContentRegionAvail().x * 0.5f - 6.f;
-    // LEFT — through walls
-    ImGui::BeginChild("##chams_occ", ImVec2(half, 0), true);
-    ImGui::PushFont(fontBold_);
-    ImGui::TextUnformatted(T("За стенами", "Through walls"));
-    ImGui::PopFont();
-    ImGui::Separator();
-    ImGui::TextUnformatted(T("Вид", "Style"));
-    ImGui::SetNextItemWidth(-1.f);
-    if (ImGui::BeginCombo("##occ_style", ru ? stylesRU[cfg.chamsOccStyle] : stylesEN[cfg.chamsOccStyle])) {
-        for (int i = 0; i < 5; ++i) {
-            bool sel = (cfg.chamsOccStyle == i);
-            if (ImGui::Selectable(ru ? stylesRU[i] : stylesEN[i], sel))
-                cfg.chamsOccStyle = i;
-            if (sel) ImGui::SetItemDefaultFocus();
-        }
-        ImGui::EndCombo();
-    }
-    ImGui::Spacing();
-    ImGui::TextUnformatted(T("Цвет", "Color"));
-    ImGui::ColorEdit4("##occ_col", cfg.chamsOccColor,
-        ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_NoSidePreview);
-    ImGui::EndChild();
-
     ImGui::SameLine();
+    {
+        static bool capChams = false;
+        ImGui::TextUnformatted(T("Бинд", "Bind"));
+        ImGui::SameLine();
+        DrawKeyBind("bind_chams", &cfg.bindChams, &capChams);
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("%s", T("Unbound = всегда при вкл", "Unbound = always while on"));
+    }
+    // keep legacy + style aliases in sync for ApplyChams
+    cfg.chamsMode     = cfg.chamsVisStyle;
+    for (int i = 0; i < 4; ++i) cfg.chamsColor[i] = cfg.chamsVisColor[i];
 
-    // RIGHT — visible
-    ImGui::BeginChild("##chams_vis", ImVec2(0, 0), true);
-    ImGui::PushFont(fontBold_);
-    ImGui::TextUnformatted(T("Видимые", "Visible"));
-    ImGui::PopFont();
-    ImGui::Separator();
-    ImGui::TextUnformatted(T("Вид", "Style"));
+    ImGui::Spacing();
+    SectionHeader(T("Видимые", "Visible"));
+    ImGui::TextUnformatted(T("Стиль", "Style"));
     ImGui::SetNextItemWidth(-1.f);
     if (ImGui::BeginCombo("##vis_style", ru ? stylesRU[cfg.chamsVisStyle] : stylesEN[cfg.chamsVisStyle])) {
         for (int i = 0; i < 5; ++i) {
@@ -1397,12 +1400,155 @@ void Renderer::DrawChamsPanel(bool ru) {
         }
         ImGui::EndCombo();
     }
-    ImGui::Spacing();
-    ImGui::TextUnformatted(T("Цвет", "Color"));
+    ImGui::TextUnformatted(T("Цвет заливки", "Fill color"));
     ImGui::ColorEdit4("##vis_col", cfg.chamsVisColor,
         ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_NoSidePreview);
-    // map dropdown → mode for ApplyChams
-    cfg.chamsMode = cfg.chamsVisStyle;
+
+    ImGui::Spacing();
+    SectionHeader(T("За стенами", "Through walls"));
+    ImGui::TextUnformatted(T("Стиль", "Style"));
+    ImGui::SetNextItemWidth(-1.f);
+    if (ImGui::BeginCombo("##occ_style", ru ? stylesRU[cfg.chamsOccStyle] : stylesEN[cfg.chamsOccStyle])) {
+        for (int i = 0; i < 5; ++i) {
+            bool sel = (cfg.chamsOccStyle == i);
+            if (ImGui::Selectable(ru ? stylesRU[i] : stylesEN[i], sel))
+                cfg.chamsOccStyle = i;
+            if (sel) ImGui::SetItemDefaultFocus();
+        }
+        ImGui::EndCombo();
+    }
+    ImGui::TextUnformatted(T("Цвет заливки", "Fill color"));
+    ImGui::ColorEdit4("##occ_col", cfg.chamsOccColor,
+        ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_NoSidePreview);
+
+    ImGui::Spacing();
+    ImGui::TextDisabled(T(
+        "Тип 0/1/3/4 = сплошная заливка модели. Тип 2 = контур.",
+        "Style 0/1/3/4 = solid mesh fill. Style 2 = outline only."));
+
+    ImGui::EndChild();
+
+    ImGui::SameLine();
+
+    // right — 3D character preview (reuse ESP player model)
+    ImGui::BeginChild("##chams_right", ImVec2(previewW, 0), false);
+
+    static p3d::CharacterPreview chamsPreview;
+    static p3d::D3D11PreviewTexture chamsTexture;
+    static bool chamsLookupDone = false;
+    static bool chamsModelLoaded = false;
+    if (!chamsLookupDone) {
+        chamsLookupDone = true;
+        char a1[MAX_PATH], a2[MAX_PATH], a3[MAX_PATH], a4[MAX_PATH];
+        BuildExeRelative(a1, sizeof(a1), "Resources\\cs2_standard.obj");
+        BuildExeRelative(a2, sizeof(a2), "CS2\\Resources\\cs2_standard.obj");
+        BuildExeRelative(a3, sizeof(a3), "..\\Resources\\cs2_standard.obj");
+        BuildExeRelative(a4, sizeof(a4), "..\\CS2\\Resources\\cs2_standard.obj");
+        const char* candidates[] = {
+            a1, a2, a3, a4,
+            "Resources/cs2_standard.obj",
+            "CS2/Resources/cs2_standard.obj",
+            ".\\Resources\\cs2_standard.obj",
+            "C:\\silenzio\\CS2\\Resources\\cs2_standard.obj",
+            nullptr
+        };
+        for (int i = 0; candidates[i]; ++i) {
+            if (candidates[i][0] && FileExists(candidates[i]) && chamsPreview.loadObj(candidates[i])) {
+                chamsModelLoaded = true;
+                Log("chams player obj loaded: %s", candidates[i]);
+                break;
+            }
+        }
+    }
+
+    ImGui::PushFont(fontBold_);
+    ImGui::TextUnformatted(T("Превью чамсов", "Chams preview"));
+    ImGui::PopFont();
+    ImGui::Separator();
+
+    ImVec2 avail = ImGui::GetContentRegionAvail();
+    if (avail.x < 100.f) avail.x = 100.f;
+    if (avail.y < 160.f) avail.y = 160.f;
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImVec2 panelMin = ImGui::GetCursorScreenPos();
+    dl->AddRectFilled(panelMin, ImVec2(panelMin.x + avail.x, panelMin.y + avail.y),
+                      IM_COL32(28, 28, 32, 255), 6.f);
+
+    // style → different mesh look (not one flat tint for everything)
+    const float* tint = cfg.chamsVisColor;
+    float tr = tint[0], tg = tint[1], tb = tint[2];
+    const int st = cfg.chamsVisStyle;
+    // 0 flat 1 shaded 2 wire 3 glow 4 metallic
+    if (st == 2) { // wire — desaturated dark base, lines drawn on top
+        tr = 0.18f; tg = 0.18f; tb = 0.20f;
+    } else if (st == 3) { // glow
+        tr = std::min(1.f, tr * 1.25f);
+        tg = std::min(1.f, tg * 1.25f);
+        tb = std::min(1.f, tb * 1.25f);
+    } else if (st == 1) {
+        tr *= 0.88f; tg *= 0.88f; tb *= 0.88f;
+    } else if (st == 4) { // metallic — lift midtones
+        tr = std::min(1.f, tr * 0.7f + 0.35f);
+        tg = std::min(1.f, tg * 0.7f + 0.35f);
+        tb = std::min(1.f, tb * 0.7f + 0.35f);
+    }
+    if (!cfg.chamsEnabled) { tr *= 0.30f; tg *= 0.30f; tb *= 0.30f; }
+    chamsPreview.setMeshTint(tr, tg, tb);
+    chamsPreview.setAutoRotate(true);
+    chamsPreview.setSkeletonVisible(st == 2); // wire shows bones
+    p3d::drawCharacterPreview("chams-preview-3d", chamsPreview, chamsTexture,
+                              device_, ctx_, avail, 180.f, true);
+
+    // style-specific overlay on the preview canvas (like spurdo/memesense style previews)
+    {
+        const ImVec2 cmin = ImGui::GetItemRectMin();
+        const ImVec2 cmax = ImGui::GetItemRectMax();
+        const float cx = (cmin.x + cmax.x) * 0.5f;
+        const float cy = (cmin.y + cmax.y) * 0.52f;
+        const float h  = (cmax.y - cmin.y);
+        const float tAnim = (float)ImGui::GetTime();
+        const ImU32 col = IM_COL32((int)(tint[0]*255), (int)(tint[1]*255), (int)(tint[2]*255), 220);
+        const ImU32 colSoft = IM_COL32((int)(tint[0]*255), (int)(tint[1]*255), (int)(tint[2]*255), 90);
+
+        if (st == 3 && cfg.chamsEnabled) {
+            // glow pulse rings
+            float pulse = 0.5f + 0.5f * sinf(tAnim * 3.2f);
+            dl->AddCircle(ImVec2(cx, cy - h * 0.18f), 18.f + pulse * 8.f, colSoft, 32, 3.f);
+            dl->AddCircle(ImVec2(cx, cy - h * 0.18f), 28.f + pulse * 12.f,
+                IM_COL32((int)(tint[0]*255), (int)(tint[1]*255), (int)(tint[2]*255), 40), 32, 2.f);
+        } else if (st == 2 && cfg.chamsEnabled) {
+            // wireframe limb outline sample
+            auto limb = [&](float x0, float y0, float x1, float y1, float w) {
+                ImVec2 a(cx + x0, cy + y0), b(cx + x1, cy + y1);
+                float dx = b.x - a.x, dy = b.y - a.y, len = sqrtf(dx*dx+dy*dy);
+                if (len < 1.f) return;
+                float nx = -dy / len * w, ny = dx / len * w;
+                dl->AddLine(ImVec2(a.x+nx, a.y+ny), ImVec2(b.x+nx, b.y+ny), col, 1.2f);
+                dl->AddLine(ImVec2(a.x-nx, a.y-ny), ImVec2(b.x-nx, b.y-ny), col, 1.2f);
+                dl->AddLine(ImVec2(a.x+nx, a.y+ny), ImVec2(a.x-nx, a.y-ny), col, 1.0f);
+                dl->AddLine(ImVec2(b.x+nx, b.y+ny), ImVec2(b.x-nx, b.y-ny), col, 1.0f);
+            };
+            limb(0, -h*0.28f, 0, -h*0.05f, 10.f);   // torso
+            limb(0, -h*0.22f, -28, 0, 6.f);          // arm L
+            limb(0, -h*0.22f,  28, 0, 6.f);          // arm R
+            limb(0, -h*0.05f, -12, h*0.28f, 7.f);   // leg L
+            limb(0, -h*0.05f,  12, h*0.28f, 7.f);   // leg R
+            dl->AddCircle(ImVec2(cx, cy - h*0.34f), 11.f, col, 16, 1.4f);
+        } else if (st == 0 && cfg.chamsEnabled) {
+            // flat — soft silhouette fill accent
+            dl->AddCircleFilled(ImVec2(cx, cy - h*0.08f), h*0.22f,
+                IM_COL32((int)(tint[0]*255), (int)(tint[1]*255), (int)(tint[2]*255), 35), 24);
+        } else if (st == 4 && cfg.chamsEnabled) {
+            // metallic sheen sweep
+            float sweep = fmodf(tAnim * 0.35f, 1.f);
+            float sx = cmin.x + (cmax.x - cmin.x) * sweep;
+            dl->AddRectFilledMultiColor(
+                ImVec2(sx - 18.f, cmin.y), ImVec2(sx + 18.f, cmax.y),
+                IM_COL32(255,255,255,0), IM_COL32(255,255,255,55),
+                IM_COL32(255,255,255,55), IM_COL32(255,255,255,0));
+        }
+    }
+
     ImGui::EndChild();
 }
 
@@ -1413,7 +1559,10 @@ void Renderer::DrawWorldPanel(bool ru) {
     SectionHeader(T("Объекты", "Objects"));
     ToggleRow(T("Бомба C4", "Bomb C4"), &cfg.espBomb);
     ToggleRow(T("Таймер бомбы", "Bomb timer"), &cfg.bombTimer);
-    ToggleRow(T("Гранаты", "Grenades"), &cfg.espGrenades);
+    ToggleRow(T("Гранаты ESP", "Grenades ESP"), &cfg.espGrenades);
+    ToggleRow(T("Траектории гранат", "Grenade trajectory"), &cfg.grenadeTrajectory);
+    ImGui::SameLine();
+    { static bool c = false; DrawKeyBind("bind_nade", &cfg.bindGrenadeTraj, &c); }
     ToggleRow(T("Дефузер", "Defuser"), &cfg.espDefuser);
 
     ImGui::Spacing();
@@ -1463,6 +1612,19 @@ void Renderer::DrawTabVisual(bool ru) {
     const char* subsEN[] = { "Enemies", "Chams", "Weapons", "World", "HUD" };
     constexpr int kSubCount = 5;
     if (cfg.visualSubTab < 0 || cfg.visualSubTab >= kSubCount) cfg.visualSubTab = 0;
+
+    // animated accent underline under active sub-tab
+    static float s_tabAnimX = 0.f;
+    static float s_tabAnimW = 100.f;
+    static int   s_lastSub  = -1;
+    static float s_contentAlpha = 1.f;
+    if (s_lastSub != cfg.visualSubTab) {
+        s_lastSub = cfg.visualSubTab;
+        s_contentAlpha = 0.f; // fade-in on switch
+    }
+    s_contentAlpha = s_contentAlpha + (1.f - s_contentAlpha) * 0.18f;
+
+    ImVec2 tabRowMin = ImGui::GetCursorScreenPos();
     for (int i = 0; i < kSubCount; ++i) {
         const bool on = (cfg.visualSubTab == i);
         if (on) {
@@ -1474,16 +1636,31 @@ void Renderer::DrawTabVisual(bool ru) {
         }
         if (ImGui::Button(ru ? subsRU[i] : subsEN[i], ImVec2(100, 0)))
             cfg.visualSubTab = i;
+        if (on) {
+            ImVec2 mn = ImGui::GetItemRectMin();
+            ImVec2 mx = ImGui::GetItemRectMax();
+            s_tabAnimX += (mn.x - s_tabAnimX) * 0.22f;
+            s_tabAnimW += ((mx.x - mn.x) - s_tabAnimW) * 0.22f;
+        }
         ImGui::PopStyleColor(2);
         if (i + 1 < kSubCount) ImGui::SameLine();
     }
     ImGui::PopStyleVar(2);
     ImGui::PopFont();
+    // sliding underline
+    {
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        float y = tabRowMin.y + ImGui::GetFrameHeight() + 2.f;
+        dl->AddRectFilled(ImVec2(s_tabAnimX, y), ImVec2(s_tabAnimX + s_tabAnimW, y + 2.5f),
+            IM_COL32((int)(cfg.accentColor[0]*255), (int)(cfg.accentColor[1]*255),
+                     (int)(cfg.accentColor[2]*255), 255), 1.f);
+    }
 
     ImGui::Spacing();
     ImGui::Separator();
     ImGui::Spacing();
 
+    ImGui::PushStyleVar(ImGuiStyleVar_Alpha, s_contentAlpha);
     if (cfg.visualSubTab == 1) {
         // Чамсы — full width custom layout
         ImGui::BeginChild("##chams_root", ImVec2(0, 0), false);
@@ -1512,6 +1689,7 @@ void Renderer::DrawTabVisual(bool ru) {
         DrawEspPreview(ru);
         ImGui::EndChild();
     }
+    ImGui::PopStyleVar(); // content alpha
 }
 
 void Renderer::DrawTabMisc(bool ru) {
@@ -1522,6 +1700,8 @@ void Renderer::DrawTabMisc(bool ru) {
 
     SectionHeader(T("Движение", "Movement"));
     ImGui::Checkbox(T("Банихоп", "Bunny hop"), &cfg.bhop);
+    ImGui::SameLine();
+    { static bool c = false; DrawKeyBind("bind_bhop", &cfg.bindBhop, &c); }
     ImGui::Checkbox(T("Автострейф", "Auto-strafe"), &cfg.autoStrafe);
     ImGui::Checkbox(T("Автостоп (легит)", "Auto-stop (legit)"), &cfg.autoStop);
     if (ImGui::IsItemHovered())
@@ -1532,7 +1712,12 @@ void Renderer::DrawTabMisc(bool ru) {
     ImGui::Spacing();
     SectionHeader(T("Прочее", "Other"));
     ImGui::Checkbox(T("Без ослепления", "No flash"), &cfg.noFlash);
+    ImGui::SameLine();
+    { static bool c = false; DrawKeyBind("bind_noflash", &cfg.bindNoFlash, &c); }
     ImGui::Checkbox(T("Радар", "Radar"), &cfg.radarHack);
+    ImGui::SameLine();
+    { static bool c = false; DrawKeyBind("bind_radar", &cfg.bindRadar, &c); }
+    ImGui::TextDisabled(T("Бинд Unbound = работает без клавиши", "Unbound bind = works without key"));
 
     ImGui::NextColumn();
     SectionHeader(T("Куда что лежит", "Where things live"));

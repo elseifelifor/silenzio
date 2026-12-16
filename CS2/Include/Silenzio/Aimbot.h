@@ -1,109 +1,113 @@
 #pragma once
-// Silenzio Aimbot — external relative mouse move (SendInput).
-//   * sub-pixel error  : the fractional part of every move is carried to the next frame
-//   * FOV deg -> px    : derived from the live view matrix, so zoom / scope is followed
-//   * sticky target    : the locked player stays locked until lost; aimbotTargetSwitchDelay
-//                        (ms) is the hold-off before a NEW target may be acquired
-//   * multi-bone mask  : aimbotHitboxMask bits 1 head, 2 body, 4 legs, 8 arms; the enabled
-//                        bone nearest to the crosshair is the aim point
-// Pure math lives in AimMath.h.
+// Silenzio Aimbot — external mouse move
+// Combined: residual sub-pixel, multi-hitbox mask, FOV + smooth
 
-#include <windows.h>
+#include <Windows.h>
 #include <cmath>
 #include <algorithm>
-#include "AimMath.h"
 #include "ESP/ESP.h"
 #include "Gui/Gui.h"
 
 namespace Aimbot {
 
-struct State {
-    float resX = 0.f, resY = 0.f; // sub-pixel residual, in mouse counts
-    int   lockedSlot = -1;        // Player::slot of the sticky target
-    float holdoff = 0.f;          // seconds left before a new target may be acquired
-    int   lastBone = -1;          // AimMath::Slot of the last aim point, -1 none
-};
+inline float g_errX = 0.f;
+inline float g_errY = 0.f;
+inline int   g_lastTarget = -1;
 
-inline State g_state;
-
-inline void Reset() { g_state = State{}; }
-
-inline int LockedSlot() { return g_state.lockedSlot; }
+inline void Reset() {
+    g_errX = g_errY = 0.f;
+    g_lastTarget = -1;
+}
 
 inline void Run(const Silenzio::EspSystem& esp,
                 const Silenzio::OverlayConfig& cfg,
-                int screenW, int screenH,
-                float dt,
-                float sensitivity /* 0 = unknown -> 1 count per pixel */)
+                int screenW, int screenH)
 {
-    using namespace Silenzio;
-    using namespace Silenzio::AimMath;
-
-    if (!cfg.aimbotEnabled || cfg.aimbotHitboxMask == 0) { Reset(); return; }
+    if (!cfg.aimbotEnabled) { Reset(); return; }
     if (!(GetAsyncKeyState(cfg.aimbotKey) & 0x8000)) { Reset(); return; }
     if (screenW <= 0 || screenH <= 0) return;
 
-    const float* vm = &esp.ViewMatrix().m[0][0];
-    const float focal = FocalPx(vm, screenW);
-    if (focal <= 0.f) { Reset(); return; } // matrix not valid -> no input
-
     const float cx = screenW * 0.5f;
     const float cy = screenH * 0.5f;
-    const float fovPx = (std::max)(FovDegToPx(vm, cfg.aimbotFov, screenW), 2.f);
 
-    g_state.holdoff = (std::max)(0.f, g_state.holdoff - dt);
+    float fovRadius = cfg.aimbotFov;
+    if (fovRadius < 2.f) fovRadius = 2.f;
+    if (fovRadius <= 45.f) {
+        const float half = fovRadius * 0.5f * 3.14159265f / 180.f;
+        fovRadius = std::tan(half) * (float)screenW;
+    }
 
-    struct Cand { int slot; float dist; float tx, ty; int bone; };
-    Cand best{ -1, INFINITY, 0.f, 0.f, -1 };
-    Cand locked{ -1, INFINITY, 0.f, 0.f, -1 };
+    float bestDist = fovRadius;
+    float targetX = 0.f, targetY = 0.f;
+    int bestIdx = -1;
+    bool found = false;
 
-    for (const auto& p : esp.Players()) {
-        if (!p.valid || !p.onScreen || p.health <= 0 || !p.hasBones || p.slot < 0) continue;
+    const auto& players = esp.Players();
+    for (int pi = 0; pi < (int)players.size(); ++pi) {
+        const auto& p = players[pi];
+        if (!p.valid || !p.onScreen || p.health <= 0) continue;
         if (cfg.aimbotOnlyVisible && !p.spotted) continue;
 
-        BoneSample bs[kBones];
-        for (int i = 0; i < kBones; ++i) {
-            bs[i].ok = p.boneOk[i] && std::isfinite(p.boneSx[i]) && std::isfinite(p.boneSy[i]);
-            bs[i].sx = p.boneSx[i];
-            bs[i].sy = p.boneSy[i];
-            bs[i].w  = ClipW(vm, p.boneW[i].x, p.boneW[i].y, p.boneW[i].z);
+        auto checkBone = [&](int idx, int maskBit) {
+            if (!(cfg.aimbotHitboxMask & maskBit)) return;
+            if (!p.hasBones || idx < 0 || idx >= Silenzio::Player::kMaxBones || !p.boneOk[idx])
+                return;
+            if (!std::isfinite(p.boneSx[idx]) || !std::isfinite(p.boneSy[idx]))
+                return;
+
+            float dx = p.boneSx[idx] - cx;
+            float dy = p.boneSy[idx] - cy;
+            float dist = std::sqrt(dx * dx + dy * dy);
+            if (dist >= bestDist) return;
+
+            bestDist = dist;
+            targetX = p.boneSx[idx];
+            targetY = p.boneSy[idx];
+            bestIdx = pi;
+            found = true;
+        };
+
+        checkBone(0, 1);
+        checkBone(2, 2);
+        checkBone(1, 2);
+        checkBone(12, 4);
+        checkBone(13, 4);
+        checkBone(8, 8);
+        checkBone(10, 8);
+
+        if (!found && (cfg.aimbotHitboxMask & 1) && p.hx > 0.f) {
+            float dx = p.hx - cx;
+            float dy = p.hy - cy;
+            float dist = std::sqrt(dx * dx + dy * dy);
+            if (dist < bestDist) {
+                bestDist = dist;
+                targetX = p.hx;
+                targetY = p.hy;
+                bestIdx = pi;
+                found = true;
+            }
         }
-
-        float dist = INFINITY;
-        const int bone = PickAimBone(bs, cfg.aimbotHitboxMask, cx, cy, dist);
-        if (bone < 0 || dist > fovPx) continue;
-
-        const Cand c{ p.slot, dist, bs[bone].sx, bs[bone].sy, bone };
-        if (c.slot == g_state.lockedSlot) locked = c;
-        if (c.dist < best.dist) best = c;
     }
 
-    Cand target{ -1, INFINITY, 0.f, 0.f, -1 };
-    if (g_state.lockedSlot >= 0) {
-        if (locked.slot >= 0) {
-            target = locked; // sticky: keep the locked player while it stays in FOV
-        } else {
-            // lost (dead, off screen, left the FOV): release and start the hold-off
-            g_state.lockedSlot = -1;
-            g_state.holdoff = (std::max)(0.f, cfg.aimbotTargetSwitchDelay) / 1000.f;
-        }
-    }
-    if (target.slot < 0 && g_state.holdoff <= 0.f && best.slot >= 0) {
-        target = best;
-        g_state.lockedSlot = target.slot;
-    }
-    if (target.slot < 0) { g_state.lastBone = -1; return; }
-    g_state.lastBone = target.bone;
+    if (!found) { Reset(); return; }
 
-    // Pixel error -> smoothed step -> mouse counts -> whole counts + residual.
-    const float alpha = SmoothAlpha(cfg.aimbotSmooth, dt);
-    const float stepX = (target.tx - cx) * alpha;
-    const float stepY = (target.ty - cy) * alpha;
-    const float cntX = PxToCounts(stepX, focal, sensitivity);
-    const float cntY = PxToCounts(stepY, focal, sensitivity);
+    g_lastTarget = bestIdx;
 
-    const int mx = TakeWhole(cntX, g_state.resX);
-    const int my = TakeWhole(cntY, g_state.resY);
+    float dx = targetX - cx;
+    float dy = targetY - cy;
+
+    float smooth = cfg.aimbotSmooth;
+    if (smooth < 1.f) smooth = 1.f;
+    dx /= smooth;
+    dy /= smooth;
+
+    g_errX += dx;
+    g_errY += dy;
+    LONG mx = (LONG)std::trunc(g_errX);
+    LONG my = (LONG)std::trunc(g_errY);
+    g_errX -= (float)mx;
+    g_errY -= (float)my;
+
     if (mx == 0 && my == 0) return;
 
     INPUT inp{};

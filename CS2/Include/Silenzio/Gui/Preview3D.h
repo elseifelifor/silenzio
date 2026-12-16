@@ -52,6 +52,11 @@ public:
     void setAutoRotate(bool enabled);
     bool autoRotate() const;
 
+    // Multiplies mesh vertex colors at render time (chams preview tint).
+    // r,g,b in 0..1; identity = (1,1,1).
+    void setMeshTint(float r, float g, float b);
+    void getMeshTint(float& r, float& g, float& b) const;
+
 private:
     struct Impl;
     Impl* m_impl;

@@ -54,65 +54,15 @@ bool AttachCS2() {
         g_offs.dwLocalPlayerPawn = off::dwLocalPlayerPawn;
         Silenzio::Log("hardcoded offsets");
     }
+    // Restart the glow writer on the new process handle / entity list.
+    g_esp.StopGlowWriter();
+    g_esp.StartGlowWriter(g_proc, g_clientBase, g_offs);
     return true;
 }
 
 // -----------------------------------------------------------------------
-// RCS — mouse-move compensation (external, no viewangle write).
-// Punch angle delta (degrees) -> mouse counts via the real sensitivity.
+// RCS now lives inside Aimbot::Run (same degree-space pass as the aim correction).
 // -----------------------------------------------------------------------
-struct RcsState {
-    float oldPunchX = 0.f;
-    float oldPunchY = 0.f;
-};
-
-void RunRcsExternal(const Silenzio::Memory::Process& proc,
-                    uintptr_t localPawn,
-                    const Silenzio::OverlayConfig& cfg,
-                    float sensitivity)
-{
-    static RcsState s_rcs;
-    if (!localPawn) { s_rcs = {}; return; }
-    const int sel = cfg.rcsSelected;
-    if (sel < 0 || sel >= Silenzio::OverlayConfig::kRcsWeaponCount) return;
-    const auto& rc = cfg.rcsWeapons[sel];
-    if (!rc.enabled) {
-        s_rcs.oldPunchX = s_rcs.oldPunchY = 0.f;
-        return;
-    }
-    if ((GetAsyncKeyState(VK_LBUTTON) & 0x8000) == 0) {
-        s_rcs.oldPunchX = s_rcs.oldPunchY = 0.f;
-        return;
-    }
-    const int shots = proc.Read<int>(localPawn + off::m_iShotsFired);
-    if (shots <= 1) {
-        s_rcs.oldPunchX = s_rcs.oldPunchY = 0.f;
-        return;
-    }
-    const float punchX = proc.Read<float>(localPawn + off::m_aimPunchAngle + 0);
-    const float punchY = proc.Read<float>(localPawn + off::m_aimPunchAngle + 4);
-    if (!std::isfinite(punchX) || !std::isfinite(punchY)) return;
-
-    // Punch angles are degrees; mouse counts = degrees / (sens * yaw).
-    const float sens = sensitivity > 0.f ? sensitivity : 1.f;
-    const float strY = rc.strengthY / 100.f;
-    const float strX = rc.strengthX / 100.f;
-    const float dx = (punchY - s_rcs.oldPunchY) * 2.f * strX;
-    const float dy = (punchX - s_rcs.oldPunchX) * 2.f * strY;
-    const int mx = (int)(dx / (sens * AimMath::kDefaultYaw));
-    const int my = (int)(-dy / (sens * AimMath::kDefaultYaw));
-
-    if (mx != 0 || my != 0) {
-        INPUT in{};
-        in.type = INPUT_MOUSE;
-        in.mi.dx = mx;
-        in.mi.dy = my;
-        in.mi.dwFlags = MOUSEEVENTF_MOVE;
-        SendInput(1, &in, sizeof(INPUT));
-    }
-    s_rcs.oldPunchX = punchX;
-    s_rcs.oldPunchY = punchY;
-}
 
 // -----------------------------------------------------------------------
 // World FX — rain / snow / sparks + kill burst
@@ -313,6 +263,8 @@ bool Init() {
     return true;
 }
 void Shutdown() {
+    g_esp.SetGlowTargets({});
+    g_esp.StopGlowWriter();
     Triggerbot::Shutdown();
     g_renderer.Destroy();
     g_proc.Close();
@@ -353,6 +305,8 @@ int main() {
                 continue;
             }
         } else if (!g_proc.IsAttached()) {
+            g_esp.SetGlowTargets({});
+            g_esp.StopGlowWriter();
             g_proc.Close(); g_clientBase = 0; g_clientSize = 0; attached = false; Log("cs2 lost");
             continue;
         }
@@ -367,9 +321,21 @@ int main() {
 
         Silenzio::OverlayConfig& rc = g_renderer.cfg;
         // Triggered weapon follows the profile selected in the UI (by design).
-        rc.triggerMaster = (rc.triggerSelected >= 0 &&
-                            rc.triggerSelected < Silenzio::OverlayConfig::kTrigWeaponCount)
-                           ? rc.triggerWeapons[rc.triggerSelected].enabled : false;
+        rc.triggerMaster = (rc.weaponSelected >= 0 &&
+                            rc.weaponSelected < Silenzio::OverlayConfig::kWeaponCount)
+                           ? rc.triggerWeapons[rc.weaponSelected].enabled : false;
+
+        // OBS bypass: exclude the overlay from capture APIs (OBS/Game Bar). Applied only
+        // when the state actually changes so we never thrash the window styles.
+        {
+            static int lastObs = -1;
+            const int want = rc.obsBypass ? 1 : 0;
+            if (want != lastObs) {
+                lastObs = want;
+                SetWindowDisplayAffinity(g_renderer.Hwnd(),
+                    want ? WDA_EXCLUDEFROMCAPTURE : WDA_NONE);
+            }
+        }
 
         static auto lastMonitorCheck = clock::now() - std::chrono::seconds(2);
         if (now - lastMonitorCheck >= std::chrono::milliseconds(500)) {
@@ -377,13 +343,16 @@ int main() {
             FollowGameWindow(g_renderer.Hwnd());
         }
 
-        // Read view matrix first so the FOV circle matches the aim FOV on the same frame.
+        // Read the view matrix, scan entities, then project with that same matrix so
+        // ESP and combat share one consistent screen state for the frame.
         g_esp.RefreshViewMatrix(g_proc, g_clientBase, g_offs);
         EspConfig ecfg = MakeEspConfig(rc, g_esp.ViewMatrix(), g_renderer.Width());
 
         g_esp.Update(g_proc, g_clientBase, ecfg, g_offs);
-        // Sound ESP → temporary chams burst while an enemy steps. Routed through
-        // UpdateChams so the glow is still reverted once the burst ends.
+        g_esp.ProjectToScreen(g_renderer.Width(), g_renderer.Height());
+
+        // Chams run through the glow writer (the game clears the glow type in ~1 ms).
+        // Sound ESP can also flash chams while an enemy steps.
         EspConfig ecfgChams = ecfg;
         if (ecfg.soundEsp && ecfg.soundEspChamsBurst && rc.chamsEnabled) {
             for (const auto& p : g_esp.Players())
@@ -392,12 +361,13 @@ int main() {
                     break;
                 }
         }
-        UpdateChams(g_esp, g_proc, g_clientBase, ecfgChams, g_offs);
+        UpdateChams(g_esp, ecfgChams);
         UpdateRadar(g_esp, g_proc, g_clientBase, rc, g_offs);
         UpdateNoFlash(g_proc, g_esp.LocalPawn(), rc);
 
         // Triggerbot injects LMB: only ever run it while CS2 is the foreground window.
-        if (cs2Fg) Triggerbot::Update(rc, g_esp, g_renderer.Width(), g_renderer.Height(), dt);
+        if (cs2Fg) Triggerbot::Update(rc, g_esp, g_proc, g_clientBase,
+                                      g_renderer.Width(), g_renderer.Height(), dt);
         else Triggerbot::Shutdown();
 
         if (rc.spectatorList)
@@ -413,19 +383,14 @@ int main() {
 
         if (cs2Fg) {
             const float sens = GameState::ReadSensitivity(g_proc, g_clientBase);
+            const float fovAdj = GameState::ReadFovAdjust(g_proc, g_esp.LocalPawn());
             const bool flashed = GameState::ReadLocalFlashed(g_proc, g_esp.LocalPawn());
-            Aimbot::Run(g_esp, rc, g_renderer.Width(), g_renderer.Height(), sens, flashed);
-            RunRcsExternal(g_proc, g_esp.LocalPawn(), rc, sens);
+            Aimbot::Run(g_esp, rc, g_proc, g_renderer.Width(), g_renderer.Height(),
+                        sens, fovAdj, flashed);
         }
-
-        // zero-lag: re-read matrix and project right before drawing
-        g_esp.RefreshViewMatrix(g_proc, g_clientBase, g_offs);
-        g_esp.ProjectToScreen(g_renderer.Width(), g_renderer.Height());
 
         UpdateHitDetection(g_esp);
         UpdateMovement(rc, dt, cs2Fg);
-
-        ecfg = MakeEspConfig(rc, g_esp.ViewMatrix(), g_renderer.Width());
 
         g_renderer.BeginFrame();
         ImDrawList* draw = ImGui::GetBackgroundDrawList();

@@ -1,16 +1,25 @@
 #pragma once
 // Silenzio Triggerbot — external pulse fire.
-// Uses the same hit volumes as the aimbot (AimMath), the weapon profile selected in the
-// UI (cfg.triggerSelected), and a per-weapon before/after delay.
+//
+// Target detection has two paths:
+//   1. m_iIDEntIndex: the pawn the game itself has under the crosshair (authoritative,
+//      used when the offset is known for this build).
+//   2. Crosshair hit volumes from AimMath, evaluated per player (fallback).
+//
+// Hard rule: the target must be visible (EspSystem::Player::visible). A triggerbot that
+// fires through walls is not a feature of this build.
 
 #include <Windows.h>
 #include <cmath>
 #include <cstdlib>
 #include <algorithm>
+#include <chrono>
+#include <random>
 
 #include "ESP/ESP.h"
 #include "Gui/Gui.h"
 #include "AimMath.h"
+#include "Misc/GameState.h"
 
 namespace Triggerbot {
 
@@ -20,9 +29,15 @@ struct State {
     bool  firing     = false;
     float delayTimer = 0.f;
     float cooldown   = 0.f;
+    float stickyLeft = 0.f;
 };
 
 inline State g_state;
+
+inline std::mt19937& Rng() {
+    static std::mt19937 gen{ std::random_device{}() };
+    return gen;
+}
 
 inline void Fire(bool down) {
     INPUT inp{};
@@ -31,7 +46,7 @@ inline void Fire(bool down) {
     SendInput(1, &inp, sizeof(INPUT));
 }
 
-// True when the crosshair is inside one of the enabled hit volumes of any enemy.
+// True when the crosshair is inside one of the enabled hit volumes of a visible enemy.
 inline bool CrosshairOnTarget(const Silenzio::EspSystem& esp,
                               int hitboxMask,
                               int W, int H) {
@@ -45,6 +60,7 @@ inline bool CrosshairOnTarget(const Silenzio::EspSystem& esp,
 
     for (const auto& p : esp.Players()) {
         if (!p.valid || !p.onScreen || p.health <= 0) continue;
+        if (!p.visible) continue;
 
         BoneSample bones[kBones];
         for (int i = 0; i < kBones; ++i) {
@@ -71,21 +87,56 @@ inline bool CrosshairOnTarget(const Silenzio::EspSystem& esp,
     return false;
 }
 
+// Resolves the pawn the game reports under the crosshair and checks it is a visible enemy.
+// Returns false when the offset is unknown for this build (caller then uses geometry).
+inline bool GameTargetValid(const Silenzio::Memory::Process& proc,
+                            const Silenzio::EspSystem& esp,
+                            uintptr_t entityList,
+                            uintptr_t localPawn,
+                            int localTeam) {
+    if constexpr (!Silenzio::bo::IsSet(Silenzio::bo::m_iIDEntIndex)) {
+        (void)proc; (void)esp; (void)entityList; (void)localPawn; (void)localTeam;
+        return false;
+    } else {
+        uint32_t handle = 0;
+        if (!proc.Read(localPawn + Silenzio::bo::m_iIDEntIndex, handle)) return false;
+        if (!handle || handle == 0xFFFFFFFFu) return false;
+
+        const uintptr_t target = Silenzio::GameState::ResolveHandle(proc, entityList, handle);
+        if (!target) return false;
+
+        int health = 0;
+        if (!proc.Read(target + Silenzio::bo::m_iHealth, health) || health <= 0) return false;
+
+        uint8_t team = 0;
+        if (proc.Read(target + Silenzio::bo::m_iTeamNum, team) &&
+            localTeam != 0 && static_cast<int>(team) == localTeam)
+            return false;
+
+        for (const auto& p : esp.Players()) {
+            if (p.pawn == target) return p.valid && p.visible && p.health > 0;
+        }
+        return false;
+    }
+}
+
 inline void Update(const Silenzio::OverlayConfig& cfg,
                    const Silenzio::EspSystem& esp,
+                   const Silenzio::Memory::Process& proc,
+                   uintptr_t clientBase,
                    int W, int H, float dt)
 {
     g_enabled = cfg.triggerMaster;
 
     if (!cfg.triggerMaster) {
         if (g_state.firing) { Fire(false); g_state.firing = false; }
-        g_state.delayTimer = g_state.cooldown = 0.f;
+        g_state.delayTimer = g_state.cooldown = g_state.stickyLeft = 0.f;
         return;
     }
 
     if (!(GetAsyncKeyState(cfg.triggerKey) & 0x8000)) {
         if (g_state.firing) { Fire(false); g_state.firing = false; }
-        g_state.delayTimer = 0.f;
+        g_state.delayTimer = g_state.stickyLeft = 0.f;
         return;
     }
 
@@ -97,14 +148,37 @@ inline void Update(const Silenzio::OverlayConfig& cfg,
 
     float delayBefore = 30.f;
     float delayAfter  = 50.f;
-    if (cfg.triggerSelected >= 0 && cfg.triggerSelected < Silenzio::OverlayConfig::kTrigWeaponCount) {
-        const auto& w = cfg.triggerWeapons[cfg.triggerSelected];
+    bool  useAim      = false;
+    bool  sticky      = false;
+    if (cfg.weaponSelected >= 0 && cfg.weaponSelected < Silenzio::OverlayConfig::kTrigWeaponCount) {
+        const auto& w = cfg.triggerWeapons[cfg.weaponSelected];
         if (w.delayBeforeMs > 0.f) delayBefore = w.delayBeforeMs;
         if (w.delayAfterMs > 0.f) delayAfter = w.delayAfterMs;
+        useAim = w.useAim;
+        sticky = w.sticky;
     }
     if (delayAfter < 40.f) delayAfter = 40.f;
 
-    const bool onTarget = CrosshairOnTarget(esp, cfg.triggerHitboxMask, W, H);
+    const int mask = useAim ? cfg.aimbotHitboxMask : cfg.triggerHitboxMask;
+
+    // Visibility-gated detection: engine crosshair target first, geometry as fallback.
+    bool onTarget = false;
+    {
+        uintptr_t entityList = 0;
+        if (clientBase && Silenzio::bo::IsSet(Silenzio::bo::dwEntityList))
+            entityList = proc.Read<uintptr_t>(clientBase + Silenzio::bo::dwEntityList);
+        if (entityList && esp.LocalPawn())
+            onTarget = GameTargetValid(proc, esp, entityList, esp.LocalPawn(), esp.LocalTeam());
+        if (!onTarget) onTarget = CrosshairOnTarget(esp, mask, W, H);
+    }
+
+    // Sticky keeps the last confirmed target alive briefly so micro-jitter under the
+    // crosshair does not break a spray.
+    if (onTarget) g_state.stickyLeft = sticky ? 0.09f : 0.f;
+    else if (g_state.stickyLeft > 0.f) {
+        g_state.stickyLeft = (std::max)(0.f, g_state.stickyLeft - dt);
+        if (g_state.stickyLeft > 0.f) onTarget = true;
+    }
 
     if (onTarget) {
         if (!g_state.firing) {
@@ -115,7 +189,8 @@ inline void Update(const Silenzio::OverlayConfig& cfg,
 
             Fire(true);
             g_state.firing = true;
-            g_state.delayTimer = 0.025f + (rand() % 21) * 0.001f;
+            std::uniform_int_distribution<int> spread(18, 42);
+            g_state.delayTimer = spread(Rng()) * 0.001f;
         } else {
             g_state.delayTimer -= dt;
             if (g_state.delayTimer <= 0.f) {

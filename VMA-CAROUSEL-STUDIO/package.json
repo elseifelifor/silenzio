@@ -1,0 +1,20 @@
+{
+  "name": "vma-carousel-studio",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Локальная студия для создания, редактирования и экспорта Instagram-каруселей Yellow Croco / VMA Lab",
+  "type": "module",
+  "scripts": {
+    "studio": "node src/editor/server.js",
+    "render": "node scripts/render.js",
+    "validate": "node scripts/validate.js",
+    "export": "node scripts/render.js --export",
+    "contact": "node scripts/contact.js",
+    "audit": "node scripts/validate.js"
+  },
+  "dependencies": {
+    "archiver": "^7.0.1",
+    "playwright": "^1.66.0",
+    "sharp": "^0.35.6"
+  }
+}

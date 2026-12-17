@@ -72,22 +72,49 @@ inline EspConfig MakeEspConfig(const OverlayConfig& rc, const Matrix4x4& vm, int
     ec.soundEspMaxDist    = rc.soundEspMaxDist;
     ec.soundEspMinSpeed   = rc.soundEspMinSpeed;
     ec.soundEspRadius     = rc.soundEspRadius;
+    ec.soundEspDuration   = rc.soundEspDuration;
+    ec.soundEspThickness  = rc.soundEspThickness;
+    ec.soundEspRingCount  = rc.soundEspRingCount;
+    ec.soundEspFill       = rc.soundEspFill;
     for (int i = 0; i < 4; ++i) ec.soundEspColor[i] = rc.soundEspColor[i];
     return ec;
 }
 
-// Writes glow only for live enemies; reverts everything when chams turns off.
-inline void UpdateChams(const EspSystem& esp, const Memory::Process& proc,
-                        uintptr_t clientBase, const EspConfig& ecfg,
-                        const Offsets& offs) {
+// Chams: the game clears m_iGlowType within ~1 ms, so the glow is re-applied by the
+// writer thread from the target list built here each frame.
+inline void UpdateChams(EspSystem& esp, const EspConfig& ecfg) {
     static bool chamsWasOn = false;
-    if (ecfg.showChams) {
-        esp.ApplyChams(proc, clientBase, ecfg, offs);
-        chamsWasOn = true;
-    } else if (chamsWasOn) {
-        esp.ClearGlow(proc, clientBase, offs);
-        chamsWasOn = false;
+    if (!ecfg.showChams) {
+        if (chamsWasOn) {
+            esp.SetGlowTargets({});
+            chamsWasOn = false;
+        }
+        return;
     }
+
+    auto typeForStyle = [](int style) -> int { return (style == 2) ? 1 : 3; };
+    std::vector<GlowTarget> targets;
+    targets.reserve(16);
+    for (const auto& p : esp.Players()) {
+        if (!p.valid || p.health <= 0 || !p.pawn) continue;
+        const bool visible = p.visible;
+        const int  style   = visible ? ecfg.chamsMode : ecfg.chamsOccMode;
+        const float* col   = visible ? ecfg.chamsColor : ecfg.chamsOccColor;
+        float boost = 1.f;
+        if (style == 3)      boost = 1.15f;
+        else if (style == 4) boost = 1.05f;
+        else if (style == 1) boost = 0.92f;
+        GlowTarget t;
+        t.pawn = p.pawn;
+        t.type = typeForStyle(style);
+        t.r = (std::min)(1.f, col[0] * boost);
+        t.g = (std::min)(1.f, col[1] * boost);
+        t.b = (std::min)(1.f, col[2] * boost);
+        t.a = (col[3] > 0.f && col[3] <= 1.f) ? col[3] : 1.f;
+        targets.push_back(t);
+    }
+    esp.SetGlowTargets(targets);
+    chamsWasOn = true;
 }
 
 // Radar: set m_bSpotted on enemies while on, clear once when it turns off.

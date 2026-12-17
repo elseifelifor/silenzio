@@ -1,0 +1,185 @@
+/* ============================================================
+   VMA Carousel Studio — базовые стили слайда
+   Все размеры и цвета приходят из design-tokens.json через :root
+   ============================================================ */
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body { background: #000; }
+
+body.render-body {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+.slide {
+  position: relative;
+  overflow: hidden;
+  width: var(--cw);
+  height: var(--ch);
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: var(--fs-body);
+  line-height: 1.4;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: geometricPrecision;
+  font-kerning: normal;
+  isolation: isolate;
+}
+
+/* --- Форматы --- */
+.format-4x5  { --cw: 1080px; --ch: 1350px; --m: 72px; --pad-top: 72px;  --pad-bottom: 72px;  --fs-display: 118px; --fs-h1: 92px;  --fs-h2: 62px; --fs-h3: 40px; --fs-lead: 42px; --fs-body: 36px; --fs-small: 28px; --fs-label: 24px; --fs-stat: 216px; --fs-quote: 66px; --gap: 28px; --radius: 18px; --radius-lg: 28px; }
+.format-1x1  { --cw: 1080px; --ch: 1080px; --m: 64px; --pad-top: 64px;  --pad-bottom: 64px;  --fs-display: 94px;  --fs-h1: 76px;  --fs-h2: 54px; --fs-h3: 38px; --fs-lead: 38px; --fs-body: 33px; --fs-small: 26px; --fs-label: 22px; --fs-stat: 168px; --fs-quote: 54px; --gap: 22px; --radius: 16px; --radius-lg: 24px; }
+.format-9x16 { --cw: 1080px; --ch: 1920px; --m: 80px; --pad-top: 150px; --pad-bottom: 220px; --fs-display: 136px; --fs-h1: 108px; --fs-h2: 72px; --fs-h3: 46px; --fs-lead: 48px; --fs-body: 40px; --fs-small: 30px; --fs-label: 26px; --fs-stat: 260px; --fs-quote: 78px; --gap: 32px; --radius: 20px; --radius-lg: 32px; }
+
+.slide-inner {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  padding: var(--pad-top) var(--m) var(--pad-bottom);
+  z-index: 2;
+}
+
+.tpl {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  position: relative;
+}
+
+/* --- Типографика --- */
+.eyebrow {
+  font-family: var(--font-mono);
+  font-size: var(--fs-label);
+  font-weight: 500;
+  letter-spacing: var(--eyebrow-tracking);
+  text-transform: uppercase;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+}
+.eyebrow::before {
+  content: '';
+  width: 28px;
+  height: 3px;
+  background: var(--accent);
+  border-radius: 2px;
+  flex: none;
+}
+.slide h1, .slide h2, .slide h3 {
+  font-family: var(--font-display);
+  font-weight: var(--fw-display);
+  letter-spacing: var(--title-tracking);
+  text-wrap: balance;
+}
+.slide em.accent {
+  font-style: var(--display-italic);
+  color: var(--accent);
+}
+.slide p { text-wrap: pretty; }
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: calc(var(--fs-label) * 0.92);
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 10px 18px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+  white-space: nowrap;
+}
+
+/* --- Подвал слайда --- */
+.slide-footer {
+  margin-top: var(--gap);
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  font-family: var(--font-mono);
+  font-size: calc(var(--fs-label) * 0.9);
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+  flex: none;
+}
+.slide-footer .brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  white-space: nowrap;
+}
+.slide-footer .brand::before {
+  content: '';
+  width: 10px;
+  height: 10px;
+  background: var(--accent);
+  flex: none;
+}
+.slide-footer .brand i { font-style: normal; color: var(--accent); }
+.slide-footer .page { white-space: nowrap; }
+
+/* --- Бейдж черновика / заглушки --- */
+.draft-badge {
+  position: absolute;
+  top: 24px;
+  right: 24px;
+  z-index: 9;
+  font-family: var(--font-mono);
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: #E5484D;
+  color: #fff;
+  white-space: nowrap;
+}
+.format-9x16 .draft-badge { top: 60px; right: 40px; }
+
+/* --- Декоративное зерно (направления A и C) --- */
+.grain {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  opacity: 0.5;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='240' height='240'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix type='saturate' values='0'/></filter><rect width='240' height='240' filter='url(%23n)' opacity='0.16'/></svg>");
+  mix-blend-mode: overlay;
+}
+.dir-swiss-light .grain { display: none; }
+
+/* --- Направление A · Premium Editorial --- */
+.dir-editorial-dark { background: radial-gradient(120% 90% at 100% 0%, var(--bg2) 0%, var(--bg) 58%); }
+.dir-editorial-dark em.accent { font-style: italic; }
+.dir-editorial-dark .chip { background: rgba(244,239,228,0.05); }
+
+/* --- Направление B · Swiss Paper --- */
+.dir-swiss-light { background: var(--bg); }
+.dir-swiss-light .eyebrow { color: var(--ink); }
+.dir-swiss-light .chip { background: transparent; border-color: var(--ink); color: var(--ink); }
+.dir-swiss-light .slide-footer { color: var(--ink); border-top-color: var(--ink); }
+
+/* --- Направление C · Neon Tech --- */
+.dir-neon-tech {
+  background:
+    radial-gradient(70% 55% at 100% 0%, rgba(91,228,255,0.13) 0%, transparent 60%),
+    radial-gradient(60% 50% at 0% 100%, rgba(200,245,96,0.10) 0%, transparent 60%),
+    var(--bg);
+}
+.dir-neon-tech .chip { background: rgba(238,242,255,0.05); }

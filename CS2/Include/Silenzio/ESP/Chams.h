@@ -1,5 +1,5 @@
 #pragma once
-// Chams.h — external CS2 chams via CGlowProperty memory writes (see EspSystem::ApplyChams).
+// Chams.h — external CS2 chams via CGlowProperty memory writes (see EspSystem glow writer).
 // InitDeviceObjects kept for linker / future overlay material path.
 // Live path: glow type 3 = solid mesh fill, type 1 = outline only. No flash.
 

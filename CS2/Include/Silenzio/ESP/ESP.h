@@ -4,8 +4,11 @@
 // Every build-dependent value lives in Config/BuildOffsets.h (`off` is an alias of it).
 
 #include <windows.h>
+#include <atomic>
 #include <cstdint>
 #include <cmath>
+#include <mutex>
+#include <thread>
 #include <vector>
 #include <imgui.h>
 #include "Silenzio/Memory/Memory.h"
@@ -22,6 +25,7 @@ struct Matrix4x4  { float m[4][4]; };  // row-major, row3 = projection row (W)
 
 struct Player {
     bool  valid    = false;
+    int   slot     = -1;    // controller index 1..64, stable while connected
     int   health   = 0;
     int   team     = 0;
     uintptr_t pawn = 0;
@@ -41,6 +45,10 @@ struct Player {
     float boneSy[kMaxBones]{};
     bool  boneOk[kMaxBones]{};
     bool  hasBones = false;
+    // Visibility: true when the local player can actually see this pawn.
+    // Derived from EntitySpottedState_t::m_bSpottedByMask (per-player bitmask), which is
+    // the only visibility signal CS2 exposes externally. Combat features gate on this.
+    bool  visible  = false;
     bool  spotted  = true;
     // movement (Sound ESP)
     float speed     = 0.f;
@@ -55,6 +63,14 @@ struct WorldItem {
     float sx = 0.f, sy = 0.f;
     float boxW = 0.f, boxH = 0.f;
     bool  onScreen = false;
+};
+
+// One enemy pawn the glow writer keeps lit. Colour and glow type are resolved by
+// the main thread per frame from spotted state (visible / through-walls style).
+struct GlowTarget {
+    uintptr_t pawn = 0;
+    int   type = 3;   // 1 = outline, 3 = solid fill
+    float r = 1.f, g = 0.2f, b = 0.2f, a = 1.f;
 };
 
 struct EspConfig {
@@ -89,17 +105,26 @@ struct EspConfig {
     bool  showWeaponName  = true;
     float weaponWorldColor[4] = { 0.95f, 0.75f, 0.20f, 1.f };
 
-    // Sound ESP (filled from OverlayConfig)
+    // Sound ESP — ground ring at the enemy's feet, built in world space.
     bool  soundEsp           = false;
     bool  soundEspChamsBurst = true;
     float soundEspColor[4]   = { 0.25f, 0.85f, 1.00f, 0.85f };
-    float soundEspMaxDist    = 1200.f;
-    float soundEspMinSpeed   = 40.f;
-    float soundEspRadius     = 28.f;
+    float soundEspMaxDist    = 1200.f; // game units
+    float soundEspMinSpeed   = 40.f;   // units/s to count as a step
+    float soundEspRadius     = 26.f;   // ring radius, game units
+    float soundEspDuration   = 0.85f;  // ring lifetime, seconds
+    float soundEspThickness  = 2.0f;   // ring line width, px
+    int   soundEspRingCount  = 2;      // rings per footstep (1..3)
+    bool  soundEspFill       = false;  // soft disc under the ring
 };
 
 class EspSystem {
 public:
+    EspSystem() = default;
+    ~EspSystem() { StopGlowWriter(); }
+
+    EspSystem(const EspSystem&)            = delete;
+    EspSystem& operator=(const EspSystem&) = delete;
     void Update(const Memory::Process& proc,
                 uintptr_t clientBase,
                 const EspConfig& cfg,
@@ -116,15 +141,16 @@ public:
               int screenW, int screenH,
               const EspConfig& cfg) const;
 
-    void ApplyChams(const Memory::Process& proc,
-                    uintptr_t clientBase,
-                    const EspConfig& cfg,
-                    const Offsets& offs) const;
+    // Glow writer thread: the game resets m_iGlowType within ~1 ms, so writing once
+    // per frame leaves the mesh dark. This thread re-applies the current targets at
+    // ~1 kHz while chams are on and restores the original values when they turn off.
+    void StartGlowWriter(const Memory::Process& proc,
+                         uintptr_t clientBase,
+                         const Offsets& offs);
+    void SetGlowTargets(const std::vector<GlowTarget>& targets);
+    void StopGlowWriter();
 
-    // Reverts what ApplyChams / the radar wrote. Call when a feature turns off.
-    void ClearGlow(const Memory::Process& proc,
-                   uintptr_t clientBase,
-                   const Offsets& offs) const;
+    // Clears the radar write. Call when the radar turns off.
     void ClearSpotted(const Memory::Process& proc,
                       uintptr_t clientBase,
                       const Offsets& offs) const;
@@ -145,6 +171,7 @@ private:
                        int W, int H) const;
 
     void DrawBox      (ImDrawList* dl, const Player& p, ImU32 col) const;
+    void DrawSoundEsp (ImDrawList* dl, int W, int H, const EspConfig& cfg) const;
     void DrawHealthBar(ImDrawList* dl, const Player& p) const;
     void DrawName     (ImDrawList* dl, const Player& p) const;
     void DrawSnapline (ImDrawList* dl, const Player& p, int W, int H, ImU32 col) const;
@@ -159,6 +186,14 @@ private:
     uintptr_t              localPawn_  = 0;
     int                    localTeam_  = 0;
     Vec3                   localOrigin_{};
+
+    // glow writer state (targets owned by the main thread, writer copies under lock)
+    std::thread        glowThread_;
+    std::atomic<bool>  glowRun_{ false };
+    std::atomic<bool>  glowOn_{ false };
+    std::mutex         glowMutex_;
+    std::vector<GlowTarget> glowTargets_;
+    HANDLE             glowHandle_    = nullptr; // borrowed from Memory::Process
 };
 
 } // namespace Silenzio

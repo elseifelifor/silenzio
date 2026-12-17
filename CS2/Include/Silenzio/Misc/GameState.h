@@ -133,6 +133,15 @@ inline bool ReadLocalFlashed(const Memory::Process& proc, uintptr_t localPawn) {
     return std::isfinite(d) && d > 0.5f && d < 60.f;
 }
 
+// Scope/FOV sensitivity factor (m_flFOVSensitivityAdjust). 1.0 when unavailable.
+inline float ReadFovAdjust(const Memory::Process& proc, uintptr_t localPawn) {
+    if (!PlausiblePtr(localPawn) || !bo::IsSet(bo::m_flFOVSensitivityAdjust)) return 1.f;
+    float f = 0.f;
+    if (!ReadChecked(proc, localPawn + bo::m_flFOVSensitivityAdjust, f)) return 1.f;
+    if (!(f > 0.01f && f < 10.f)) return 1.f;
+    return f;
+}
+
 // ---- map name ------------------------------------------------------------------------
 // "de_mirage" or "" on any failure. Lower-cased; path and extension stripped; only
 // [a-z0-9_-] accepted, 3..64 chars.

@@ -1,0 +1,133 @@
+{
+  "meta": {
+    "version": "0.1.0",
+    "status": "proposed",
+    "updated": "2026-12-17",
+    "note": "Черновые параметры до явного утверждения на этапе C. Палитры и шрифты трёх направлений этапа B."
+  },
+  "activeDirection": "editorial-dark",
+  "directions": {
+    "editorial-dark": {
+      "title": "A · Premium Editorial",
+      "description": "Глубокий графитовый фон, тёплый кремовый текст, золотисто-жёлтый акцент. Крупная антиква Playfair Display + чистый гротеск Manrope. Кинематографичные градиенты, тонкие линейки, сдержанный минимализм.",
+      "colors": {
+        "bg": "#0D1014",
+        "bg2": "#151B22",
+        "surface": "#161C23",
+        "surface2": "#1D242D",
+        "ink": "#F4EFE4",
+        "muted": "#A3A9AE",
+        "accent": "#F0BE4A",
+        "accent2": "#FFE3A1",
+        "accentInk": "#14110A",
+        "line": "rgba(244,239,228,0.16)",
+        "glow": "rgba(240,190,74,0.22)"
+      },
+      "fonts": {
+        "display": "'Playfair Display', Georgia, serif",
+        "body": "'Manrope', 'Segoe UI', sans-serif",
+        "mono": "'JetBrains Mono', Consolas, monospace"
+      },
+      "type": {
+        "displayWeight": 700,
+        "displayItalic": true,
+        "titleWeight": 700,
+        "titleTracking": "-0.02em",
+        "titleTransform": "none",
+        "eyebrowTracking": "0.18em",
+        "radius": "18px",
+        "radiusLg": "28px",
+        "sizeAdjust": { "display": 1, "h1": 1, "h2": 1, "h3": 1, "lead": 1, "body": 1, "small": 1, "label": 1, "stat": 1, "quote": 1 }
+      }
+    },
+    "swiss-light": {
+      "title": "B · Swiss Paper",
+      "description": "Тёплая бумажная подложка, графитовый текст, плоский жёлтый акцент. Геометрический Unbounded + Golos Text. Жёсткая модульная сетка, крупные цифры, плашки, без свечений.",
+      "colors": {
+        "bg": "#F2EEE4",
+        "bg2": "#E9E3D5",
+        "surface": "#E7E1D2",
+        "surface2": "#DDD5C2",
+        "ink": "#111214",
+        "muted": "#5E5B54",
+        "accent": "#F4C430",
+        "accent2": "#111214",
+        "accentInk": "#111214",
+        "line": "rgba(17,18,20,0.20)",
+        "glow": "rgba(244,196,48,0.38)"
+      },
+      "fonts": {
+        "display": "'Unbounded', 'Manrope', sans-serif",
+        "body": "'Golos Text', 'Manrope', sans-serif",
+        "mono": "'JetBrains Mono', Consolas, monospace"
+      },
+      "type": {
+        "displayWeight": 700,
+        "displayItalic": false,
+        "titleWeight": 700,
+        "titleTracking": "-0.03em",
+        "titleTransform": "none",
+        "eyebrowTracking": "0.16em",
+        "radius": "14px",
+        "radiusLg": "22px",
+        "sizeAdjust": { "display": 0.8, "h1": 0.8, "h2": 0.84, "h3": 0.92, "lead": 1, "body": 1, "small": 0.96, "label": 0.96, "stat": 0.76, "quote": 0.76 }
+      }
+    },
+    "neon-tech": {
+      "title": "C · Neon Tech",
+      "description": "Глубокий сине-чёрный фон, холодный белый текст, электрический лайм и циан. Unbounded + Manrope + JetBrains Mono. Световые ореолы, техно-сетка, моно-подписи.",
+      "colors": {
+        "bg": "#060912",
+        "bg2": "#0B1222",
+        "surface": "#0F1729",
+        "surface2": "#15203A",
+        "ink": "#EEF2FF",
+        "muted": "#8E9AB8",
+        "accent": "#C8F560",
+        "accent2": "#5BE4FF",
+        "accentInk": "#0A0F1A",
+        "line": "rgba(238,242,255,0.14)",
+        "glow": "rgba(91,228,255,0.22)"
+      },
+      "fonts": {
+        "display": "'Unbounded', 'Manrope', sans-serif",
+        "body": "'Manrope', 'Segoe UI', sans-serif",
+        "mono": "'JetBrains Mono', Consolas, monospace"
+      },
+      "type": {
+        "displayWeight": 700,
+        "displayItalic": false,
+        "titleWeight": 700,
+        "titleTracking": "-0.03em",
+        "titleTransform": "none",
+        "eyebrowTracking": "0.18em",
+        "radius": "18px",
+        "radiusLg": "26px",
+        "sizeAdjust": { "display": 0.84, "h1": 0.84, "h2": 0.88, "h3": 0.94, "lead": 1, "body": 1, "small": 0.96, "label": 0.96, "stat": 0.78, "quote": 0.82 }
+      }
+    }
+  },
+  "grid": {
+    "columns": 12,
+    "gutter": 24,
+    "base": 8,
+    "margin": 72
+  },
+  "formats": {
+    "4:5": {
+      "w": 1080, "h": 1350, "margin": 72, "padTop": 72, "padBottom": 72,
+      "display": 118, "h1": 92, "h2": 62, "h3": 40, "lead": 42, "body": 36, "small": 28, "label": 24,
+      "stat": 216, "quote": 66, "gap": 28, "radius": 18, "radiusLg": 28
+    },
+    "1:1": {
+      "w": 1080, "h": 1080, "margin": 64, "padTop": 64, "padBottom": 64,
+      "display": 94, "h1": 76, "h2": 54, "h3": 38, "lead": 38, "body": 33, "small": 26, "label": 22,
+      "stat": 168, "quote": 54, "gap": 22, "radius": 16, "radiusLg": 24
+    },
+    "9:16": {
+      "w": 1080, "h": 1920, "margin": 80, "padTop": 150, "padBottom": 220,
+      "display": 136, "h1": 108, "h2": 72, "h3": 46, "lead": 48, "body": 40, "small": 30, "label": 26,
+      "stat": 260, "quote": 78, "gap": 32, "radius": 20, "radiusLg": 32
+    }
+  }
+}

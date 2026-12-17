@@ -64,7 +64,6 @@ struct OverlayConfig {
     int   triggerKey = VK_XBUTTON1;
     bool  aimbotDrawFov = false;
     bool  aimbotDrawTarget = false;
-    bool  aimbotOnlyVisible = false;
     bool  aimbotFlashCheck = false;
     float aimbotFov     = 5.f;   // degrees, radius from the crosshair
     float aimbotSmooth  = 3.f;
@@ -72,7 +71,9 @@ struct OverlayConfig {
     int   aimbotHitboxMask = 1;  // 1=Head 2=Body 4=Legs 8=Arms
     float aimbotTargetSwitchDelay = 0.f;
 
-    // ---- Triggerbot ----
+    // ---- Weapon profiles (ONE shared selection for aim / trigger / recoil) ----
+    static constexpr int kWeaponCount = 12;
+    // 0 pistols 1 ak 2 famas 3 galil 4 m249 5 m4a4 6 negev 7 m4a1s 8 awp 9 ssg 10 mp9 11 nova
     struct TriggerWeaponCfg {
         bool  enabled      = false;
         bool  useAim       = false;
@@ -80,30 +81,32 @@ struct OverlayConfig {
         float delayBeforeMs= 0.f;
         float delayAfterMs = 50.f;
     };
-    static constexpr int kTrigWeaponCount = 12;
-    // 0 pistols 1 ak 2 famas 3 galil 4 m249 5 m4a4 6 negev 7 m4a1s 8 awp 9 ssg 10 mp9 11 nova
-    TriggerWeaponCfg triggerWeapons[kTrigWeaponCount]{};
-    int   triggerSelected      = 1;
-    bool  triggerMaster        = false; // mirrors triggerWeapons[triggerSelected].enabled
-    int   triggerHitboxMask    = 1;
-    TriggerWeaponCfg triggerClipboard{};
-    bool  triggerClipboardValid= false;
-
-    // ---- Recoil control (RCS) — per weapon ----
     struct RcsCfg {
         bool  enabled      = false;
         float strengthX    = 50.f;
         float strengthY    = 100.f;
+        int   startBullet  = 2;
     };
-    static constexpr int kRcsWeaponCount = 12;
-    RcsCfg rcsWeapons[kRcsWeaponCount]{};
-    int    rcsSelected = 1;
+    static constexpr int kTrigWeaponCount = kWeaponCount;
+    static constexpr int kRcsWeaponCount  = kWeaponCount;
+
+    TriggerWeaponCfg triggerWeapons[kWeaponCount]{};
+    RcsCfg           rcsWeapons[kWeaponCount]{};
+    bool             aimWeapons[kWeaponCount] = {
+        true, true, true, true, true, true, true, true, true, true, true, true
+    };
+    int   weaponSelected       = 1;
+    bool  triggerMaster        = false; // mirrors triggerWeapons[weaponSelected].enabled
+    int   triggerHitboxMask    = 1;
+    TriggerWeaponCfg triggerClipboard{};
+    bool  triggerClipboardValid= false;
 
     bool  bhop          = false;
     bool  autoStrafe    = false;
     bool  autoStop      = false;
     bool  radarHack     = false;
     bool  noFlash       = false;
+    bool  obsBypass     = false;
 
     // ---- Per-module binds (0 = always on when feature enabled) ----
     int   bindEsp       = 0;
@@ -125,13 +128,17 @@ struct OverlayConfig {
     float fxSparksColor[4] = { 1.00f, 0.70f, 0.25f, 0.85f };
     float fxKillColor[4]   = { 0.95f, 0.25f, 0.20f, 0.85f };
 
-    // Sound ESP — footprint pulse when enemy moves
+    // Sound ESP — world-space ground ring under the enemy's feet
     bool  soundEsp           = false;
     bool  soundEspChamsBurst = true;
     float soundEspColor[4]   = { 0.25f, 0.85f, 1.00f, 0.85f };
     float soundEspMaxDist    = 1200.f; // game units
     float soundEspMinSpeed   = 40.f;   // units/s to count as step
-    float soundEspRadius     = 28.f;   // base ring radius px
+    float soundEspRadius     = 26.f;   // ring radius, game units
+    float soundEspDuration   = 0.85f;  // ring lifetime, seconds
+    float soundEspThickness  = 2.0f;   // line width, px
+    int   soundEspRingCount  = 2;      // rings per footstep (1..3)
+    bool  soundEspFill       = false;  // soft disc under the ring
 
     // extra visuals
     bool  hitmarker         = true;
@@ -218,6 +225,10 @@ private:
     bool PassSearch(const char* label) const;
     bool CompactColorEdit(const char* label, float col[4]);
     bool ToggleRow(const char* label, bool* v, float* color = nullptr);
+    // Shared weapon picker used by the aimbot, trigger and recoil tabs. `enabledFlags`
+    // may be null; when present a dot marks weapons that already have a profile.
+    void WeaponPicker(const char* id, int* selected, bool ru,
+                      const bool* enabledFlags, float width);
 
     static LRESULT CALLBACK WndProc(HWND, UINT, WPARAM, LPARAM);
 

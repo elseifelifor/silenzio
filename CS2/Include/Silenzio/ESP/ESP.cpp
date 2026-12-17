@@ -20,6 +20,28 @@ bool  s_lastValid[128]{};
 float s_stepPhase[128]{};
 double s_qpcFreq = 0.0;
 
+// Sound ESP footsteps — a ring pool per slot, so overlapping steps never cut
+// each other off. Each entry is the world-time the ring was spawned.
+constexpr int kRingPool = 16;
+double s_ringStart[128][kRingPool];
+Vec3   s_ringPos[128][kRingPool];
+int    s_ringHead[128]{};
+float  s_stride[128]{};
+
+void SpawnStepRings(int slot, double now, int count, float duration, const Vec3& pos) {
+    if (slot < 0 || slot >= 128) return;
+    if (count < 1) count = 1;
+    if (count > 3) count = 3;
+    // Extra rings of the same step are staggered: ring i starts i * spacing later.
+    // They all share the footprint position so the burst expands from the same spot.
+    for (int i = 0; i < count; ++i) {
+        const int idx = s_ringHead[slot];
+        s_ringStart[slot][idx] = now + (double)i * (duration * 0.18);
+        s_ringPos[slot][idx] = pos;
+        s_ringHead[slot] = (s_ringHead[slot] + 1) % kRingPool;
+    }
+}
+
 double NowSec() {
     if (s_qpcFreq <= 0.0) {
         LARGE_INTEGER f; QueryPerformanceFrequency(&f);
@@ -252,6 +274,15 @@ void EspSystem::Update(const Memory::Process& proc,
     if (dtMove > 0.2f) dtMove = 0.016f;
     s_prevT = nowT;
 
+    // Turning Sound ESP off must drop pending footprints, otherwise stale rings
+    // would pop back in the moment it is re-enabled.
+    static bool s_soundEspWasOn = false;
+    if (s_soundEspWasOn && !cfg.soundEsp) {
+        for (int s = 0; s < 128; ++s)
+            for (int e = 0; e < kRingPool; ++e) s_ringStart[s][e] = 0.0;
+    }
+    s_soundEspWasOn = cfg.soundEsp;
+
     proc.Read(clientBase + offs.dwViewMatrix, viewMatrix_);
     localPawn_ = proc.Read<uintptr_t>(clientBase + offs.dwLocalPlayerPawn);
     if (!GameState::PlausiblePtr(localPawn_)) {
@@ -272,6 +303,30 @@ void EspSystem::Update(const Memory::Process& proc,
 
     const uintptr_t entityList = proc.Read<uintptr_t>(clientBase + offs.dwEntityList);
     if (!GameState::PlausiblePtr(entityList)) return;
+
+    // The spotted bitmask is indexed by controller slot, so resolve our own slot first.
+    int localIndex = -1;
+    for (int i = 1; i < 64; ++i) {
+        const uintptr_t controller = GameState::EntityByIndex(proc, entityList, i);
+        if (!controller) continue;
+        uint32_t h = 0;
+        if (!proc.Read(controller + bo::m_hPlayerPawn, h)) continue;
+        const uintptr_t p = GameState::ResolveHandle(proc, entityList, h);
+        if (p && p == localPawn_) { localIndex = i; break; }
+    }
+
+    uint64_t localMask = 0;
+    if (localIndex >= 0)
+        proc.Read(localPawn_ + bo::m_entitySpottedState + bo::m_bSpottedByMask, localMask);
+
+    // Bit N of the enemy mask = "spotted by the player at controller slot N".
+    auto SpottedBy = [localIndex](uint64_t enemyMask, uint64_t selfMask, int enemySlot) {
+        if (localIndex >= 0 && localIndex < 64 &&
+            (enemyMask & (uint64_t(1) << localIndex))) return true;
+        if (enemySlot >= 0 && enemySlot < 64 &&
+            (selfMask & (uint64_t(1) << enemySlot))) return true;
+        return false;
+    };
 
     for (int i = 1; i < 64; ++i) {
         const uintptr_t controller = GameState::EntityByIndex(proc, entityList, i);
@@ -312,6 +367,13 @@ void EspSystem::Update(const Memory::Process& proc,
         snprintf(pl.weapon, sizeof(pl.weapon), "%s", wname);
 
         pl.spotted = proc.Read<bool>(pawnPtr + bo::m_entitySpottedState + bo::m_bSpotted);
+        uint64_t enemyMask = 0;
+        proc.Read(pawnPtr + bo::m_entitySpottedState + bo::m_bSpottedByMask, enemyMask);
+        pl.slot = i;
+        pl.visible = SpottedBy(enemyMask, localMask, i);
+        // If our own controller slot could not be resolved the bitmask is unusable; fall
+        // back to the engine's global spotted flag so visibility still tracks the game.
+        if (localIndex < 0) pl.visible = pl.spotted;
 
         // feet: m_vOldOrigin is stable while walking; absOrigin can swim if offsets drift
         pl.origin = proc.Read<Vec3>(pawnPtr + bo::m_vOldOrigin);
@@ -344,19 +406,32 @@ void EspSystem::Update(const Memory::Process& proc,
         // velocity from last frame
         {
             const int slot = i & 127;
+            pl.slot = i;
             if (s_lastValid[slot]) {
                 const float dx = pl.origin.x - s_lastOrigin[slot][0];
                 const float dy = pl.origin.y - s_lastOrigin[slot][1];
+                const float dz = pl.origin.z - s_lastOrigin[slot][2];
                 const float dist = std::sqrt(dx*dx + dy*dy);
                 pl.speed = dist / dtMove;
-                pl.isMoving = pl.speed >= cfg.soundEspMinSpeed &&
-                              pl.distance * 39.37f <= cfg.soundEspMaxDist;
+                const bool inRange = pl.distance * 39.37f <= cfg.soundEspMaxDist;
+                pl.isMoving = pl.speed >= cfg.soundEspMinSpeed && inRange;
                 if (pl.isMoving) {
                     s_stepPhase[slot] = 1.f;
+                    // spawn a footprint every ~stride units of travel
+                    s_stride[slot] += dist;
+                    if (cfg.soundEsp && s_stride[slot] >= 58.f && fabsf(dz) < 30.f) {
+                        s_stride[slot] = 0.f;
+                        Vec3 pos = pl.origin;
+                        // use the foot/pelvis bone when available so the ring is on the ground
+                        if (pl.hasBones && pl.boneOk[4]) pos = pl.boneW[4];
+                        pos.z -= 2.f;
+                        SpawnStepRings(slot, nowT, cfg.soundEspRingCount, cfg.soundEspDuration, pos);
+                    }
                 } else {
                     s_stepPhase[slot] = (s_stepPhase[slot] > 0.f)
                         ? s_stepPhase[slot] - dtMove * 2.2f : 0.f;
                     if (s_stepPhase[slot] < 0.f) s_stepPhase[slot] = 0.f;
+                    s_stride[slot] = 0.f;
                 }
                 pl.stepPhase = s_stepPhase[slot];
             }
@@ -448,116 +523,180 @@ void EspSystem::Update(const Memory::Process& proc,
 }
 
 // ---------------------------------------------------------------------------
-// ApplyChams — solid mesh fill via CGlowProperty (type 3).
-// Styles: 0 flat / 1 shaded / 2 wire(outline) / 3 glow / 4 metallic
+// Glow writer — CS2 clears m_iGlowType on its own within ~1 ms, so a per-frame
+// write leaves the mesh dark most of the time. This thread re-applies the state
+// at ~1 kHz while chams are on, then restores the original values on turn-off.
 // ---------------------------------------------------------------------------
-void EspSystem::ApplyChams(const Memory::Process& proc,
-                           uintptr_t clientBase,
-                           const EspConfig& cfg,
-                           const Offsets& offs) const {
-    if (!cfg.showChams || !proc.IsAttached()) return;
+namespace {
 
-    const uintptr_t entityList = proc.Read<uintptr_t>(clientBase + offs.dwEntityList);
-    if (!GameState::PlausiblePtr(entityList)) return;
+struct GlowBackup {
+    uintptr_t pawn = 0;
+    int    type       = 0;
+    int    range      = 0;
+    int    rangeMin   = 0;
+    float  color[3]   = {};
+    uint8_t override_[4] = {};
+    uint8_t flashing  = 0;
+    float  glowTime   = 0.f;
+    float  startTime  = 0.f;
+    uint8_t eligible  = 0;
+    uint8_t active    = 0;
+    bool   saved      = false;
+};
 
-    auto styleToType = [](int style) -> int {
-        if (style == 2) return 1; // wire / outline
-        return 3;                 // solid fill
-    };
+std::vector<GlowBackup> g_glowBackup;
+std::mutex              g_glowBackupMutex;
 
-    for (int i = 1; i < 64; ++i) {
-        const uintptr_t controller = GameState::EntityByIndex(proc, entityList, i);
-        if (!controller) continue;
+void SaveGlowBackup(HANDLE h, uintptr_t pawn) {
+    {
+        // Keep the first snapshot: later passes would otherwise capture our own writes.
+        std::lock_guard<std::mutex> lock(g_glowBackupMutex);
+        for (const auto& e : g_glowBackup) if (e.pawn == pawn) return;
+    }
+    GlowBackup b;
+    b.pawn = pawn;
+    const uintptr_t g = pawn + bo::m_Glow;
+    SIZE_T n = 0;
+    ReadProcessMemory(h, (LPCVOID)(g + bo::glow_m_iGlowType),    &b.type,      4, &n);
+    ReadProcessMemory(h, (LPCVOID)(g + bo::glow_m_nGlowRange),   &b.range,     4, &n);
+    ReadProcessMemory(h, (LPCVOID)(g + bo::glow_m_nGlowRangeMin),&b.rangeMin,  4, &n);
+    ReadProcessMemory(h, (LPCVOID)(g + bo::glow_m_fGlowColor),   b.color,     12, &n);
+    ReadProcessMemory(h, (LPCVOID)(g + bo::glow_m_glowColorOverride), b.override_, 4, &n);
+    ReadProcessMemory(h, (LPCVOID)(g + bo::glow_m_bFlashing),    &b.flashing,  1, &n);
+    ReadProcessMemory(h, (LPCVOID)(g + bo::glow_m_flGlowTime),   &b.glowTime,  4, &n);
+    ReadProcessMemory(h, (LPCVOID)(g + bo::glow_m_flGlowStartTime), &b.startTime, 4, &n);
+    ReadProcessMemory(h, (LPCVOID)(g + bo::glow_m_bEligibleForScreenHighlight), &b.eligible, 1, &n);
+    ReadProcessMemory(h, (LPCVOID)(g + bo::glow_m_bActive),      &b.active,    1, &n);
+    b.saved = true;
 
-        uint32_t pawnHandle = 0;
-        if (!proc.Read(controller + bo::m_hPlayerPawn, pawnHandle)) continue;
-        if (!pawnHandle || pawnHandle == 0xFFFFFFFFu) continue;
+    std::lock_guard<std::mutex> lock(g_glowBackupMutex);
+    for (auto& e : g_glowBackup) if (e.pawn == pawn) { e = b; return; }
+    g_glowBackup.push_back(b);
+}
 
-        const uintptr_t pawnPtr = GameState::ResolveHandle(proc, entityList, pawnHandle);
-        if (!pawnPtr || pawnPtr == localPawn_) continue;
+void RestoreAllGlow(HANDLE h) {
+    std::lock_guard<std::mutex> lock(g_glowBackupMutex);
+    for (const auto& b : g_glowBackup) {
+        if (!b.saved) continue;
+        const uintptr_t g = b.pawn + bo::m_Glow;
+        SIZE_T n = 0;
+        WriteProcessMemory(h, (LPVOID)(g + bo::glow_m_iGlowType),     &b.type,      4, &n);
+        WriteProcessMemory(h, (LPVOID)(g + bo::glow_m_nGlowRange),    &b.range,     4, &n);
+        WriteProcessMemory(h, (LPVOID)(g + bo::glow_m_nGlowRangeMin), &b.rangeMin,  4, &n);
+        WriteProcessMemory(h, (LPVOID)(g + bo::glow_m_fGlowColor),    b.color,     12, &n);
+        WriteProcessMemory(h, (LPVOID)(g + bo::glow_m_glowColorOverride), b.override_, 4, &n);
+        WriteProcessMemory(h, (LPVOID)(g + bo::glow_m_bFlashing),     &b.flashing,  1, &n);
+        WriteProcessMemory(h, (LPVOID)(g + bo::glow_m_flGlowTime),    &b.glowTime,  4, &n);
+        WriteProcessMemory(h, (LPVOID)(g + bo::glow_m_flGlowStartTime), &b.startTime, 4, &n);
+        WriteProcessMemory(h, (LPVOID)(g + bo::glow_m_bEligibleForScreenHighlight), &b.eligible, 1, &n);
+        WriteProcessMemory(h, (LPVOID)(g + bo::glow_m_bActive),       &b.active,    1, &n);
+    }
+    g_glowBackup.clear();
+}
 
+// One pass over the active targets: write glow state, keep the backup fresh.
+// The struct fields 0x30..0x51 are written as one read-modify-write block so a
+// 1 kHz cadence stays cheap even with ten enemies.
+void WriteGlowPass(HANDLE h, const std::vector<GlowTarget>& targets) {
+    if (!h) return;
+    SIZE_T n = 0;
+    const int   range    = 99999;
+    const int   rangeMin = 0;
+    const uint8_t flashing = 0;
+    const float glowTime = 99999.f;
+    const float startTime = 0.f;
+    const uint8_t eligible = 1;
+    const uint8_t active   = 1;
+
+    constexpr SIZE_T kBlock = 0x28; // 0x30 .. 0x57
+    uint8_t block[kBlock];
+
+    for (const GlowTarget& t : targets) {
+        if (!t.pawn) continue;
         uint8_t life = 0xFF;
-        if (!ReadPlausible<uint8_t>(proc, pawnPtr + bo::m_lifeState, 0, 3, life)) continue;
-        if (life != 0) continue;
-
+        if (!ReadProcessMemory(h, (LPCVOID)(t.pawn + bo::m_lifeState), &life, 1, &n) || life != 0)
+            continue;
         int hp = 0;
-        if (!ReadPlausible<int>(proc, pawnPtr + bo::m_iHealth, 1, 100, hp)) continue;
+        if (!ReadProcessMemory(h, (LPCVOID)(t.pawn + bo::m_iHealth), &hp, 4, &n) ||
+            hp <= 0 || hp > 100) continue;
 
-        uint8_t teamByte = 0;
-        if (ReadPlausible<uint8_t>(proc, pawnPtr + bo::m_iTeamNum, 0, 3, teamByte) &&
-            localTeam_ != 0 && static_cast<int>(teamByte) == localTeam_)
+        SaveGlowBackup(h, t.pawn);
+
+        const uintptr_t gl = t.pawn + bo::m_Glow;
+        if (!ReadProcessMemory(h, (LPCVOID)(gl + bo::glow_m_iGlowType), block, kBlock, &n))
             continue;
 
-        const bool spotted = proc.Read<bool>(
-            pawnPtr + bo::m_entitySpottedState + bo::m_bSpotted);
+        auto put = [&](uintptr_t fieldOff, const void* src, SIZE_T size) {
+            memcpy(block + (fieldOff - bo::glow_m_iGlowType), src, size);
+        };
+        put(bo::glow_m_iGlowType,     &t.type,    4);
+        put(bo::glow_m_nGlowRange,    &range,     4);
+        put(bo::glow_m_nGlowRangeMin, &rangeMin,  4);
+        put(bo::glow_m_bFlashing,     &flashing,  1);
+        put(bo::glow_m_flGlowTime,    &glowTime,  4);
+        put(bo::glow_m_flGlowStartTime, &startTime, 4);
+        put(bo::glow_m_bEligibleForScreenHighlight, &eligible, 1);
+        put(bo::glow_m_bActive,       &active,    1);
 
-        const int   style    = spotted ? cfg.chamsMode : cfg.chamsOccMode;
-        const float* col     = spotted ? cfg.chamsColor : cfg.chamsOccColor;
-        const int   glowType = styleToType(style);
+        const uint8_t aByte = (uint8_t)((t.a > 0.f && t.a <= 1.f) ? t.a * 255.f : 255.f);
+        const uint8_t ovr[4] = { (uint8_t)(t.r * 255.f), (uint8_t)(t.g * 255.f),
+                                 (uint8_t)(t.b * 255.f), aByte };
+        put(bo::glow_m_glowColorOverride, ovr, 4);
 
-        float boost = 1.f;
-        if (style == 3)      boost = 1.15f;
-        else if (style == 4) boost = 1.05f;
-        else if (style == 1) boost = 0.92f;
-
-        float cr = (std::min)(1.f, col[0] * boost);
-        float cg = (std::min)(1.f, col[1] * boost);
-        float cb = (std::min)(1.f, col[2] * boost);
-
-        const uintptr_t glow = pawnPtr + bo::m_Glow;
-
-        proc.Write<bool>(glow + bo::glow_m_bFlashing,        false);
-        proc.Write<float>(glow + bo::glow_m_flGlowTime,      99999.f);
-        proc.Write<float>(glow + bo::glow_m_flGlowStartTime, 0.f);
-        proc.Write<int>(glow + bo::glow_m_iGlowType,     glowType);
-        proc.Write<int>(glow + bo::glow_m_iGlowTeam,     0);
-        proc.Write<int>(glow + bo::glow_m_nGlowRange,    99999);
-        proc.Write<int>(glow + bo::glow_m_nGlowRangeMin, 0);
-        proc.Write<bool>(glow + bo::glow_m_bEligibleForScreenHighlight, true);
-        proc.Write<uint8_t>(glow + bo::glow_m_bActive, 1);
-
-        proc.Write<float>(glow + bo::glow_m_fGlowColor + 0, cr);
-        proc.Write<float>(glow + bo::glow_m_fGlowColor + 4, cg);
-        proc.Write<float>(glow + bo::glow_m_fGlowColor + 8, cb);
-
-        const uint8_t a = static_cast<uint8_t>(
-            (col[3] > 0.f && col[3] <= 1.f) ? (col[3] * 255.f) : 255.f);
-        proc.Write<uint8_t>(glow + bo::glow_m_glowColorOverride + 0, (uint8_t)(cr * 255.f));
-        proc.Write<uint8_t>(glow + bo::glow_m_glowColorOverride + 1, (uint8_t)(cg * 255.f));
-        proc.Write<uint8_t>(glow + bo::glow_m_glowColorOverride + 2, (uint8_t)(cb * 255.f));
-        proc.Write<uint8_t>(glow + bo::glow_m_glowColorOverride + 3, a);
+        WriteProcessMemory(h, (LPVOID)(gl + bo::glow_m_iGlowType), block, kBlock, &n);
+        WriteProcessMemory(h, (LPVOID)(gl + bo::glow_m_fGlowColor),    &t.r, 4, &n);
+        WriteProcessMemory(h, (LPVOID)(gl + bo::glow_m_fGlowColor + 4), &t.g, 4, &n);
+        WriteProcessMemory(h, (LPVOID)(gl + bo::glow_m_fGlowColor + 8), &t.b, 4, &n);
     }
 }
 
-// ---------------------------------------------------------------------------
-// ClearGlow — reverts ApplyChams. Call once when chams turns off / on detach.
-// ---------------------------------------------------------------------------
-void EspSystem::ClearGlow(const Memory::Process& proc,
-                          uintptr_t clientBase,
-                          const Offsets& offs) const {
+} // namespace
+
+void EspSystem::StartGlowWriter(const Memory::Process& proc,
+                                uintptr_t clientBase,
+                                const Offsets& offs) {
+    if (glowThread_.joinable()) return;
     if (!proc.IsAttached() || !clientBase) return;
-    const uintptr_t entityList = proc.Read<uintptr_t>(clientBase + offs.dwEntityList);
-    if (!GameState::PlausiblePtr(entityList)) return;
 
-    for (int i = 1; i < 64; ++i) {
-        const uintptr_t controller = GameState::EntityByIndex(proc, entityList, i);
-        if (!controller) continue;
+    glowHandle_ = proc.Handle();
+    (void)offs;
+    glowRun_.store(true);
 
-        uint32_t pawnHandle = 0;
-        if (!proc.Read(controller + bo::m_hPlayerPawn, pawnHandle)) continue;
-        if (!pawnHandle || pawnHandle == 0xFFFFFFFFu) continue;
+    glowThread_ = std::thread([this]() {
+        std::vector<GlowTarget> local;
+        while (glowRun_.load()) {
+            if (!glowOn_.load()) {
+                if (!g_glowBackup.empty()) RestoreAllGlow(glowHandle_);
+                Sleep(15);
+                continue;
+            }
+            {
+                std::lock_guard<std::mutex> lock(glowMutex_);
+                local = glowTargets_;
+            }
+            if (!local.empty()) WriteGlowPass(glowHandle_, local);
+            // The game resets the type quickly; 1 ms keeps the mesh filled.
+            Sleep(1);
+        }
+        RestoreAllGlow(glowHandle_);
+    });
+}
 
-        const uintptr_t pawnPtr = GameState::ResolveHandle(proc, entityList, pawnHandle);
-        if (!pawnPtr || pawnPtr == localPawn_) continue;
+void EspSystem::SetGlowTargets(const std::vector<GlowTarget>& targets) {
+    std::lock_guard<std::mutex> lock(glowMutex_);
+    glowTargets_ = targets;
+    glowOn_.store(!targets.empty());
+}
 
-        const uintptr_t glow = pawnPtr + bo::m_Glow;
-        proc.Write<int>(glow + bo::glow_m_iGlowType, 0);
-        proc.Write<int>(glow + bo::glow_m_nGlowRange, 0);
-        proc.Write<int>(glow + bo::glow_m_nGlowRangeMin, 0);
-        proc.Write<bool>(glow + bo::glow_m_bEligibleForScreenHighlight, false);
-        proc.Write<uint8_t>(glow + bo::glow_m_bActive, 0);
-        proc.Write<uint8_t>(glow + bo::glow_m_glowColorOverride + 3, 0);
+void EspSystem::StopGlowWriter() {
+    glowOn_.store(false);
+    glowRun_.store(false);
+    if (glowThread_.joinable()) glowThread_.join();
+    {
+        std::lock_guard<std::mutex> lock(glowMutex_);
+        glowTargets_.clear();
     }
+    glowHandle_ = nullptr;
 }
 
 // ---------------------------------------------------------------------------
@@ -591,7 +730,12 @@ void EspSystem::ClearSpotted(const Memory::Process& proc,
 void EspSystem::Draw(ImDrawList* dl,
                      int W, int H,
                      const EspConfig& cfg) const {
-    if (!cfg.enabled || !dl) return;
+    if (!dl) return;
+
+    // Sound ESP has its own toggle/bind, so it draws even with the ESP master off.
+    if (cfg.soundEsp) DrawSoundEsp(dl, W, H, cfg);
+
+    if (!cfg.enabled) return;
 
     auto toU32 = [](const float c[4]) -> ImU32 {
         return IM_COL32((int)(c[0]*255.f), (int)(c[1]*255.f),
@@ -604,7 +748,7 @@ void EspSystem::Draw(ImDrawList* dl,
 
     for (const auto& p : players_) {
         if (!p.valid || !p.onScreen) continue;
-        if (cfg.onlyVisible && !p.spotted) continue;
+        if (cfg.onlyVisible && !p.visible) continue;
 
         if (cfg.showBox)      DrawBox(dl, p, colEsp);
         if (cfg.showHealth)   DrawHealthBar(dl, p);
@@ -642,32 +786,84 @@ void EspSystem::Draw(ImDrawList* dl,
         }
     }
 
-    if (cfg.soundEsp) {
-        for (const auto& p : players_) {
-            if (!p.valid || !p.onScreen) continue;
-            if (p.stepPhase <= 0.01f && !p.isMoving) continue;
-            float fx = p.hx;
-            float fy = p.hy + p.boxH;
-            if (p.hasBones && p.boneOk[13]) { fx = p.boneSx[13]; fy = p.boneSy[13]; }
-            else if (p.hasBones && p.boneOk[15]) { fx = p.boneSx[15]; fy = p.boneSy[15]; }
-            const float phase = p.isMoving ? 1.f : p.stepPhase;
-            for (int r = 0; r < 3; ++r) {
-                const float t = fmodf(phase + r * 0.33f, 1.f);
-                const float rad = cfg.soundEspRadius * (0.35f + t * 1.6f);
-                const float a = (1.f - t) * phase * cfg.soundEspColor[3];
-                const ImU32 col = IM_COL32(
-                    (int)(cfg.soundEspColor[0]*255),
-                    (int)(cfg.soundEspColor[1]*255),
-                    (int)(cfg.soundEspColor[2]*255),
-                    (int)(a * 220.f));
-                dl->AddCircle(ImVec2(fx, fy), rad, col, 48, 2.0f + (1.f-t));
+    if (cfg.soundEsp) DrawSoundEsp(dl, W, H, cfg);
+}
+// ---------------------------------------------------------------------------
+// DrawSoundEsp — ground ring at the enemy's feet, built in world space so it
+// stays flat under the player no matter how the camera turns.
+// ---------------------------------------------------------------------------
+void EspSystem::DrawSoundEsp(ImDrawList* dl, int W, int H,
+                             const EspConfig& cfg) const {
+    constexpr int kSegs = 40;
+    const float r = (cfg.soundEspRadius > 1.f) ? cfg.soundEspRadius : 26.f;
+    const float dur = (cfg.soundEspDuration > 0.05f) ? cfg.soundEspDuration : 0.85f;
+    const float thick = (cfg.soundEspThickness > 0.1f) ? cfg.soundEspThickness : 2.f;
+    const float maxDistU = cfg.soundEspMaxDist;
+    const double now = NowSec();
+
+    const int cr = (int)(cfg.soundEspColor[0] * 255.f);
+    const int cg = (int)(cfg.soundEspColor[1] * 255.f);
+    const int cb = (int)(cfg.soundEspColor[2] * 255.f);
+    const float baseA = cfg.soundEspColor[3];
+
+    ImVec2 ring[kSegs];
+    bool   ok[kSegs];
+
+    for (const auto& p : players_) {
+        if (!p.valid || p.slot < 0 || p.slot >= 128) continue;
+        if (p.distance * 39.37f > maxDistU) continue;
+
+        // Rings expand from the spot where the step happened (not from the moving feet).
+        auto drawRing = [&](const Vec3& c, float rad, float a) {
+            if (a <= 0.01f) return;
+            int okN = 0;
+            for (int s = 0; s < kSegs; ++s) {
+                const float ang = (float)s * (6.2831853f / kSegs);
+                const Vec3 wp = { c.x + cosf(ang) * rad, c.y + sinf(ang) * rad, c.z };
+                ok[s] = WorldToScreen(viewMatrix_, wp, ring[s].x, ring[s].y, W, H);
+                if (ok[s]) ++okN;
             }
-            dl->AddCircleFilled(ImVec2(fx, fy), 4.f + phase * 3.f,
-                IM_COL32(
-                    (int)(cfg.soundEspColor[0]*255),
-                    (int)(cfg.soundEspColor[1]*255),
-                    (int)(cfg.soundEspColor[2]*255),
-                    (int)(phase * 120.f)), 16);
+            if (okN < 3) return;
+
+            if (cfg.soundEspFill) {
+                float csx, csy;
+                if (WorldToScreen(viewMatrix_, c, csx, csy, W, H)) {
+                    const ImVec2 cs(csx, csy);
+                    const ImU32 fillCol = IM_COL32(cr, cg, cb, (int)(a * 90.f));
+                    for (int s = 0; s < kSegs; ++s) {
+                        const int n = (s + 1) % kSegs;
+                        if (!ok[s] || !ok[n]) continue;
+                        dl->AddTriangleFilled(cs, ring[s], ring[n], fillCol);
+                    }
+                }
+            }
+            const ImU32 col   = IM_COL32(cr, cg, cb, (int)(a * 255.f));
+            const ImU32 shade = IM_COL32(0, 0, 0, (int)(a * 120.f));
+            for (int s = 0; s < kSegs; ++s) {
+                const int n = (s + 1) % kSegs;
+                if (!ok[s] || !ok[n]) continue;
+                dl->AddLine(ring[s], ring[n], shade, thick + 1.4f);
+            }
+            for (int s = 0; s < kSegs; ++s) {
+                const int n = (s + 1) % kSegs;
+                if (!ok[s] || !ok[n]) continue;
+                dl->AddLine(ring[s], ring[n], col, thick);
+            }
+        };
+
+        for (int e = 0; e < kRingPool; ++e) {
+            const double t0 = s_ringStart[p.slot][e];
+            if (t0 <= 0.0) continue;
+            const double age = now - t0;
+            if (age < 0.0) continue;
+            const float t = (float)(age / dur);
+            if (t >= 1.f) { s_ringStart[p.slot][e] = 0.0; continue; }
+
+            // ease-out expansion + fade: the ring "breathes" out from the footprint
+            const float ease = 1.f - (1.f - t) * (1.f - t);
+            const float rad  = r * (0.30f + ease * 1.15f);
+            const float a    = (1.f - t) * (1.f - t) * baseA;
+            drawRing(s_ringPos[p.slot][e], rad, a);
         }
     }
 }

@@ -42,10 +42,19 @@ constexpr uintptr_t m_vecAbsOrigin       = 0xC8;   // inside CGameSceneNode, [DU
 constexpr uintptr_t m_iShotsFired        = 0x270C; // int32, [DUMP]
 constexpr uintptr_t m_aimPunchAngle      = 0x16E4; // QAngle, [DUMP]
 constexpr uintptr_t m_flFlashDuration    = 0x1458; // float, [MINE] verify per build
+constexpr uintptr_t m_flFOVSensitivityAdjust = 0x149C; // float, [DUMP] scope FOV factor
 
 // ---- entity spotted state -------------------------------------------------------
 constexpr uintptr_t m_entitySpottedState = 0x26E0; // EntitySpottedState_t, [DUMP]
 constexpr uintptr_t m_bSpotted           = 0x8;    // bool inside it, [DUMP]
+// uint32[2]: bit N set = entity was spotted by the player at controller index N.
+// This is the only per-player visibility signal CS2 exposes to an external reader.
+constexpr uintptr_t m_bSpottedByMask     = 0xC;    // [DUMP]
+
+// ---- crosshair target (triggerbot) ----------------------------------------------
+// CEntityIndex of the pawn under the crosshair, on C_CSPlayerPawn. Layout-dependent:
+// kept out of the hot path until a matching dump for this build is available.
+constexpr uintptr_t m_iIDEntIndex        = kUnset; // [MINE] unverified for this build
 
 // ---- CCSPlayerController --------------------------------------------------------
 constexpr uintptr_t m_iszPlayerName   = 0x6FC; // char[128], [DUMP]

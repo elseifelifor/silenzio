@@ -20,6 +20,7 @@
 
 #include <vector>
 #include <cstring>
+#include <cmath>
 
 namespace Silenzio {
 
@@ -61,22 +62,6 @@ std::vector<PatByte> ParsePattern(const char* pat) {
     return out;
 }
 
-// Возвращает смещение в buf или -1 если не найдено
-ptrdiff_t FindPattern(const std::vector<uint8_t>& buf,
-                       const std::vector<PatByte>& pat) {
-    const size_t ps = pat.size();
-    if (ps == 0 || buf.size() < ps) return -1;
-    const size_t limit = buf.size() - ps;
-    for (size_t i = 0; i <= limit; ++i) {
-        bool ok = true;
-        for (size_t j = 0; j < ps; ++j) {
-            if (!pat[j].wild && buf[i + j] != pat[j].val) { ok = false; break; }
-        }
-        if (ok) return (ptrdiff_t)i;
-    }
-    return -1;
-}
-
 // Декодирует RIP-relative rel32 из позиции (instrOffset + rel32Off):
 // адрес = base + instrOffset + rel32Off + 4 + *(int32_t*)&buf[instrOffset + rel32Off]
 uintptr_t ResolveRel32(const std::vector<uint8_t>& buf,
@@ -90,6 +75,70 @@ uintptr_t ResolveRel32(const std::vector<uint8_t>& buf,
     memcpy(&rel, buf.data() + pos, 4);
     // rip = base + instrOffset + rel32Off + 4
     return base + (uintptr_t)(instrOffset + rel32Off + 4 + rel);
+}
+
+// An entity list is only believable when walking it actually yields player
+// controllers: several unrelated globals match the same byte shape, and picking one
+// of those silently kills every feature that walks entities. Require at least two
+// indices whose controller resolves to a live-looking pawn.
+bool LooksLikeEntityList(const Memory::Process& proc,
+                          uintptr_t clientBase,
+                          size_t clientSize,
+                          uintptr_t list) {
+    if (!list || (list & 0x7)) return false;
+
+    auto entityByIndex = [&](uint32_t index, uintptr_t& out) -> bool {
+        uintptr_t chunk = 0;
+        if (!proc.Read(list + 0x10 + 8 * (uintptr_t)(index >> 9), chunk)) return false;
+        if (!chunk || (chunk & 0x7)) return false;
+        uintptr_t entry = 0;
+        if (!proc.Read(chunk + 0x70 * (uintptr_t)(index & 0x1FF), entry)) return false;
+        if (!entry || (entry & 0x7)) return false;
+        uintptr_t vtable = 0;
+        if (!proc.Read(entry, vtable)) return false;
+        if (vtable < clientBase || vtable >= clientBase + clientSize) return false;
+        out = entry;
+        return true;
+    };
+
+    int players = 0;
+    for (uint32_t i = 1; i < 64 && players < 2; ++i) {
+        uintptr_t controller = 0;
+        if (!entityByIndex(i, controller)) continue;
+        uint32_t handle = 0;
+        if (!proc.Read(controller + 0x92C, handle)) continue;   // m_hPlayerPawn
+        if (!handle || handle == 0xFFFFFFFFu) continue;
+        uintptr_t pawn = 0;
+        if (!entityByIndex(handle & 0x7FFF, pawn) || pawn == controller) continue;
+        int health = 0;
+        if (!proc.Read(pawn + 0x34C, health) || health < 0 || health > 100) continue;
+        uint8_t team = 0;
+        if (!proc.Read(pawn + 0x3E7, team) || team == 0 || team > 3) continue;
+        ++players;
+    }
+    return players >= 2;
+}
+
+// Iterates every hit of a pattern and returns the first whose resolved pointer is
+// accepted by `accept`.
+template <typename Accept>
+uintptr_t FindValidated(const std::vector<uint8_t>& buf,
+                         const std::vector<PatByte>& pat,
+                         uintptr_t base,
+                         int rel32Off,
+                         Accept accept) {
+    const size_t ps = pat.size();
+    if (ps == 0 || buf.size() < ps) return 0;
+    for (size_t i = 0; i <= buf.size() - ps; ++i) {
+        bool ok = true;
+        for (size_t j = 0; j < ps; ++j) {
+            if (!pat[j].wild && buf[i + j] != pat[j].val) { ok = false; break; }
+        }
+        if (!ok) continue;
+        const uintptr_t addr = ResolveRel32(buf, base, (ptrdiff_t)i, rel32Off);
+        if (addr && accept(addr)) return addr;
+    }
+    return 0;
 }
 
 } // namespace
@@ -110,80 +159,79 @@ bool DumpOffsets(const Memory::Process& proc,
         return false;
     }
 
-    bool ok = true;
-
     // -----------------------------------------------------------------------
     // dwEntityList
     // 48 8B 0D ? ? ? ? 48 89 7C 24  (mov rcx,[rip+?])
     // rel32 at +3
+    // Many unrelated globals share this shape, so every hit is validated by walking
+    // list -> chunk -> entry -> vtable; the first hit is NOT trusted blindly.
     // -----------------------------------------------------------------------
     {
-        auto pat = ParsePattern("48 8B 0D ? ? ? ? 48 89 7C 24");
-        ptrdiff_t found = FindPattern(buf, pat);
-        if (found >= 0) {
-            const uintptr_t addr = ResolveRel32(buf, clientBase, found, 3);
-            if (addr) {
-                out.dwEntityList = addr - clientBase;
-                Log("dwEntityList = 0x%llX (abs 0x%llX)",
-                    (unsigned long long)out.dwEntityList,
-                    (unsigned long long)addr);
-            } else { Log("dwEntityList: rel32 resolve failed"); ok = false; }
+        // `abs` is the address of the global; the list pointer is the value stored there.
+        auto accept = [&](uintptr_t abs) {
+            uintptr_t list = 0;
+            if (!proc.Read(abs, list)) return false;
+            return LooksLikeEntityList(proc, clientBase, clientSize, list);
+        };
+        auto pat  = ParsePattern("48 8B 0D ? ? ? ? 48 89 7C 24");
+        auto pat2 = ParsePattern("48 8B 0D ? ? ? ? 4C 8B F2");
+
+        uintptr_t addr = FindValidated(buf, pat, clientBase, 3, accept);
+        if (!addr) addr = FindValidated(buf, pat2, clientBase, 3, accept);
+        if (addr) {
+            out.dwEntityList = addr - clientBase;
+            Log("dwEntityList = 0x%llX (abs 0x%llX)",
+                (unsigned long long)out.dwEntityList,
+                (unsigned long long)addr);
         } else {
-            // второй вариант паттерна
-            auto pat2 = ParsePattern("48 8B 0D ? ? ? ? 4C 8B F2");
-            found = FindPattern(buf, pat2);
-            if (found >= 0) {
-                const uintptr_t addr = ResolveRel32(buf, clientBase, found, 3);
-                if (addr) {
-                    out.dwEntityList = addr - clientBase;
-                    Log("dwEntityList(B) = 0x%llX", (unsigned long long)out.dwEntityList);
-                } else { ok = false; }
-            } else {
-                Log("dwEntityList: pattern not found — using hardcode");
-                // оставляем 0, caller подставит хардкод
-            }
+            Log("dwEntityList: no validated hit — caller falls back to the hardcoded RVA");
         }
     }
 
     // -----------------------------------------------------------------------
     // dwViewMatrix
-    // 48 8D 05 ? ? ? ? 48 C1 E8 04  (lea rax,[rip+?])
-    // rel32 at +3
+    // Current build has no "48 8D 05 ? ? ? ? 48 C1 E8 04"; the matrix is reached by
+    //   48 8D 05/0D ? ? ? ? 48 C1 E1/E0 06 48 03 C8/C1
+    // (index * 0x40 stride). Validate the resolved block really is a matrix.
     // -----------------------------------------------------------------------
     {
-        auto pat = ParsePattern("48 8D 05 ? ? ? ? 48 C1 E8 04");
-        const ptrdiff_t found = FindPattern(buf, pat);
-        if (found >= 0) {
-            const uintptr_t addr = ResolveRel32(buf, clientBase, found, 3);
-            if (addr) {
-                out.dwViewMatrix = addr - clientBase;
-                Log("dwViewMatrix = 0x%llX", (unsigned long long)out.dwViewMatrix);
-            } else { Log("dwViewMatrix: rel32 resolve failed"); ok = false; }
+        auto accept = [&](uintptr_t abs) {
+            float m[16]{};
+            if (!proc.Read(abs, m, sizeof(m))) return false;
+            int nonZero = 0;
+            for (int i = 0; i < 16; ++i) {
+                if (!std::isfinite(m[i])) return false;
+                if (std::fabs(m[i]) > 1e7f) return false;
+                if (m[i] != 0.f) ++nonZero;
+            }
+            return nonZero >= 8;
+        };
+        const char* viewPatterns[] = {
+            "48 8D 05 ? ? ? ? 48 C1 E1 06 48 03 C8",
+            "48 8D 0D ? ? ? ? 48 C1 E0 06 48 03 C1",
+            "48 8D 05 ? ? ? ? 48 C1 E8 04",
+        };
+        uintptr_t addr = 0;
+        for (const char* p : viewPatterns) {
+            addr = FindValidated(buf, ParsePattern(p), clientBase, 3, accept);
+            if (addr) break;
+        }
+        if (addr) {
+            out.dwViewMatrix = addr - clientBase;
+            Log("dwViewMatrix = 0x%llX", (unsigned long long)out.dwViewMatrix);
         } else {
-            Log("dwViewMatrix: pattern not found — using hardcode");
+            Log("dwViewMatrix: no validated hit — caller falls back to the hardcoded RVA");
         }
     }
 
     // -----------------------------------------------------------------------
     // dwLocalPlayerPawn
-    // 48 8B 05 ? ? ? ? 48 85 C0 74 ? 48 8B 88
-    // rel32 at +3
+    // No RIP-relative reference to this global exists in the current build, so a byte
+    // pattern cannot find it. Validate whatever the caller's RVA resolves to instead.
     // -----------------------------------------------------------------------
-    {
-        auto pat = ParsePattern("48 8B 05 ? ? ? ? 48 85 C0 74 ? 48 8B 88");
-        const ptrdiff_t found = FindPattern(buf, pat);
-        if (found >= 0) {
-            const uintptr_t addr = ResolveRel32(buf, clientBase, found, 3);
-            if (addr) {
-                out.dwLocalPlayerPawn = addr - clientBase;
-                Log("dwLocalPlayerPawn = 0x%llX", (unsigned long long)out.dwLocalPlayerPawn);
-            } else { Log("dwLocalPlayerPawn: rel32 resolve failed"); ok = false; }
-        } else {
-            Log("dwLocalPlayerPawn: pattern not found — using hardcode");
-        }
-    }
+    Log("dwLocalPlayerPawn: pattern-scanned offsets are not available on this build");
 
-    return ok;
+    return out.dwEntityList != 0 || out.dwViewMatrix != 0;
 }
 
 } // namespace Silenzio

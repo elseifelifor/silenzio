@@ -65,6 +65,10 @@ struct OverlayConfig {
     bool  aimbotDrawFov = false;
     bool  aimbotDrawTarget = false;
     bool  aimbotFlashCheck = false;
+    // Visibility is opt-in: when on, only targets the game reports as spotted are used.
+    // Off by default so aim/trigger keep working if the spotted bitmask is unavailable.
+    bool  aimbotOnlyVisible = false;
+    bool  triggerOnlyVisible = false;
     float aimbotFov     = 5.f;   // degrees, radius from the crosshair
     float aimbotSmooth  = 3.f;
     int   aimbotBone    = 0;     // 0 nearest 1 head 2 body
@@ -72,8 +76,9 @@ struct OverlayConfig {
     float aimbotTargetSwitchDelay = 0.f;
 
     // ---- Weapon profiles (ONE shared selection for aim / trigger / recoil) ----
-    static constexpr int kWeaponCount = 12;
-    // 0 pistols 1 ak 2 famas 3 galil 4 m249 5 m4a4 6 negev 7 m4a1s 8 awp 9 ssg 10 mp9 11 nova
+    static constexpr int kWeaponCount = 14;
+    // 0 pistols (rest) 1 ak 2 famas 3 galil 4 m249 5 m4a4 6 negev 7 m4a1s 8 awp
+    // 9 ssg 10 mp9 11 nova 12 deagle 13 r8 revolver
     struct TriggerWeaponCfg {
         bool  enabled      = false;
         bool  useAim       = false;
@@ -93,7 +98,7 @@ struct OverlayConfig {
     TriggerWeaponCfg triggerWeapons[kWeaponCount]{};
     RcsCfg           rcsWeapons[kWeaponCount]{};
     bool             aimWeapons[kWeaponCount] = {
-        true, true, true, true, true, true, true, true, true, true, true, true
+        true, true, true, true, true, true, true, true, true, true, true, true, true, true
     };
     int   weaponSelected       = 1;
     bool  triggerMaster        = false; // mirrors triggerWeapons[weaponSelected].enabled
@@ -248,7 +253,6 @@ private:
     bool   themeApplied_ = false;
     bool   lastDark_     = true;
     bool   menuWasOpen_  = false;
-    bool   cursorWasVisible_ = true;
 
     bool  searchOpen_ = false;
     char  searchBuf_[64] = {};

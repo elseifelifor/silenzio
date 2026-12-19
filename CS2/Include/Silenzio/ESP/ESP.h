@@ -69,7 +69,8 @@ struct WorldItem {
 // the main thread per frame from spotted state (visible / through-walls style).
 struct GlowTarget {
     uintptr_t pawn = 0;
-    int   type = 3;   // 1 = outline, 3 = solid fill
+    int   type = 3;   // 1 = outline, 3 = solid mesh fill
+    bool  flashing = false;
     float r = 1.f, g = 0.2f, b = 0.2f, a = 1.f;
 };
 

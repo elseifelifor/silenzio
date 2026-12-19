@@ -80,8 +80,15 @@ inline EspConfig MakeEspConfig(const OverlayConfig& rc, const Matrix4x4& vm, int
     return ec;
 }
 
-// Chams: the game clears m_iGlowType within ~1 ms, so the glow is re-applied by the
-// writer thread from the target list built here each frame.
+// Chams: CS2 resets m_iGlowType every ~190 ms (measured), so the glow writer thread
+// re-applies the target list built here each frame.
+//
+// Style -> real glow mode (only 1 and 3 render on this build):
+//   0 Flat      type 3, colour as chosen
+//   1 Shaded    type 3, colour darkened (reads as a flatter, dimmer fill)
+//   2 Wire      type 1, outline only
+//   3 Glow      type 3, flashing (pulse)
+//   4 Metallic  type 3, colour lifted toward white
 inline void UpdateChams(EspSystem& esp, const EspConfig& ecfg) {
     static bool chamsWasOn = false;
     if (!ecfg.showChams) {
@@ -92,24 +99,47 @@ inline void UpdateChams(EspSystem& esp, const EspConfig& ecfg) {
         return;
     }
 
-    auto typeForStyle = [](int style) -> int { return (style == 2) ? 1 : 3; };
+    auto clamp01 = [](float v) { return v < 0.f ? 0.f : (v > 1.f ? 1.f : v); };
+
     std::vector<GlowTarget> targets;
     targets.reserve(16);
     for (const auto& p : esp.Players()) {
         if (!p.valid || p.health <= 0 || !p.pawn) continue;
-        const bool visible = p.visible;
-        const int  style   = visible ? ecfg.chamsMode : ecfg.chamsOccMode;
-        const float* col   = visible ? ecfg.chamsColor : ecfg.chamsOccColor;
-        float boost = 1.f;
-        if (style == 3)      boost = 1.15f;
-        else if (style == 4) boost = 1.05f;
-        else if (style == 1) boost = 0.92f;
+        const bool  visible = p.visible;
+        const int   style   = visible ? ecfg.chamsMode : ecfg.chamsOccMode;
+        const float* col    = visible ? ecfg.chamsColor : ecfg.chamsOccColor;
+
+        int   type     = 3;
+        bool  flashing = false;
+        float r = col[0], g = col[1], b = col[2];
+
+        switch (style) {
+        case 1:                       // shaded — dimmer fill
+            r *= 0.78f; g *= 0.78f; b *= 0.78f;
+            break;
+        case 2:                       // wire — outline only
+            type = 1;
+            break;
+        case 3:                       // glow — pulsing fill
+            flashing = true;
+            r = clamp01(r * 1.20f); g = clamp01(g * 1.20f); b = clamp01(b * 1.20f);
+            break;
+        case 4:                       // metallic — washed-out fill
+            r = clamp01(r * 0.70f + 0.28f);
+            g = clamp01(g * 0.70f + 0.28f);
+            b = clamp01(b * 0.70f + 0.28f);
+            break;
+        default:                      // flat
+            break;
+        }
+
         GlowTarget t;
-        t.pawn = p.pawn;
-        t.type = typeForStyle(style);
-        t.r = (std::min)(1.f, col[0] * boost);
-        t.g = (std::min)(1.f, col[1] * boost);
-        t.b = (std::min)(1.f, col[2] * boost);
+        t.pawn     = p.pawn;
+        t.type     = type;
+        t.flashing = flashing;
+        t.r = clamp01(r);
+        t.g = clamp01(g);
+        t.b = clamp01(b);
         t.a = (col[3] > 0.f && col[3] <= 1.f) ? col[3] : 1.f;
         targets.push_back(t);
     }

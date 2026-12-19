@@ -5,9 +5,10 @@
 // sensitivity convar. Recoil control (RCS) is applied in the same degree-space pass, so
 // aim and recoil never fight each other.
 //
-// Hard rule: a target that is not visible (behind a wall) is never aimed at. Visibility
-// comes from EspSystem::Player::visible (m_bSpottedByMask), there is no toggle to bypass
-// it — aiming through walls is not a feature of this build.
+// Hard rule: with "only visible" on, a target that is not visible (behind a wall) is
+// never aimed at. Visibility comes from EspSystem::Player::visible (m_bSpottedByMask).
+// The filter is opt-in because the spotted bitmask is not always populated (e.g. in
+// local/bot matches), and silently disabling the aimbot is worse than aiming at walls.
 
 #include <Windows.h>
 #include <cmath>
@@ -17,6 +18,7 @@
 #include "ESP/ESP.h"
 #include "Gui/Gui.h"
 #include "AimMath.h"
+#include "Misc/GameState.h"
 
 namespace Aimbot {
 
@@ -95,8 +97,13 @@ inline void RecoilDelta(const Silenzio::Memory::Process& proc,
     const int shots = proc.Read<int>(localPawn + Silenzio::off::m_iShotsFired);
     if (shots < rc.startBullet) { g_oldPunchX = g_oldPunchY = 0.f; return; }
 
-    const float punchX = proc.Read<float>(localPawn + Silenzio::off::m_aimPunchAngle + 0);
-    const float punchY = proc.Read<float>(localPawn + Silenzio::off::m_aimPunchAngle + 4);
+    // Recoil lives on CCSPlayer_AimPunchServices (m_predictableBaseAngle);
+    // the old flat C_CSPlayerPawn::m_aimPunchAngle slot is stale on this build.
+    const uintptr_t punchSvc = proc.Read<uintptr_t>(localPawn + Silenzio::off::m_pAimPunchServices);
+    if (!Silenzio::GameState::PlausiblePtr(punchSvc)) { g_oldPunchX = g_oldPunchY = 0.f; return; }
+
+    const float punchX = proc.Read<float>(punchSvc + Silenzio::off::aimPunchPredictableBaseAngle + 0);
+    const float punchY = proc.Read<float>(punchSvc + Silenzio::off::aimPunchPredictableBaseAngle + 4);
     if (!std::isfinite(punchX) || !std::isfinite(punchY)) return;
 
     // Punch angle is in degrees and already in view space; apply only the frame delta.
@@ -144,8 +151,8 @@ inline void Run(const Silenzio::EspSystem& esp,
         for (int pi = 0; pi < (int)players.size(); ++pi) {
             const auto& p = players[pi];
             if (!p.valid || !p.onScreen || p.health <= 0) continue;
-            // No visibility toggle: through-wall targets are never candidates.
-            if (!p.visible) continue;
+            // Visibility filter is opt-in: only drop targets when the user asked for it.
+            if (cfg.aimbotOnlyVisible && !p.visible) continue;
 
             BoneSample bones[kBones];
             FillBones(p, bones, vm);
@@ -181,7 +188,8 @@ inline void Run(const Silenzio::EspSystem& esp,
             if ((now - g_lastSwitch) * 1000.0 < cfg.aimbotTargetSwitchDelay) {
                 if (g_lastTarget < (int)players.size()) {
                     const auto& prev = players[g_lastTarget];
-                    if (prev.valid && prev.onScreen && prev.visible) {
+                    if (prev.valid && prev.onScreen &&
+                        (!cfg.aimbotOnlyVisible || prev.visible)) {
                         float d = INFINITY;
                         BoneSample bones[kBones];
                         FillBones(prev, bones, vm);

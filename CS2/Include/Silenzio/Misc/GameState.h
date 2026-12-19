@@ -70,6 +70,32 @@ inline uintptr_t ReadEntityList(const Memory::Process& proc, uintptr_t clientBas
     return list;
 }
 
+// Strong sanity check for a candidate entity list: at least one controller in the
+// chunk must resolve to a live pawn. When `localPawn` is given, that pawn must be
+// reachable through the list, which rules out a pattern hit on unrelated memory.
+inline bool ValidateEntityList(const Memory::Process& proc, uintptr_t entityList,
+                               uintptr_t localPawn = 0) {
+    if (!PlausiblePtr(entityList)) return false;
+    int resolved = 0;
+    bool localSeen = false;
+    for (int i = 1; i < 64; ++i) {
+        const uintptr_t controller = EntityByIndex(proc, entityList, static_cast<uint32_t>(i));
+        if (!controller) continue;
+        uint32_t h = 0;
+        if (!ReadChecked(proc, controller + bo::m_hPlayerPawn, h)) continue;
+        if (!h || h == 0xFFFFFFFFu) continue;
+        const uintptr_t pawn = ResolveHandle(proc, entityList, h);
+        if (!PlausiblePtr(pawn)) continue;
+        int health = 0;
+        if (!ReadChecked(proc, pawn + bo::m_iHealth, health)) continue;
+        if (health < 0 || health > 100) continue;
+        ++resolved;
+        if (localPawn && pawn == localPawn) localSeen = true;
+    }
+    if (localPawn) return localSeen;
+    return resolved > 0;
+}
+
 // ---- active weapon -------------------------------------------------------------------
 // Returns the item definition index of the weapon the pawn is holding, or 0 on any
 // failure (0 is never a valid defindex, so failure is distinguishable).
@@ -91,13 +117,16 @@ inline int ReadActiveWeaponDefIndex(const Memory::Process& proc, uintptr_t entit
 }
 
 // Trigger profile slot (see OverlayConfig::triggerWeapons in Gui.h):
-// 0 pistols 1 ak 2 famas 3 galil 4 m249 5 m4a4 6 negev 7 m4a1s 8 awp 9 ssg 10 mp9 11 nova
+// 0 pistols (rest) 1 ak 2 famas 3 galil 4 m249 5 m4a4 6 negev 7 m4a1s 8 awp 9 ssg
+// 10 mp9 11 nova 12 deagle 13 r8 revolver
 // -1 = a weapon without a profile (knife, grenade, c4, ...).
 inline int TriggerSlotForDefIndex(int def) {
     using namespace bo::defidx;
     switch (def) {
-    case kDeagle: case kElite: case kFiveSeven: case kGlock: case kTec9:
-    case kP2000: case kP250: case kUspS: case kCz75: case kR8: return 0;
+    case kDeagle: return 12;
+    case kR8:     return 13;
+    case kElite: case kFiveSeven: case kGlock: case kTec9:
+    case kP2000: case kP250: case kUspS: case kCz75: return 0;
     case kAk47:  return 1;
     case kFamas: return 2;
     case kGalil: return 3;

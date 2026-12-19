@@ -6,8 +6,8 @@
 //      used when the offset is known for this build).
 //   2. Crosshair hit volumes from AimMath, evaluated per player (fallback).
 //
-// Hard rule: the target must be visible (EspSystem::Player::visible). A triggerbot that
-// fires through walls is not a feature of this build.
+// Hard rule: with "only visible" on, the target must be visible (EspSystem::Player::
+// visible). The filter is opt-in because the spotted bitmask is not always populated.
 
 #include <Windows.h>
 #include <cmath>
@@ -46,9 +46,11 @@ inline void Fire(bool down) {
     SendInput(1, &inp, sizeof(INPUT));
 }
 
-// True when the crosshair is inside one of the enabled hit volumes of a visible enemy.
+// True when the crosshair is inside one of the enabled hit volumes of an enemy.
+// When onlyVisible is set, enemies the game does not report as spotted are skipped.
 inline bool CrosshairOnTarget(const Silenzio::EspSystem& esp,
                               int hitboxMask,
+                              bool onlyVisible,
                               int W, int H) {
     using namespace Silenzio::AimMath;
     const float cx = W * 0.5f;
@@ -60,7 +62,7 @@ inline bool CrosshairOnTarget(const Silenzio::EspSystem& esp,
 
     for (const auto& p : esp.Players()) {
         if (!p.valid || !p.onScreen || p.health <= 0) continue;
-        if (!p.visible) continue;
+        if (onlyVisible && !p.visible) continue;
 
         BoneSample bones[kBones];
         for (int i = 0; i < kBones; ++i) {
@@ -93,7 +95,8 @@ inline bool GameTargetValid(const Silenzio::Memory::Process& proc,
                             const Silenzio::EspSystem& esp,
                             uintptr_t entityList,
                             uintptr_t localPawn,
-                            int localTeam) {
+                            int localTeam,
+                            bool onlyVisible) {
     if constexpr (!Silenzio::bo::IsSet(Silenzio::bo::m_iIDEntIndex)) {
         (void)proc; (void)esp; (void)entityList; (void)localPawn; (void)localTeam;
         return false;
@@ -114,7 +117,8 @@ inline bool GameTargetValid(const Silenzio::Memory::Process& proc,
             return false;
 
         for (const auto& p : esp.Players()) {
-            if (p.pawn == target) return p.valid && p.visible && p.health > 0;
+            if (p.pawn == target)
+                return p.valid && p.health > 0 && (!onlyVisible || p.visible);
         }
         return false;
     }
@@ -161,15 +165,25 @@ inline void Update(const Silenzio::OverlayConfig& cfg,
 
     const int mask = useAim ? cfg.aimbotHitboxMask : cfg.triggerHitboxMask;
 
-    // Visibility-gated detection: engine crosshair target first, geometry as fallback.
+    // If the player is already holding LMB the weapon is firing; injecting our own
+    // LEFTUP would cut the spray short. Only pulse when we are not the ones holding.
+    if (!g_state.firing && (GetAsyncKeyState(VK_LBUTTON) & 0x8000)) {
+        g_state.delayTimer = 0.f;
+        g_state.stickyLeft = 0.f;
+        return;
+    }
+
+    // Engine crosshair target first, geometry as fallback.
     bool onTarget = false;
     {
         uintptr_t entityList = 0;
         if (clientBase && Silenzio::bo::IsSet(Silenzio::bo::dwEntityList))
             entityList = proc.Read<uintptr_t>(clientBase + Silenzio::bo::dwEntityList);
         if (entityList && esp.LocalPawn())
-            onTarget = GameTargetValid(proc, esp, entityList, esp.LocalPawn(), esp.LocalTeam());
-        if (!onTarget) onTarget = CrosshairOnTarget(esp, mask, W, H);
+            onTarget = GameTargetValid(proc, esp, entityList, esp.LocalPawn(),
+                                       esp.LocalTeam(), cfg.triggerOnlyVisible);
+        if (!onTarget)
+            onTarget = CrosshairOnTarget(esp, mask, cfg.triggerOnlyVisible, W, H);
     }
 
     // Sticky keeps the last confirmed target alive briefly so micro-jitter under the

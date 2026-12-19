@@ -23,9 +23,15 @@ constexpr uintptr_t kUnset = ~static_cast<uintptr_t>(0);
 constexpr bool IsSet(uintptr_t v) { return v != kUnset; }
 
 // ---- client.dll globals (RVA) ---------------------------------------------------
-constexpr uintptr_t dwEntityList      = 0x27145B0; // RVA, [DUMP]
-constexpr uintptr_t dwViewMatrix      = 0x25643D0; // RVA, [DUMP]
-constexpr uintptr_t dwLocalPlayerPawn = 0x255EAB8; // RVA, [DUMP]
+// The entity-list global moves between builds and the pattern scanner can land on an
+// unrelated global with the same shape, so the runtime validates every candidate by
+// walking list -> chunk -> controller -> pawn and picking the first that resolves the
+// local player (see ValidateEntityListRva in main.cpp). Both RVAs below were observed
+// pointing at a usable list on build 2026-12-17; the order is only a hint.
+constexpr uintptr_t dwEntityListCandidates[] = { 0x23B46C8, 0x2714590 };
+constexpr uintptr_t dwEntityList      = dwEntityListCandidates[0]; // RVA, [LIVE]
+constexpr uintptr_t dwViewMatrix      = 0x25643D0; // RVA, [DUMP] verified live
+constexpr uintptr_t dwLocalPlayerPawn = 0x255EAB8; // RVA, [DUMP] verified live
 constexpr uintptr_t dwGlobalVars      = 0x222AAD0; // RVA, [DUMP]
 constexpr uintptr_t dwSensitivity     = 0x255BC48; // RVA, [DUMP]
 
@@ -39,22 +45,25 @@ constexpr uintptr_t m_lifeState          = 0x354;  // uint8, 0 = alive, [DUMP]
 constexpr uintptr_t m_pGameSceneNode     = 0x330;  // CGameSceneNode*, [DUMP]
 constexpr uintptr_t m_vOldOrigin         = 0x14A4; // Vector, [DUMP]
 constexpr uintptr_t m_vecAbsOrigin       = 0xC8;   // inside CGameSceneNode, [DUMP]
-constexpr uintptr_t m_iShotsFired        = 0x270C; // int32, [DUMP]
-constexpr uintptr_t m_aimPunchAngle      = 0x16E4; // QAngle, [DUMP]
-constexpr uintptr_t m_flFlashDuration    = 0x1458; // float, [MINE] verify per build
-constexpr uintptr_t m_flFOVSensitivityAdjust = 0x149C; // float, [DUMP] scope FOV factor
+constexpr uintptr_t m_iShotsFired        = 0x1EE8; // int32, [DUMP] verified live (0x270C was stale)
+constexpr uintptr_t m_pAimPunchServices  = 0x1598; // CCSPlayer_AimPunchServices*, [DUMP] verified live
+constexpr uintptr_t aimPunchPredictableBaseAngle = 0x50; // QAngle inside it, [DUMP] verified live (nonzero)
+constexpr uintptr_t m_flFlashDuration    = 0x1510; // float, C_CSPlayerPawnBase, [DUMP] verified live
+constexpr uintptr_t m_flFOVSensitivityAdjust = 0x149C; // float, [DUMP] verified live, scope FOV factor
 
 // ---- entity spotted state -------------------------------------------------------
-constexpr uintptr_t m_entitySpottedState = 0x26E0; // EntitySpottedState_t, [DUMP]
+// Live check 2026-12-17: 0x1EB8+8 flag=1 and 0x1EB8+0xC mask=0x1 on spotted enemies
+// (0x26E0 read back all zeros, stale). [DUMP] + [LIVE] verified.
+constexpr uintptr_t m_entitySpottedState = 0x1EB8; // EntitySpottedState_t
 constexpr uintptr_t m_bSpotted           = 0x8;    // bool inside it, [DUMP]
-// uint32[2]: bit N set = entity was spotted by the player at controller index N.
-// This is the only per-player visibility signal CS2 exposes to an external reader.
+// uint32[2]: bit N set = entity was spotted by the 0-based controller slot N
+// (controller loop index i = slot - 1). Verified live: local controller slot 1 -> bit 0.
 constexpr uintptr_t m_bSpottedByMask     = 0xC;    // [DUMP]
 
 // ---- crosshair target (triggerbot) ----------------------------------------------
-// CEntityIndex of the pawn under the crosshair, on C_CSPlayerPawn. Layout-dependent:
-// kept out of the hot path until a matching dump for this build is available.
-constexpr uintptr_t m_iIDEntIndex        = kUnset; // [MINE] unverified for this build
+// CEntityIndex of the pawn under the crosshair, on C_CSPlayerPawn. [DUMP] verified
+// live (-1 when nothing is under the crosshair, real handle otherwise).
+constexpr uintptr_t m_iIDEntIndex        = 0x370C;
 
 // ---- CCSPlayerController --------------------------------------------------------
 constexpr uintptr_t m_iszPlayerName   = 0x6FC; // char[128], [DUMP]

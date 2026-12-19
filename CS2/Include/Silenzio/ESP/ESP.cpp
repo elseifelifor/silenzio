@@ -304,27 +304,30 @@ void EspSystem::Update(const Memory::Process& proc,
     const uintptr_t entityList = proc.Read<uintptr_t>(clientBase + offs.dwEntityList);
     if (!GameState::PlausiblePtr(entityList)) return;
 
-    // The spotted bitmask is indexed by controller slot, so resolve our own slot first.
-    int localIndex = -1;
+    // The spotted bitmask is indexed by 0-based controller slot, so resolve our own
+    // slot first. Entity indices in this loop are 1-based, hence the -1 below
+    // (verified live: local entity index 1 -> bit 0 in every spotted enemy's mask).
+    int localIndex = -1; // 0-based controller slot
     for (int i = 1; i < 64; ++i) {
         const uintptr_t controller = GameState::EntityByIndex(proc, entityList, i);
         if (!controller) continue;
         uint32_t h = 0;
         if (!proc.Read(controller + bo::m_hPlayerPawn, h)) continue;
         const uintptr_t p = GameState::ResolveHandle(proc, entityList, h);
-        if (p && p == localPawn_) { localIndex = i; break; }
+        if (p && p == localPawn_) { localIndex = i - 1; break; }
     }
 
     uint64_t localMask = 0;
     if (localIndex >= 0)
         proc.Read(localPawn_ + bo::m_entitySpottedState + bo::m_bSpottedByMask, localMask);
 
-    // Bit N of the enemy mask = "spotted by the player at controller slot N".
+    // Bit N of the enemy mask = "spotted by the player at 0-based controller slot N".
     auto SpottedBy = [localIndex](uint64_t enemyMask, uint64_t selfMask, int enemySlot) {
+        const int enemyBit = enemySlot - 1;
         if (localIndex >= 0 && localIndex < 64 &&
             (enemyMask & (uint64_t(1) << localIndex))) return true;
-        if (enemySlot >= 0 && enemySlot < 64 &&
-            (selfMask & (uint64_t(1) << enemySlot))) return true;
+        if (enemyBit >= 0 && enemyBit < 64 &&
+            (selfMask & (uint64_t(1) << enemyBit))) return true;
         return false;
     };
 
@@ -523,92 +526,90 @@ void EspSystem::Update(const Memory::Process& proc,
 }
 
 // ---------------------------------------------------------------------------
-// Glow writer — CS2 clears m_iGlowType on its own within ~1 ms, so a per-frame
-// write leaves the mesh dark most of the time. This thread re-applies the state
-// at ~1 kHz while chams are on, then restores the original values on turn-off.
+// Glow writer — CS2 clears m_iGlowType back to 0 on its own every ~190 ms
+// (measured live: 160-233 ms). A 8 ms re-apply loop keeps the mesh lit.
+//
+// Verified live on this build (client.dll 0x2996000):
+//   m_nGlowRange = 99999  -> the game rejects the glow immediately (0 ms kept)
+//   m_nGlowRange = 0      -> glow survives until the game's own reset (~190 ms)
+//   m_bGlowing   (0x51)   -> must be 1, otherwise nothing renders
 // ---------------------------------------------------------------------------
 namespace {
 
 struct GlowBackup {
     uintptr_t pawn = 0;
-    int    type       = 0;
-    int    range      = 0;
-    int    rangeMin   = 0;
-    float  color[3]   = {};
-    uint8_t override_[4] = {};
-    uint8_t flashing  = 0;
-    float  glowTime   = 0.f;
-    float  startTime  = 0.f;
-    uint8_t eligible  = 0;
-    uint8_t active    = 0;
-    bool   saved      = false;
+    uint8_t   block[0x28]{};   // m_iGlowType .. m_bGlowing (0x30..0x57)
+    float     color[3]{};      // m_fGlowColor (0x08..0x13)
+    ULONGLONG lastSeen = 0;
+    bool      saved    = false;
 };
 
 std::vector<GlowBackup> g_glowBackup;
 std::mutex              g_glowBackupMutex;
 
+GlowBackup* FindBackupLocked(uintptr_t pawn) {
+    for (auto& e : g_glowBackup) if (e.pawn == pawn) return &e;
+    return nullptr;
+}
+
 void SaveGlowBackup(HANDLE h, uintptr_t pawn) {
     {
-        // Keep the first snapshot: later passes would otherwise capture our own writes.
         std::lock_guard<std::mutex> lock(g_glowBackupMutex);
-        for (const auto& e : g_glowBackup) if (e.pawn == pawn) return;
+        if (GlowBackup* e = FindBackupLocked(pawn)) { e->lastSeen = GetTickCount64(); return; }
     }
     GlowBackup b;
-    b.pawn = pawn;
-    const uintptr_t g = pawn + bo::m_Glow;
+    b.pawn     = pawn;
+    b.lastSeen = GetTickCount64();
+    const uintptr_t gl = pawn + bo::m_Glow;
     SIZE_T n = 0;
-    ReadProcessMemory(h, (LPCVOID)(g + bo::glow_m_iGlowType),    &b.type,      4, &n);
-    ReadProcessMemory(h, (LPCVOID)(g + bo::glow_m_nGlowRange),   &b.range,     4, &n);
-    ReadProcessMemory(h, (LPCVOID)(g + bo::glow_m_nGlowRangeMin),&b.rangeMin,  4, &n);
-    ReadProcessMemory(h, (LPCVOID)(g + bo::glow_m_fGlowColor),   b.color,     12, &n);
-    ReadProcessMemory(h, (LPCVOID)(g + bo::glow_m_glowColorOverride), b.override_, 4, &n);
-    ReadProcessMemory(h, (LPCVOID)(g + bo::glow_m_bFlashing),    &b.flashing,  1, &n);
-    ReadProcessMemory(h, (LPCVOID)(g + bo::glow_m_flGlowTime),   &b.glowTime,  4, &n);
-    ReadProcessMemory(h, (LPCVOID)(g + bo::glow_m_flGlowStartTime), &b.startTime, 4, &n);
-    ReadProcessMemory(h, (LPCVOID)(g + bo::glow_m_bEligibleForScreenHighlight), &b.eligible, 1, &n);
-    ReadProcessMemory(h, (LPCVOID)(g + bo::glow_m_bActive),      &b.active,    1, &n);
+    if (!ReadProcessMemory(h, (LPCVOID)(gl + bo::glow_m_iGlowType), b.block, sizeof(b.block), &n) ||
+        n != sizeof(b.block))
+        return;
+    if (!ReadProcessMemory(h, (LPCVOID)(gl + bo::glow_m_fGlowColor), b.color, sizeof(b.color), &n) ||
+        n != sizeof(b.color))
+        return;
     b.saved = true;
-
     std::lock_guard<std::mutex> lock(g_glowBackupMutex);
-    for (auto& e : g_glowBackup) if (e.pawn == pawn) { e = b; return; }
     g_glowBackup.push_back(b);
+}
+
+void RestoreGlow(HANDLE h, const GlowBackup& b) {
+    if (!b.saved || !h) return;
+    const uintptr_t gl = b.pawn + bo::m_Glow;
+    SIZE_T n = 0;
+    WriteProcessMemory(h, (LPVOID)(gl + bo::glow_m_iGlowType), b.block, sizeof(b.block), &n);
+    WriteProcessMemory(h, (LPVOID)(gl + bo::glow_m_fGlowColor), b.color, sizeof(b.color), &n);
 }
 
 void RestoreAllGlow(HANDLE h) {
     std::lock_guard<std::mutex> lock(g_glowBackupMutex);
-    for (const auto& b : g_glowBackup) {
-        if (!b.saved) continue;
-        const uintptr_t g = b.pawn + bo::m_Glow;
-        SIZE_T n = 0;
-        WriteProcessMemory(h, (LPVOID)(g + bo::glow_m_iGlowType),     &b.type,      4, &n);
-        WriteProcessMemory(h, (LPVOID)(g + bo::glow_m_nGlowRange),    &b.range,     4, &n);
-        WriteProcessMemory(h, (LPVOID)(g + bo::glow_m_nGlowRangeMin), &b.rangeMin,  4, &n);
-        WriteProcessMemory(h, (LPVOID)(g + bo::glow_m_fGlowColor),    b.color,     12, &n);
-        WriteProcessMemory(h, (LPVOID)(g + bo::glow_m_glowColorOverride), b.override_, 4, &n);
-        WriteProcessMemory(h, (LPVOID)(g + bo::glow_m_bFlashing),     &b.flashing,  1, &n);
-        WriteProcessMemory(h, (LPVOID)(g + bo::glow_m_flGlowTime),    &b.glowTime,  4, &n);
-        WriteProcessMemory(h, (LPVOID)(g + bo::glow_m_flGlowStartTime), &b.startTime, 4, &n);
-        WriteProcessMemory(h, (LPVOID)(g + bo::glow_m_bEligibleForScreenHighlight), &b.eligible, 1, &n);
-        WriteProcessMemory(h, (LPVOID)(g + bo::glow_m_bActive),       &b.active,    1, &n);
-    }
+    for (const auto& b : g_glowBackup) RestoreGlow(h, b);
     g_glowBackup.clear();
 }
 
-// One pass over the active targets: write glow state, keep the backup fresh.
-// The struct fields 0x30..0x51 are written as one read-modify-write block so a
-// 1 kHz cadence stays cheap even with ten enemies.
+// A pawn pointer that stops appearing in the target list may have been recycled by
+// the engine. Dropping the backup (without writing) is safer than restoring fields
+// that may now belong to a different entity.
+void PruneStaleBackups(ULONGLONG now, ULONGLONG maxAgeMs) {
+    std::lock_guard<std::mutex> lock(g_glowBackupMutex);
+    for (auto it = g_glowBackup.begin(); it != g_glowBackup.end(); ) {
+        if (now - it->lastSeen > maxAgeMs) it = g_glowBackup.erase(it);
+        else ++it;
+    }
+}
+
+// One pass over the active targets: write the whole CGlowProperty block plus colour.
 void WriteGlowPass(HANDLE h, const std::vector<GlowTarget>& targets) {
     if (!h) return;
     SIZE_T n = 0;
-    const int   range    = 99999;
-    const int   rangeMin = 0;
-    const uint8_t flashing = 0;
-    const float glowTime = 99999.f;
+    const int   range     = 0;        // 0 = unlimited; 99999 makes CS2 reject the glow
+    const int   rangeMin  = 0;
+    const float glowTime  = 99999.f;
     const float startTime = 0.f;
     const uint8_t eligible = 1;
     const uint8_t active   = 1;
 
-    constexpr SIZE_T kBlock = 0x28; // 0x30 .. 0x57
+    constexpr SIZE_T kBlock = 0x28;   // 0x30 .. 0x57
     uint8_t block[kBlock];
 
     for (const GlowTarget& t : targets) {
@@ -623,12 +624,14 @@ void WriteGlowPass(HANDLE h, const std::vector<GlowTarget>& targets) {
         SaveGlowBackup(h, t.pawn);
 
         const uintptr_t gl = t.pawn + bo::m_Glow;
-        if (!ReadProcessMemory(h, (LPCVOID)(gl + bo::glow_m_iGlowType), block, kBlock, &n))
+        if (!ReadProcessMemory(h, (LPCVOID)(gl + bo::glow_m_iGlowType), block, kBlock, &n) ||
+            n != kBlock)
             continue;
 
         auto put = [&](uintptr_t fieldOff, const void* src, SIZE_T size) {
             memcpy(block + (fieldOff - bo::glow_m_iGlowType), src, size);
         };
+        const uint8_t flashing = t.flashing ? 1 : 0;
         put(bo::glow_m_iGlowType,     &t.type,    4);
         put(bo::glow_m_nGlowRange,    &range,     4);
         put(bo::glow_m_nGlowRangeMin, &rangeMin,  4);
@@ -644,9 +647,8 @@ void WriteGlowPass(HANDLE h, const std::vector<GlowTarget>& targets) {
         put(bo::glow_m_glowColorOverride, ovr, 4);
 
         WriteProcessMemory(h, (LPVOID)(gl + bo::glow_m_iGlowType), block, kBlock, &n);
-        WriteProcessMemory(h, (LPVOID)(gl + bo::glow_m_fGlowColor),    &t.r, 4, &n);
-        WriteProcessMemory(h, (LPVOID)(gl + bo::glow_m_fGlowColor + 4), &t.g, 4, &n);
-        WriteProcessMemory(h, (LPVOID)(gl + bo::glow_m_fGlowColor + 8), &t.b, 4, &n);
+        const float rgb[3] = { t.r, t.g, t.b };
+        WriteProcessMemory(h, (LPVOID)(gl + bo::glow_m_fGlowColor), rgb, sizeof(rgb), &n);
     }
 }
 
@@ -667,7 +669,7 @@ void EspSystem::StartGlowWriter(const Memory::Process& proc,
         while (glowRun_.load()) {
             if (!glowOn_.load()) {
                 if (!g_glowBackup.empty()) RestoreAllGlow(glowHandle_);
-                Sleep(15);
+                Sleep(10);
                 continue;
             }
             {
@@ -675,8 +677,10 @@ void EspSystem::StartGlowWriter(const Memory::Process& proc,
                 local = glowTargets_;
             }
             if (!local.empty()) WriteGlowPass(glowHandle_, local);
-            // The game resets the type quickly; 1 ms keeps the mesh filled.
-            Sleep(1);
+            PruneStaleBackups(GetTickCount64(), 2000);
+            // The game resets the type every ~190 ms; 8 ms leaves a wide margin
+            // without burning a core like the old 1 ms loop did.
+            Sleep(8);
         }
         RestoreAllGlow(glowHandle_);
     });
@@ -785,8 +789,6 @@ void EspSystem::Draw(ImDrawList* dl,
             }
         }
     }
-
-    if (cfg.soundEsp) DrawSoundEsp(dl, W, H, cfg);
 }
 // ---------------------------------------------------------------------------
 // DrawSoundEsp — ground ring at the enemy's feet, built in world space so it

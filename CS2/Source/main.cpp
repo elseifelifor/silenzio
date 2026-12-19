@@ -43,17 +43,18 @@ bool AttachCS2() {
     g_clientSize = g_proc.ModuleSize(L"client.dll");
     if (!g_clientBase) return false;
 
+    // Per-field: the dumper cannot pattern-find dwLocalPlayerPawn on this build, so a
+    // single missing value must not discard the offsets it did find.
     Silenzio::Offsets dumped{};
-    if (Silenzio::DumpOffsets(g_proc, g_clientBase, g_clientSize, dumped) &&
-        dumped.dwEntityList && dumped.dwViewMatrix && dumped.dwLocalPlayerPawn) {
-        g_offs = dumped;
-        Silenzio::Log("dynamic offsets ok");
-    } else {
-        g_offs.dwEntityList      = off::dwEntityList;
-        g_offs.dwViewMatrix      = off::dwViewMatrix;
-        g_offs.dwLocalPlayerPawn = off::dwLocalPlayerPawn;
-        Silenzio::Log("hardcoded offsets");
-    }
+    Silenzio::DumpOffsets(g_proc, g_clientBase, g_clientSize, dumped);
+    g_offs.dwEntityList      = dumped.dwEntityList      ? dumped.dwEntityList      : off::dwEntityList;
+    g_offs.dwViewMatrix      = dumped.dwViewMatrix      ? dumped.dwViewMatrix      : off::dwViewMatrix;
+    g_offs.dwLocalPlayerPawn = dumped.dwLocalPlayerPawn ? dumped.dwLocalPlayerPawn : off::dwLocalPlayerPawn;
+
+    Silenzio::Log("offsets: entityList=0x%llX viewMatrix=0x%llX localPawn=0x%llX",
+                  (unsigned long long)g_offs.dwEntityList,
+                  (unsigned long long)g_offs.dwViewMatrix,
+                  (unsigned long long)g_offs.dwLocalPlayerPawn);
     // Restart the glow writer on the new process handle / entity list.
     g_esp.StopGlowWriter();
     g_esp.StartGlowWriter(g_proc, g_clientBase, g_offs);
@@ -63,6 +64,32 @@ bool AttachCS2() {
 // -----------------------------------------------------------------------
 // RCS now lives inside Aimbot::Run (same degree-space pass as the aim correction).
 // -----------------------------------------------------------------------
+
+// Re-checks the entity-list RVA once a local pawn exists. Attach time often happens in
+// the CS2 main menu, where there is no pawn to validate against, so a bad pattern hit
+// would otherwise keep the whole ESP/aim pipeline blind for the session.
+void ValidateEntityListRva() {
+    if (!g_clientBase || !g_offs.dwEntityList) return;
+    const uintptr_t localPawn =
+        g_proc.Read<uintptr_t>(g_clientBase + g_offs.dwLocalPlayerPawn);
+    if (!Silenzio::GameState::PlausiblePtr(localPawn)) return;
+
+    auto Resolves = [&](uintptr_t rva) {
+        if (!rva) return false;
+        const uintptr_t list = Silenzio::GameState::ReadEntityList(g_proc, g_clientBase, rva);
+        return Silenzio::GameState::ValidateEntityList(g_proc, list, localPawn);
+    };
+
+    if (Resolves(g_offs.dwEntityList)) return;
+
+    for (uintptr_t rva : Silenzio::bo::dwEntityListCandidates) {
+        if (!rva || rva == g_offs.dwEntityList || !Resolves(rva)) continue;
+        Silenzio::Log("dwEntityList 0x%llX rejected, using 0x%llX",
+                      (unsigned long long)g_offs.dwEntityList, (unsigned long long)rva);
+        g_offs.dwEntityList = rva;
+        return;
+    }
+}
 
 // -----------------------------------------------------------------------
 // World FX — rain / snow / sparks + kill burst
@@ -255,6 +282,12 @@ bool IsCS2Foreground(DWORD pid) {
     return activePid == pid;
 }
 
+bool IsOverlayForeground(HWND overlay) {
+    if (!overlay) return false;
+    HWND active = GetForegroundWindow();
+    return active && active == overlay;
+}
+
 } // namespace
 
 namespace Silenzio {
@@ -290,36 +323,41 @@ int main() {
         const float dt = std::chrono::duration<float>(now - lastFrame).count();
         lastFrame = now;
 
+        // DEL is global every frame — even while waiting for cs2.exe.
+        {
+            Silenzio::OverlayConfig& rcEarly = g_renderer.cfg;
+            const bool delDown = (GetAsyncKeyState(VK_DELETE) & 0x8000) != 0;
+            if (delDown && !delWasDown)
+                rcEarly.showMenu = !rcEarly.showMenu;
+            delWasDown = delDown;
+        }
+
         if (!attached) {
             if (now - lastAttachTry >= std::chrono::seconds(1)) {
                 lastAttachTry = now;
                 attached = AttachCS2();
-                if (!attached) {
-                    g_renderer.BeginFrame();
-                    g_renderer.EndFrame();
-                    continue;
-                }
-            } else {
-                g_renderer.BeginFrame();
-                g_renderer.EndFrame();
-                continue;
             }
+            // Always paint the overlay (menu / watermark) while waiting.
+            g_renderer.BeginFrame();
+            g_renderer.EndFrame();
+            if (!attached) continue;
         } else if (!g_proc.IsAttached()) {
             g_esp.SetGlowTargets({});
             g_esp.StopGlowWriter();
             g_proc.Close(); g_clientBase = 0; g_clientSize = 0; attached = false; Log("cs2 lost");
+            g_renderer.BeginFrame();
+            g_renderer.EndFrame();
             continue;
         }
 
         const bool cs2Fg = IsCS2Foreground(g_proc.Pid());
-
-        // Single DEL toggle: only when CS2 is in the foreground, edge-triggered.
-        const bool delDown = cs2Fg && (GetAsyncKeyState(VK_DELETE) & 0x8000) != 0;
-        if (delDown && !delWasDown)
-            g_renderer.cfg.showMenu = !g_renderer.cfg.showMenu;
-        delWasDown = delDown;
-
+        const bool overlayFg = IsOverlayForeground(g_renderer.Hwnd());
         Silenzio::OverlayConfig& rc = g_renderer.cfg;
+
+        // Combat runs whenever CS2 or the overlay owns focus. It is NOT blocked while the
+        // menu is open: toggling a feature in the menu must not disable aim/trigger/recoil.
+        const bool combatOk = cs2Fg || overlayFg;
+
         // Triggered weapon follows the profile selected in the UI (by design).
         rc.triggerMaster = (rc.weaponSelected >= 0 &&
                             rc.weaponSelected < Silenzio::OverlayConfig::kWeaponCount)
@@ -341,6 +379,7 @@ int main() {
         if (now - lastMonitorCheck >= std::chrono::milliseconds(500)) {
             lastMonitorCheck = now;
             FollowGameWindow(g_renderer.Hwnd());
+            ValidateEntityListRva();
         }
 
         // Read the view matrix, scan entities, then project with that same matrix so
@@ -365,9 +404,9 @@ int main() {
         UpdateRadar(g_esp, g_proc, g_clientBase, rc, g_offs);
         UpdateNoFlash(g_proc, g_esp.LocalPawn(), rc);
 
-        // Triggerbot injects LMB: only ever run it while CS2 is the foreground window.
-        if (cs2Fg) Triggerbot::Update(rc, g_esp, g_proc, g_clientBase,
-                                      g_renderer.Width(), g_renderer.Height(), dt);
+        // Triggerbot injects LMB: run only while CS2 or the overlay holds focus.
+        if (combatOk) Triggerbot::Update(rc, g_esp, g_proc, g_clientBase,
+                                         g_renderer.Width(), g_renderer.Height(), dt);
         else Triggerbot::Shutdown();
 
         if (rc.spectatorList)
@@ -381,16 +420,18 @@ int main() {
             if (!mapId.empty()) Silenzio::GrenadeHelper::SetMap(mapId);
         }
 
-        if (cs2Fg) {
+        if (combatOk) {
             const float sens = GameState::ReadSensitivity(g_proc, g_clientBase);
             const float fovAdj = GameState::ReadFovAdjust(g_proc, g_esp.LocalPawn());
             const bool flashed = GameState::ReadLocalFlashed(g_proc, g_esp.LocalPawn());
             Aimbot::Run(g_esp, rc, g_proc, g_renderer.Width(), g_renderer.Height(),
                         sens, fovAdj, flashed);
+        } else {
+            Aimbot::Reset();
         }
 
         UpdateHitDetection(g_esp);
-        UpdateMovement(rc, dt, cs2Fg);
+        UpdateMovement(rc, dt, combatOk);
 
         g_renderer.BeginFrame();
         ImDrawList* draw = ImGui::GetBackgroundDrawList();
@@ -416,7 +457,7 @@ int main() {
         }
         if (rc.spectatorList)
             Silenzio::Spectators::Draw(g_renderer.Width(), rc);
-        if (cs2Fg && !rc.showMenu) {
+        if (combatOk) {
             DrawCustomCrosshair(draw, g_renderer.Width(), g_renderer.Height(), rc);
             DrawHitmarker(draw, g_renderer.Width(), g_renderer.Height(), dt, rc);
         }

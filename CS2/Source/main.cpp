@@ -10,6 +10,7 @@
 #include "Silenzio/Triggerbot.h"
 #include "Silenzio/Gameplay.h"
 #include "Silenzio/Misc/GameState.h"
+#include "Silenzio/Nn/Recorder.h"
 
 #include <imgui.h>
 #include <thread>
@@ -224,15 +225,28 @@ void DrawCustomCrosshair(ImDrawList* dl, int W, int H, const Silenzio::OverlayCo
 
 float g_hitFlash = 0.f;
 std::unordered_map<uintptr_t, int> g_prevHp;
+int  g_round = 1;
+bool g_hadAlive = false;
 
 void UpdateHitDetection(const Silenzio::EspSystem& esp) {
+    const double nowMs = Silenzio::VisibilityGate::SteadyMs();
+    int alive = 0;
     for (const auto& p : esp.Players()) {
         if (!p.valid || !p.pawn) continue;
+        if (p.health > 0) ++alive;
         auto it = g_prevHp.find(p.pawn);
-        if (it != g_prevHp.end() && it->second > 0 && p.health < it->second)
+        if (it != g_prevHp.end() && it->second > 0 && p.health < it->second) {
             g_hitFlash = 1.f;
+            // Module B label: damage landed on this pawn inside the 250 ms window after
+            // our shot (the sample itself was queued by the aimbot earlier this frame).
+            Silenzio::Nn::Recorder::Get().OnHit(p.pawn, nowMs);
+        }
         g_prevHp[p.pawn] = p.health;
     }
+    // Round heuristic (no verified round counter offset): living enemies going 0 -> >0
+    // marks a new round, which is the group unit for the ranker split.
+    if (alive > 0 && !g_hadAlive) Silenzio::Nn::Recorder::Get().SetRound(++g_round);
+    g_hadAlive = alive > 0;
     // drop entries for pawns no longer present
     for (auto it = g_prevHp.begin(); it != g_prevHp.end(); ) {
         bool seen = false;
@@ -424,8 +438,11 @@ int main() {
             const float sens = GameState::ReadSensitivity(g_proc, g_clientBase);
             const float fovAdj = GameState::ReadFovAdjust(g_proc, g_esp.LocalPawn());
             const bool flashed = GameState::ReadLocalFlashed(g_proc, g_esp.LocalPawn());
-            Aimbot::Run(g_esp, rc, g_proc, g_renderer.Width(), g_renderer.Height(),
-                        sens, fovAdj, flashed);
+            const uintptr_t entityList =
+                GameState::ReadEntityList(g_proc, g_clientBase, g_offs.dwEntityList);
+            Aimbot::Run(g_esp, rc, g_proc, g_clientBase, entityList,
+                        g_renderer.Width(), g_renderer.Height(),
+                        sens, fovAdj, flashed, dt);
         } else {
             Aimbot::Reset();
         }

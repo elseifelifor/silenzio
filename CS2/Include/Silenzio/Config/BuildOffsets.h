@@ -32,11 +32,15 @@ constexpr uintptr_t dwEntityListCandidates[] = { 0x23B46C8, 0x2714590 };
 constexpr uintptr_t dwEntityList      = dwEntityListCandidates[0]; // RVA, [LIVE]
 constexpr uintptr_t dwViewMatrix      = 0x25643D0; // RVA, [DUMP] verified live
 constexpr uintptr_t dwLocalPlayerPawn = 0x255EAB8; // RVA, [DUMP] verified live
-constexpr uintptr_t dwGlobalVars      = 0x222AAD0; // RVA, [DUMP]
+constexpr uintptr_t dwGlobalVars      = 0x222AAD0; // RVA, [DUMP] verified live
 constexpr uintptr_t dwSensitivity     = 0x255BC48; // RVA, [DUMP]
 
 // ---- CGlobalVarsBase ------------------------------------------------------------
-constexpr uintptr_t globalVars_mapNamePtr = 0x188; // char*, [TY]
+constexpr uintptr_t globalVars_intervalPerTick = 0x1C;  // float, 0.015625 = 1/64 s [LIVE]
+constexpr uintptr_t globalVars_tickFraction    = 0x38;  // float in [0,1), sub-tick fraction [LIVE]
+constexpr uintptr_t globalVars_tickCount       = 0x44;  // int32, 64 Hz tick counter [LIVE]
+constexpr uintptr_t globalVars_tickFractionAlt = 0x50;  // float, fallback fraction [LIVE]
+constexpr uintptr_t globalVars_mapNamePtr      = 0x188; // char*, [TY]
 
 // ---- C_BaseEntity / C_BasePlayerPawn --------------------------------------------
 constexpr uintptr_t m_iHealth            = 0x34C;  // int32, [DUMP]
@@ -48,8 +52,22 @@ constexpr uintptr_t m_vecAbsOrigin       = 0xC8;   // inside CGameSceneNode, [DU
 constexpr uintptr_t m_iShotsFired        = 0x1EE8; // int32, [DUMP] verified live (0x270C was stale)
 constexpr uintptr_t m_pAimPunchServices  = 0x1598; // CCSPlayer_AimPunchServices*, [DUMP] verified live
 constexpr uintptr_t aimPunchPredictableBaseAngle = 0x50; // QAngle inside it, [DUMP] verified live (nonzero)
+constexpr uintptr_t aimPunchPredictableBaseTick = 0x48; // int32 GameTick_t, [DUMP] verified via PunchAt caller
+constexpr uintptr_t aimPunchPredictableBaseTickInterpAmount = 0x4C; // float, [DUMP] verified via PunchAt caller
+// QAngle velocity in deg/s. [DUMP] verified via the PunchAt caller (0x853ca0 passes +0x5C).
+constexpr uintptr_t aimPunchPredictableBaseAngleVel = 0x5C;
+// C_BaseEntity / pawn fields used by the game's time query (0x852aa0): predicted local
+// pawns read the global tick + sub-tick fraction; others fall back to the next tick.
+constexpr uintptr_t m_bPredictable       = 0x569;  // bool, [DUMP]
+constexpr uintptr_t m_hController        = 0x14BC; // CHandle<CBasePlayerController>, [DUMP]
 constexpr uintptr_t m_flFlashDuration    = 0x1510; // float, C_CSPlayerPawnBase, [DUMP] verified live
 constexpr uintptr_t m_flFOVSensitivityAdjust = 0x149C; // float, [DUMP] verified live, scope FOV factor
+
+// ---- smoke grenade projectile (C_SmokeGrenadeProjectile) -------------------------
+// [DUMP], NOT verified live. A wrong offset simply yields no smoke spheres; the gate
+// then falls back to visibility only.
+constexpr uintptr_t m_bDidSmokeEffect     = 0x1364; // bool, effect active
+constexpr uintptr_t m_vSmokeDetonationPos = 0x1378; // Vector, sphere centre
 
 // ---- entity spotted state -------------------------------------------------------
 // Live check 2026-12-17: 0x1EB8+8 flag=1 and 0x1EB8+0xC mask=0x1 on spotted enemies
@@ -75,9 +93,51 @@ constexpr uintptr_t m_hObserverPawn   = 0x930; // CHandle, [DUMP]
 // pawn + m_pGameSceneNode      -> CGameSceneNode*
 // scene + m_modelState         -> CModelState
 // modelState + m_boneArray     -> bone array (x,y,z + pad = 32 bytes/bone)
+// [DUMP] cs2-dumper 2026-12-08: m_modelState=0x140, m_boneArray=0x80,
+// m_nodeToWorld=0x10, bone entry stride 32 bytes (x,y,z + 5 floats).
 constexpr uintptr_t m_modelState  = 0x140;
 constexpr uintptr_t m_boneArray   = 0x80;
 constexpr uintptr_t m_nodeToWorld = 0x10;
+constexpr uintptr_t m_boneEntrySize = 32; // [DUMP]
+constexpr int       m_boneArrayMax  = 128; // [DUMP] model skeleton capacity
+
+// Full CS2 humanoid bone map. [DUMP] cs2-dumper 2026-12-08 skeleton bone list
+// (weapon/finger bones sit between the limb bones; only body bones are listed).
+namespace bone {
+enum GameBone : int {
+    Pelvis = 0, Spine0 = 1, Spine1 = 2, Spine2 = 3, Spine3 = 4,
+    Neck = 5, Head = 6,
+    ClavicleL = 7, UpperArmL = 8, LowerArmL = 9, HandL = 10,
+    ClavicleR = 12, UpperArmR = 13, LowerArmR = 14, HandR = 15,
+    ThighL = 22, CalfL = 23, FootL = 24,
+    ThighR = 25, CalfR = 26, FootR = 27
+};
+} // namespace bone
+
+// Client-side slot -> game bone leaf index. Slot order matches AimMath::Slot exactly.
+// [DUMP] mapped from the bone map above; parents are described by AimMath::kSkeletonSegs.
+constexpr int boneSlotToGame[] = {
+    bone::Head,      // 0  Head
+    bone::Neck,      // 1  Neck
+    bone::Spine3,    // 2  Spine2 (upper chest)
+    bone::Spine1,    // 3  Spine
+    bone::Pelvis,    // 4  Pelvis
+    bone::UpperArmL, // 5  LUpper
+    bone::LowerArmL, // 6  LFore
+    bone::HandL,     // 7  LHand
+    bone::UpperArmR, // 8  RUpper
+    bone::LowerArmR, // 9  RFore
+    bone::HandR,     // 10 RHand
+    bone::ThighL,    // 11 LThigh
+    bone::CalfL,     // 12 LCalf
+    bone::FootL,     // 13 LFoot
+    bone::ThighR,    // 14 RThigh
+    bone::CalfR,     // 15 RCalf
+    bone::FootR,     // 16 RFoot
+    bone::ClavicleL, // 17 LClav
+    bone::ClavicleR  // 18 RClav
+};
+constexpr int boneSlotCount = static_cast<int>(sizeof(boneSlotToGame) / sizeof(boneSlotToGame[0]));
 
 // ---- glow (CGlowProperty on C_BaseModelEntity) ----------------------------------
 constexpr uintptr_t m_Glow          = 0xDE8;

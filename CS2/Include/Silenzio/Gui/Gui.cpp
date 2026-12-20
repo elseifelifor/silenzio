@@ -15,6 +15,8 @@
 #include "Silenzio/Silenzio.h"
 #include "Silenzio/Gui/Preview3D.h"
 #include "Silenzio/Gui/Preview3D_ImGui.h"
+#include "Silenzio/Aimbot.h"
+#include "Silenzio/Nn/Recorder.h"
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(
     HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
@@ -394,6 +396,8 @@ bool Renderer::SaveConfig(const char* path) {
     FILE* f = fopen(file.c_str(), "wb");
     if (!f) return false;
     const OverlayConfig& c = cfg;
+    constexpr int kConfigVersion = 2;
+    fprintf(f, "cfgVersion %d\n", kConfigVersion);
 
     auto b = [&](const char* k, bool v) { fprintf(f, "%s %d\n", k, v ? 1 : 0); };
     auto i = [&](const char* k, int v) { fprintf(f, "%s %d\n", k, v); };
@@ -448,6 +452,17 @@ bool Renderer::SaveConfig(const char* path) {
     i("aimbotHitboxMask", c.aimbotHitboxMask);
     fl("aimbotTargetSwitchDelay", c.aimbotTargetSwitchDelay);
 
+    b("gateVisibility", c.gateVisibility);
+    i("gateMemoryMs", c.gateMemoryMs);
+    b("gateSmoke", c.gateSmoke);
+    fl("smokeRadius", c.smokeRadius);
+    b("gateFailOpen", c.gateFailOpen);
+    b("nnRecoil", c.nnRecoil);
+    fl("nnRecoilStrength", c.nnRecoilStrength);
+    b("nnRecord", c.nnRecord);
+    b("nnRanker", c.nnRanker);
+    fl("nnRankerThreshold", c.nnRankerThreshold);
+
     i("weaponSelected", c.weaponSelected);
     i("triggerHitboxMask", c.triggerHitboxMask);
     for (int w = 0; w < OverlayConfig::kWeaponCount; ++w) {
@@ -468,6 +483,9 @@ bool Renderer::SaveConfig(const char* path) {
         snprintf(k, sizeof(k), "rcs%d_strengthX", w); fl(k, r.strengthX);
         snprintf(k, sizeof(k), "rcs%d_strengthY", w); fl(k, r.strengthY);
         snprintf(k, sizeof(k), "rcs%d_startBullet", w); i(k, r.startBullet);
+        snprintf(k, sizeof(k), "rcs%d_errorDeg", w); fl(k, r.errorDeg);
+        snprintf(k, sizeof(k), "rcs%d_errorHz", w); fl(k, r.errorHz);
+        snprintf(k, sizeof(k), "rcs%d_errorJitter", w); fl(k, r.errorJitter);
     }
 
     b("bhop", c.bhop);
@@ -530,6 +548,7 @@ bool Renderer::LoadConfig(const char* path) {
     if (!f) return false;
     OverlayConfig nc; // keep defaults for unknown keys
     nc.darkTheme = cfg.darkTheme;
+    int fileVersion = 1;
 
     char line[512];
     while (fgets(line, sizeof(line), f)) {
@@ -545,7 +564,8 @@ bool Renderer::LoadConfig(const char* path) {
                 for (int j = 0; j < 4; ++j) dst[j] = a[j];
         };
 
-        if (!strcmp(key, "darkTheme")) b(nc.darkTheme);
+        if (!strcmp(key, "cfgVersion")) i(fileVersion);
+        else if (!strcmp(key, "darkTheme")) b(nc.darkTheme);
         else if (!strcmp(key, "lang")) i(nc.lang);
         else if (!strcmp(key, "colorPreset")) i(nc.colorPreset);
         else if (!strcmp(key, "accentColor")) col(nc.accentColor);
@@ -586,6 +606,16 @@ bool Renderer::LoadConfig(const char* path) {
         else if (!strcmp(key, "aimbotBone")) i(nc.aimbotBone);
         else if (!strcmp(key, "aimbotHitboxMask")) i(nc.aimbotHitboxMask);
         else if (!strcmp(key, "aimbotTargetSwitchDelay")) fl(nc.aimbotTargetSwitchDelay);
+        else if (!strcmp(key, "gateVisibility")) b(nc.gateVisibility);
+        else if (!strcmp(key, "gateMemoryMs")) i(nc.gateMemoryMs);
+        else if (!strcmp(key, "gateSmoke")) b(nc.gateSmoke);
+        else if (!strcmp(key, "smokeRadius")) fl(nc.smokeRadius);
+        else if (!strcmp(key, "gateFailOpen")) b(nc.gateFailOpen);
+        else if (!strcmp(key, "nnRecoil")) b(nc.nnRecoil);
+        else if (!strcmp(key, "nnRecoilStrength")) fl(nc.nnRecoilStrength);
+        else if (!strcmp(key, "nnRecord")) b(nc.nnRecord);
+        else if (!strcmp(key, "nnRanker")) b(nc.nnRanker);
+        else if (!strcmp(key, "nnRankerThreshold")) fl(nc.nnRankerThreshold);
         else if (!strcmp(key, "weaponSelected")) i(nc.weaponSelected);
         else if (!strcmp(key, "triggerHitboxMask")) i(nc.triggerHitboxMask);
         else if (!strcmp(key, "bhop")) b(nc.bhop);
@@ -655,10 +685,29 @@ bool Renderer::LoadConfig(const char* path) {
                 else if (!strcmp(field, "strengthX")) fl(r.strengthX);
                 else if (!strcmp(field, "strengthY")) fl(r.strengthY);
                 else if (!strcmp(field, "startBullet")) i(r.startBullet);
+                else if (!strcmp(field, "errorDeg")) fl(r.errorDeg);
+                else if (!strcmp(field, "errorHz")) fl(r.errorHz);
+                else if (!strcmp(field, "errorJitter")) fl(r.errorJitter);
             }
         }
     }
     fclose(f);
+    if (fileVersion < 2) {
+        // v2: RCS now tracks the exact extrapolated PunchAt instead of the raw base
+        // snapshot. Reset the stale half-strength / 50%-horizontal values (and the
+        // NN blend) that users saved while compensating for the old estimator bug.
+        for (int w = 0; w < OverlayConfig::kWeaponCount; ++w) {
+            auto& r = nc.rcsWeapons[w];
+            r.strengthX = 100.f;
+            r.strengthY = 100.f;
+            r.startBullet = 1;
+            r.errorDeg = 0.f;
+            r.errorHz = 1.2f;
+            r.errorJitter = 0.f;
+        }
+        nc.nnRecoil = false;
+        nc.nnRecoilStrength = 0.f;
+    }
     if (nc.weaponSelected < 0 || nc.weaponSelected >= OverlayConfig::kWeaponCount)
         nc.weaponSelected = 0;
     if (nc.activeTab < 0 || nc.activeTab > 4) nc.activeTab = 0;
@@ -1376,6 +1425,33 @@ void Renderer::DrawTabAimbot(bool ru) {
     ImGui::TextUnformatted(T("Смена цели", "Target switch"));
     ImGui::SetNextItemWidth(-1.f);
     ImGui::SliderFloat("##tsw", &cfg.aimbotTargetSwitchDelay, 0.f, 500.f, "%.0fms");
+
+    ImGui::Spacing();
+    SectionHeader(T("Гейт видимости", "Visibility gate"));
+    ToggleRow(T("Жёсткий гейт", "Hard gate"), &cfg.gateVisibility);
+    ImGui::BeginDisabled(!cfg.gateVisibility);
+    ImGui::TextUnformatted(T("Память (мс)", "Memory (ms)"));
+    ImGui::SetNextItemWidth(-1.f);
+    ImGui::SliderInt("##gatemem", &cfg.gateMemoryMs, 0, 1000, "%d ms");
+    ToggleRow(T("Дым", "Smoke"), &cfg.gateSmoke);
+    ImGui::TextUnformatted(T("Радиус дыма", "Smoke radius"));
+    ImGui::SetNextItemWidth(-1.f);
+    ImGui::SliderFloat("##smoker", &cfg.smokeRadius, 40.f, 300.f, "%.0f");
+    ToggleRow(T("Fail-open", "Fail-open"), &cfg.gateFailOpen);
+    ImGui::EndDisabled();
+    if (Aimbot::MaskUnavailable()) {
+        ImGui::TextColored(ImVec4(1.f, 0.65f, 0.2f, 1.f), "%s",
+                           T("Маска пуста — гейт открыт", "Mask empty — gate is open"));
+    }
+
+    ImGui::Spacing();
+    SectionHeader(T("NN ранжирование", "NN ranker"));
+    ToggleRow(T("Включить ранкер", "Enable ranker"), &cfg.nnRanker);
+    ImGui::BeginDisabled(!cfg.nnRanker);
+    ImGui::TextUnformatted(T("Порог уверенности", "Confidence"));
+    ImGui::SetNextItemWidth(-1.f);
+    ImGui::SliderFloat("##nnrank", &cfg.nnRankerThreshold, 0.25f, 1.f, "%.2f");
+    ImGui::EndDisabled();
 
     ImGui::Spacing();
     ImGui::TextDisabled("%s", T("Сквозь стены не целится — только по видимым.",
@@ -2226,10 +2302,43 @@ void Renderer::DrawTabRcs(bool ru) {
     ImGui::TextUnformatted(T("С какой пули", "Start bullet"));
     ImGui::SetNextItemWidth(-1.f);
     ImGui::SliderInt("##rcsb", &rc.startBullet, 1, 10);
+
+    ImGui::Spacing();
+    SectionHeader(T("Погрешность", "Error"));
+    ImGui::TextUnformatted(T("Амплитуда, °", "Amplitude, deg"));
+    ImGui::SetNextItemWidth(-1.f);
+    ImGui::SliderFloat("##rcserrdeg", &rc.errorDeg, 0.f, 2.f, "%.2f°");
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("%s", T("Плавное отклонение контроля отдачи (0 = идеально).",
+                                   "Smooth recoil-control wander (0 = perfect)."));
+    ImGui::TextUnformatted(T("Частота, Гц", "Frequency, Hz"));
+    ImGui::SetNextItemWidth(-1.f);
+    ImGui::SliderFloat("##rcserrhz", &rc.errorHz, 0.1f, 10.f, "%.1f Hz");
+    ImGui::TextUnformatted(T("Случайный джиттер, °", "Random jitter, deg"));
+    ImGui::SetNextItemWidth(-1.f);
+    ImGui::SliderFloat("##rcserrjit", &rc.errorJitter, 0.f, 0.5f, "%.3f°");
+    ImGui::TextDisabled("%s", T("Погрешность меняется каждый спрей.",
+                                "Error is re-seeded on every spray."));
+
     ImGui::Spacing();
     ImGui::TextDisabled("%s", T("Отдача компенсируется только по видимым целям.",
                                 "Recoil is compensated only for visible targets."));
     ImGui::EndDisabled();
+
+    ImGui::Spacing();
+    SectionHeader(T("NN отдача", "NN recoil"));
+    ToggleRow(T("Включить NN", "Enable NN"), &cfg.nnRecoil);
+    ImGui::BeginDisabled(!cfg.nnRecoil);
+    ImGui::TextUnformatted(T("Смешивание NN (0 = анализ, 1 = NN)", "NN blend (0 = analytic, 1 = NN)"));
+    ImGui::SetNextItemWidth(-1.f);
+    ImGui::SliderFloat("##nnstr", &cfg.nnRecoilStrength, 0.f, 1.f, "%.2f");
+    ImGui::TextDisabled("%s", T("Веса обучены; при 0 поведение как у аналитики.",
+                                "Weights trained; 0 reproduces analytic RCS."));
+    ImGui::EndDisabled();
+    ToggleRow(T("Запись данных", "Record data"), &cfg.nnRecord);
+    ImGui::TextDisabled("%s: %d / %d", T("Сэмплы (отдача/ранкер)", "Samples (recoil/ranker)"),
+                        Silenzio::Nn::Recorder::Get().RecoilSamples(),
+                        Silenzio::Nn::Recorder::Get().RankerSamples());
     ImGui::EndChild();
     ImGui::SameLine(0.f, gap);
 

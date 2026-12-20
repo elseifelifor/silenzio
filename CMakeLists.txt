@@ -110,8 +110,41 @@ add_custom_command(TARGET Silenzio POST_BUILD
     VERBATIM
 )
 
+# Offline trainer for the recoil MLP:  cmake --build build --target nn_train
+add_executable(nn_train "${ROOT}/CS2/Tools/nn_train.cpp")
+target_include_directories(nn_train PRIVATE "${ROOT}/CS2/Include")
+if(MSVC)
+    target_compile_options(nn_train PRIVATE /W4 /permissive- /utf-8)
+else()
+    target_compile_options(nn_train PRIVATE -Wall -Wextra)
+endif()
+
+# Manual run: reads <exe dir>/nn_data/*.jsonl, rewrites NnWeightsRecoil.h only on a win.
+add_custom_target(run_nn_train
+    COMMAND nn_train "$<TARGET_FILE_DIR:nn_train>/nn_data" --out "${ROOT}/CS2/Include/Silenzio/Nn/NnWeightsRecoil.h"
+    WORKING_DIRECTORY "${ROOT}"
+    DEPENDS nn_train
+    VERBATIM)
+
+# Offline trainer for the pro-demo target ranker:  cmake --build build --target ranker_train
+add_executable(ranker_train "${ROOT}/CS2/Tools/ranker_train.cpp")
+target_include_directories(ranker_train PRIVATE "${ROOT}/CS2/Include")
+if(MSVC)
+    target_compile_options(ranker_train PRIVATE /W4 /permissive- /utf-8)
+else()
+    target_compile_options(ranker_train PRIVATE -Wall -Wextra)
+endif()
+
+# Manual run: reads CS2/Tools/ranker_data/*.jsonl, rewrites NnWeightsRanker.h only on a win.
+set(SILENZIO_RANKER_DATA "${ROOT}/CS2/Tools/ranker_data" CACHE PATH "JSONL directory for ranker_train")
+add_custom_target(run_ranker_train
+    COMMAND ranker_train "${SILENZIO_RANKER_DATA}" --out "${ROOT}/CS2/Include/Silenzio/Nn/NnWeightsRanker.h"
+    WORKING_DIRECTORY "${ROOT}"
+    DEPENDS ranker_train
+    VERBATIM)
+
 # Pure-math tests (no game, no Windows API):  cmake -DSILENZIO_BUILD_TESTS=ON ..
-option(SILENZIO_BUILD_TESTS "Build the AimMath / grenade JSON tests" OFF)
+option(SILENZIO_BUILD_TESTS "Build the AimMath / grenade JSON / visibility / NN tests" OFF)
 if(SILENZIO_BUILD_TESTS)
     enable_testing()
     add_executable(aimmath_test "${ROOT}/CS2/Tests/aimmath_test.cpp")
@@ -120,4 +153,28 @@ if(SILENZIO_BUILD_TESTS)
     add_executable(grenade_json_test "${ROOT}/CS2/Tests/grenade_json_test.cpp")
     target_include_directories(grenade_json_test PRIVATE "${ROOT}/CS2/Include/Silenzio/Misc")
     add_test(NAME grenade_json_test COMMAND grenade_json_test)
+    add_executable(visibility_test "${ROOT}/CS2/Tests/visibility_test.cpp")
+    target_include_directories(visibility_test PRIVATE "${ROOT}/CS2/Include")
+    if(MSVC)
+        target_compile_options(visibility_test PRIVATE /W4 /permissive- /utf-8)
+    else()
+        target_compile_options(visibility_test PRIVATE -Wall -Wextra)
+    endif()
+    add_test(NAME visibility_test COMMAND visibility_test)
+    add_executable(nn_test "${ROOT}/CS2/Tests/nn_test.cpp")
+    target_include_directories(nn_test PRIVATE "${ROOT}/CS2/Include")
+    if(MSVC)
+        target_compile_options(nn_test PRIVATE /W4 /permissive- /utf-8)
+    else()
+        target_compile_options(nn_test PRIVATE -Wall -Wextra)
+    endif()
+    add_test(NAME nn_test COMMAND nn_test)
+    add_executable(recoil_punch_test "${ROOT}/CS2/Tests/recoil_punch_test.cpp")
+    target_include_directories(recoil_punch_test PRIVATE "${ROOT}/CS2/Include")
+    if(MSVC)
+        target_compile_options(recoil_punch_test PRIVATE /W4 /permissive- /utf-8)
+    else()
+        target_compile_options(recoil_punch_test PRIVATE -Wall -Wextra)
+    endif()
+    add_test(NAME recoil_punch_test COMMAND recoil_punch_test)
 endif()

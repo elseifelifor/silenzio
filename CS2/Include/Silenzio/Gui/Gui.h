@@ -75,6 +75,22 @@ struct OverlayConfig {
     int   aimbotHitboxMask = 1;  // 1=Head 2=Body 4=Legs 8=Arms
     float aimbotTargetSwitchDelay = 0.f;
 
+    // ---- Visibility gate (Phase 0, hard anti-prefire gate) ----
+    bool  gateVisibility  = true;   // spotted now OR spotted within gateMemoryMs
+    int   gateMemoryMs    = 200;
+    bool  gateSmoke       = true;   // drop targets whose segment crosses a smoke sphere
+    float smokeRadius     = 144.f;  // [MINE] game units, tune live
+    bool  gateFailOpen    = true;   // open the gate if the spotted mask stays empty >5 s
+
+    // ---- NN module A: recoil prediction ----
+    bool  nnRecoil         = false; // optional blend; off = exact analytic PunchAt path
+    float nnRecoilStrength = 0.f;   // 0..1 blend knob; analytic keeps at least 50% weight
+    bool  nnRecord         = false; // write nn_data/*.jsonl (recoil + ranker samples)
+
+    // ---- NN module B: target ranker ----
+    bool  nnRanker          = false;
+    float nnRankerThreshold = 0.45f; // below -> fallback to nearest candidate
+
     // ---- Weapon profiles (ONE shared selection for aim / trigger / recoil) ----
     static constexpr int kWeaponCount = 14;
     // 0 pistols (rest) 1 ak 2 famas 3 galil 4 m249 5 m4a4 6 negev 7 m4a1s 8 awp
@@ -88,9 +104,13 @@ struct OverlayConfig {
     };
     struct RcsCfg {
         bool  enabled      = false;
-        float strengthX    = 50.f;
+        float strengthX    = 100.f;
         float strengthY    = 100.f;
-        int   startBullet  = 2;
+        int   startBullet  = 1;
+        // Deliberate imperfection so recoil control is not identically perfect.
+        float errorDeg     = 0.f;  // smooth wander amplitude, degrees
+        float errorHz      = 1.2f; // wander frequency, Hz
+        float errorJitter  = 0.f;  // extra random per-frame jitter, degrees @ 60 Hz
     };
     static constexpr int kTrigWeaponCount = kWeaponCount;
     static constexpr int kRcsWeaponCount  = kWeaponCount;

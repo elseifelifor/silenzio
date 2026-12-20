@@ -127,6 +127,20 @@ inline float DistPointSeg(float px, float py, float ax, float ay, float bx, floa
     return std::hypot(px - qx, py - qy);
 }
 
+// Distance from a 3D point to segment ab; t receives the clamped parameter on ab.
+inline float DistPointSeg3D(float px, float py, float pz,
+                            float ax, float ay, float az,
+                            float bx, float by, float bz, float& t) {
+    const float vx = bx - ax, vy = by - ay, vz = bz - az;
+    const float len2 = vx * vx + vy * vy + vz * vz;
+    t = 0.f;
+    if (len2 > 1e-6f)
+        t = std::clamp(((px - ax) * vx + (py - ay) * vy + (pz - az) * vz) / len2, 0.f, 1.f);
+    const float qx = ax + vx * t, qy = ay + vy * t, qz = az + vz * t;
+    const float dx = px - qx, dy = py - qy, dz = pz - qz;
+    return std::sqrt(dx * dx + dy * dy + dz * dz);
+}
+
 inline float RadiusPx(float worldRadius, float focalPx, float w) {
     return (w > 0.001f) ? worldRadius * focalPx / w : 0.f;
 }

@@ -9,3 +9,4 @@ cmake_install.cmake
 *.dll
 *.pdb
 *.log
+nn_data/

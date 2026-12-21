@@ -6,6 +6,8 @@
 #include <cstdint>
 #include <cstring>
 
+#include "Silenzio/ESP/EspLayout.h"
+
 struct ImFont;
 
 // Font Awesome 6 solid — UTF-8 codepoints
@@ -31,7 +33,6 @@ struct OverlayConfig {
     // ---- ESP enemies ----
     bool  espEnabled       = false;
     bool  espOnlyVisible   = false;
-    bool  espOnlyEnemy     = true;
     bool  espBox           = false;
     bool  espSkeleton      = false;
     bool  espHead          = false;
@@ -39,10 +40,14 @@ struct OverlayConfig {
     bool  espName          = false;
     bool  espWeapon        = false;
     bool  espDistance      = false;
+    bool  espSnapline      = false;
     float espBoxColor[4]   = { 0.95f, 0.20f, 0.22f, 1.f };
     float espSkelColor[4]  = { 1.f, 1.f, 1.f, 1.f };
     float espNameColor[4]  = { 1.f, 1.f, 1.f, 1.f };
     float espWeaponColor[4]= { 0.85f, 0.85f, 0.90f, 1.f };
+    // Shared element offsets (normalized + fixed px); all zero = default layout.
+    EspLayout        espLayout{};
+    WeaponEspLayout  espWeaponLayout{};
 
     // ---- ESP dropped weapons / world ----
     bool  espWeaponWorld      = false;
@@ -74,6 +79,12 @@ struct OverlayConfig {
     int   aimbotBone    = 0;     // 0 nearest 1 head 2 body
     int   aimbotHitboxMask = 1;  // 1=Head 2=Body 4=Legs 8=Arms
     float aimbotTargetSwitchDelay = 0.f;
+    // Configurable hitbox radii (world units) shared by trigger geometry / aim FOV
+    // margin. Defaults equal AimMath::Radii; tune live per build/weapon.
+    float hitHeadRadius = 4.0f;
+    float hitBodyRadius = 9.0f;
+    float hitLegsRadius = 5.5f;
+    float hitArmsRadius = 3.5f;
 
     // ---- Visibility gate (Phase 0, hard anti-prefire gate) ----
     bool  gateVisibility  = true;   // spotted now OR spotted within gateMemoryMs

@@ -22,7 +22,7 @@
 #include "Gui/Gui.h"
 #include "AimMath.h"
 #include "Misc/GameState.h"
-#include "Combat/VisibilityGate.h"
+#include "Combat/TeamFilter.h"
 #include "Combat/SmokeOcclusion.h"
 
 namespace Triggerbot {
@@ -50,14 +50,53 @@ inline void Fire(bool down) {
     SendInput(1, &inp, sizeof(INPUT));
 }
 
+inline Silenzio::Vec3 LerpWorld(const Silenzio::Vec3& a, const Silenzio::Vec3& b, float t) {
+    return { a.x + (b.x - a.x) * t,
+             a.y + (b.y - a.y) * t,
+             a.z + (b.z - a.z) * t };
+}
+
+// World point of the actual bone/segment the crosshair hit (or the nearest valid
+// segment when nothing is inside the bullet radius yet). Used for smoke checks.
+inline Silenzio::Vec3 HitWorldPoint(const Silenzio::Player& p, const Silenzio::AimMath::HitResult& h) {
+    if (p.hasBones && h.a >= 0 && h.a < Silenzio::Player::kMaxBones && p.boneOk[h.a]) {
+        const Silenzio::Vec3 a = p.boneW[h.a];
+        if (h.b >= 0 && h.b != h.a && h.b < Silenzio::Player::kMaxBones && p.boneOk[h.b]) {
+            const float t = std::clamp(h.t, 0.f, 1.f);
+            return LerpWorld(a, p.boneW[h.b], t);
+        }
+        return a;
+    }
+    return p.head;
+}
+
+inline void FillBoneSamples(const Silenzio::Player& p, const Silenzio::Matrix4x4& vm,
+                            Silenzio::AimMath::BoneSample bones[Silenzio::AimMath::kBones]) {
+    using namespace Silenzio::AimMath;
+    for (int i = 0; i < kBones; ++i) {
+        BoneSample& b = bones[i];
+        b = {};
+        if (!p.hasBones || !p.boneOk[i]) continue;
+        if (!std::isfinite(p.boneSx[i]) || !std::isfinite(p.boneSy[i])) continue;
+        const float w = ClipW(&vm.m[0][0], p.boneW[i].x, p.boneW[i].y, p.boneW[i].z);
+        if (!(w > 0.f) || !std::isfinite(w)) continue;
+        b.ok = true;
+        b.sx = p.boneSx[i];
+        b.sy = p.boneSy[i];
+        b.w  = w;
+    }
+}
+
 // True when the crosshair is inside one of the enabled hit volumes of a gated enemy.
-// `allowed(p)` is the visibility gate; `smokeBlocked(p, slot)` drops targets inside smoke.
-template <typename AllowedFn, typename SmokeBoneFn>
+// `allowed(p)` is the visibility gate; `smokeBlocked(point)` drops the actual hit
+// point (head, bone or interpolated capsule point) when it is occluded by smoke.
+template <typename AllowedFn, typename SmokePointFn>
 inline bool CrosshairOnTarget(const Silenzio::EspSystem& esp,
                               int hitboxMask,
                               int W, int H,
                               AllowedFn&& allowed,
-                              SmokeBoneFn&& smokeBlocked) {
+                              SmokePointFn&& smokeBlocked,
+                              const Silenzio::AimMath::Radii& radii = Silenzio::AimMath::Radii{}) {
     using namespace Silenzio::AimMath;
     const float cx = W * 0.5f;
     const float cy = H * 0.5f;
@@ -67,48 +106,58 @@ inline bool CrosshairOnTarget(const Silenzio::EspSystem& esp,
     if (focal <= 0.f) return false;
 
     for (const auto& p : esp.Players()) {
-        if (!p.valid || !p.onScreen || p.health <= 0) continue;
+        if (!p.valid || p.health <= 0) continue;
         if (!allowed(p)) continue;
 
         BoneSample bones[kBones];
-        for (int i = 0; i < kBones; ++i) {
-            BoneSample& b = bones[i];
-            b = {};
-            if (!p.hasBones || !p.boneOk[i]) continue;
-            if (!std::isfinite(p.boneSx[i]) || !std::isfinite(p.boneSy[i])) continue;
-            b.ok = true;
-            b.sx = p.boneSx[i];
-            b.sy = p.boneSy[i];
-            b.w  = ClipW(&vm.m[0][0], p.boneW[i].x, p.boneW[i].y, p.boneW[i].z);
-        }
+        FillBoneSamples(p, vm, bones);
 
-        const float norm = CrosshairNorm(bones, hitboxMask, cx, cy, focal);
-        if (norm <= 1.f) {
-            float d = INFINITY;
-            const int slot = PickAimBone(bones, hitboxMask, cx, cy, d);
-            if (slot < 0 || !smokeBlocked(p, slot)) return true;
+        const HitResult hit = CrosshairHit(bones, hitboxMask, cx, cy, focal, radii);
+        if (hit.hit) {
+            // Smoke is checked on the exact segment/bone that produced the hit.
+            const Silenzio::Vec3 wp = HitWorldPoint(p, hit);
+            if (!smokeBlocked(wp)) return true;
         }
 
         // head-dot fallback when bones are unavailable
-        if (!p.hasBones && (hitboxMask & ZHead) && p.hx > 0.f) {
-            const float dx = p.hx - cx;
-            const float dy = p.hy - cy;
-            if (dx * dx + dy * dy <= 12.f * 12.f && !smokeBlocked(p, -1)) return true;
+        if (!p.hasBones && (hitboxMask & ZHead)) {
+            const ScreenPoint hp = ProjectPoint(&vm.m[0][0], p.head.x, p.head.y, p.head.z, W, H);
+            if (!hp.ok) continue;
+            const float dx = hp.x - cx;
+            const float dy = hp.y - cy;
+            if (dx * dx + dy * dy <= 12.f * 12.f && !smokeBlocked(p.head)) return true;
         }
     }
     return false;
 }
 
+// World point under the engine-reported crosshair target, derived from that
+// player's actual projected geometry (never a stale/always-head offset).
+inline bool CrosshairWorldPoint(const Silenzio::Player& p, int hitboxMask,
+                                int W, int H, const Silenzio::Matrix4x4& vm,
+                                const Silenzio::AimMath::Radii& radii,
+                                Silenzio::Vec3& out) {
+    using namespace Silenzio::AimMath;
+    const float focal = FocalPx(&vm.m[0][0], W);
+    if (focal <= 0.f) return false;
+    BoneSample bones[kBones];
+    FillBoneSamples(p, vm, bones);
+    const HitResult hit = CrosshairHit(bones, hitboxMask, W * 0.5f, H * 0.5f, focal, radii);
+    if (hit.a < 0 || hit.b < 0) return false;
+    out = HitWorldPoint(p, hit);
+    return true;
+}
+
 // Resolves the pawn the game reports under the crosshair and checks the gate.
 // Returns false when the offset is unknown for this build (caller then uses geometry).
-template <typename AllowedFn, typename SmokePointFn>
+template <typename AllowedFn, typename SmokePlayerFn>
 inline bool GameTargetValid(const Silenzio::Memory::Process& proc,
                             const Silenzio::EspSystem& esp,
                             uintptr_t entityList,
                             uintptr_t localPawn,
                             int localTeam,
                             AllowedFn&& allowed,
-                            SmokePointFn&& smokeBlocked) {
+                            SmokePlayerFn&& smokeBlocked) {
     if constexpr (!Silenzio::bo::IsSet(Silenzio::bo::m_iIDEntIndex)) {
         (void)proc; (void)esp; (void)entityList; (void)localPawn; (void)localTeam;
         (void)allowed; (void)smokeBlocked;
@@ -125,13 +174,11 @@ inline bool GameTargetValid(const Silenzio::Memory::Process& proc,
         if (!proc.Read(target + Silenzio::bo::m_iHealth, health) || health <= 0) return false;
 
         uint8_t team = 0;
-        if (proc.Read(target + Silenzio::bo::m_iTeamNum, team) &&
-            localTeam != 0 && static_cast<int>(team) == localTeam)
-            return false;
+        if (!Silenzio::IsEnemyTeam(localTeam, static_cast<int>(team))) return false;
 
         for (const auto& p : esp.Players()) {
             if (p.pawn == target)
-                return p.valid && p.health > 0 && allowed(p) && !smokeBlocked(p.head);
+                return p.valid && p.health > 0 && allowed(p) && !smokeBlocked(p);
         }
         return false;
     }
@@ -210,13 +257,6 @@ inline void Update(const Silenzio::OverlayConfig& cfg,
         if (!cfg.gateSmoke || smokes.count <= 0) return false;
         return Silenzio::SmokeOcclusion::Occluded(eye, { tp.x, tp.y, tp.z }, smokes);
     };
-    auto smokeBone = [&](const Silenzio::Player& p, int slot) {
-        if (!cfg.gateSmoke || smokes.count <= 0) return false;
-        if (!p.hasBones) return smokePoint(p.head);
-        if (slot < 0) return smokePoint(p.head);
-        if (slot >= Silenzio::Player::kMaxBones || !p.boneOk[slot]) return smokePoint(p.head);
-        return smokePoint(p.boneW[slot]);
-    };
 
     float delayBefore = 30.f;
     float delayAfter  = 50.f;
@@ -232,6 +272,15 @@ inline void Update(const Silenzio::OverlayConfig& cfg,
     if (delayAfter < 40.f) delayAfter = 40.f;
 
     const int mask = useAim ? cfg.aimbotHitboxMask : cfg.triggerHitboxMask;
+    const Silenzio::AimMath::Radii hitRadii{
+        cfg.hitHeadRadius, cfg.hitBodyRadius, cfg.hitLegsRadius, cfg.hitArmsRadius
+    };
+    auto smokeOnPlayer = [&](const Silenzio::Player& p) {
+        Silenzio::Vec3 pt{};
+        if (!CrosshairWorldPoint(p, mask, W, H, esp.ViewMatrix(), hitRadii, pt))
+            return cfg.gateSmoke; // fail closed if smoke is enabled and exact geometry is unavailable
+        return smokePoint(pt);
+    };
 
     // If the player is already holding LMB the weapon is firing; injecting our own
     // LEFTUP would cut the spray short. Only pulse when we are not the ones holding.
@@ -245,9 +294,9 @@ inline void Update(const Silenzio::OverlayConfig& cfg,
     bool onTarget = false;
     if (entityList && esp.LocalPawn())
         onTarget = GameTargetValid(proc, esp, entityList, esp.LocalPawn(),
-                                   esp.LocalTeam(), allowed, smokePoint);
+                                   esp.LocalTeam(), allowed, smokeOnPlayer);
     if (!onTarget)
-        onTarget = CrosshairOnTarget(esp, mask, W, H, allowed, smokeBone);
+        onTarget = CrosshairOnTarget(esp, mask, W, H, allowed, smokePoint, hitRadii);
 
     // Sticky keeps the last confirmed target alive briefly so micro-jitter under the
     // crosshair does not break a spray.

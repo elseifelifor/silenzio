@@ -373,6 +373,8 @@ struct CharacterPreview::Impl
     Mesh mesh;
     std::vector<Vec3> joints;
     std::vector<std::pair<int, int>> bones;
+    std::vector<ScreenJoint> screenJoints;
+    ScreenBounds screenBounds;
     std::vector<std::uint8_t> pixels;
     std::vector<std::uint8_t> ssColor;
     std::vector<float> ssDepth;
@@ -471,6 +473,47 @@ void CharacterPreview::Impl::render(int ssWidth, int ssHeight)
 
     const Vec3 target = vec(0.0f, 0.92f, 0.0f);
     const Basis basis = makeBasis(target, yaw, pitch, dist, ssWidth, ssHeight);
+
+    // ---- screen-space joints + model bounds for the shared ESP overlay -------
+    {
+        const float invSS = 1.0f / static_cast<float>(kSuperSample);
+        screenJoints.assign(joints.size(), ScreenJoint{});
+        for (std::size_t i = 0; i < joints.size(); ++i) {
+            const Vec3 v = toView(basis, joints[i]);
+            if (v.z <= kNearPlane) continue;
+            const float px = (0.5f * static_cast<float>(ssWidth) + basis.focal * v.x / v.z) * invSS;
+            const float py = (0.5f * static_cast<float>(ssHeight) - basis.focal * v.y / v.z) * invSS;
+            if (!std::isfinite(px) || !std::isfinite(py)) continue;
+            screenJoints[i].x = px;
+            screenJoints[i].y = py;
+            screenJoints[i].depth = v.z;
+            screenJoints[i].visible = true;
+        }
+
+        screenBounds = ScreenBounds{};
+        float minX = 0.0f, minY = 0.0f, maxX = 0.0f, maxY = 0.0f;
+        bool any = false;
+        for (const Vertex& vert : mesh.vertices) {
+            const Vec3 v = toView(basis, vert.p);
+            if (v.z <= kNearPlane) continue;
+            const float px = (0.5f * static_cast<float>(ssWidth) + basis.focal * v.x / v.z) * invSS;
+            const float py = (0.5f * static_cast<float>(ssHeight) - basis.focal * v.y / v.z) * invSS;
+            if (!std::isfinite(px) || !std::isfinite(py)) continue;
+            if (!any) {
+                minX = maxX = px;
+                minY = maxY = py;
+                any = true;
+            } else {
+                minX = std::min(minX, px); maxX = std::max(maxX, px);
+                minY = std::min(minY, py); maxY = std::max(maxY, py);
+            }
+        }
+        if (any) {
+            screenBounds.valid = true;
+            screenBounds.minX = minX; screenBounds.minY = minY;
+            screenBounds.maxX = maxX; screenBounds.maxY = maxY;
+        }
+    }
 
     // ---- floor grid
     const Color gridColor{ 0.42f, 0.56f, 0.72f };
@@ -757,6 +800,16 @@ void CharacterPreview::setZoom(float distance) { m_impl->dist = clampf(distance,
 
 void CharacterPreview::setSkeletonVisible(bool visible) { m_impl->showSkeleton = visible; }
 bool CharacterPreview::skeletonVisible() const { return m_impl->showSkeleton; }
+
+const std::vector<ScreenJoint>& CharacterPreview::projectedJoints() const
+{
+    return m_impl->screenJoints;
+}
+
+ScreenBounds CharacterPreview::projectedBounds() const
+{
+    return m_impl->screenBounds;
+}
 
 void CharacterPreview::setAutoRotate(bool enabled) { m_impl->autoRotate = enabled; }
 bool CharacterPreview::autoRotate() const { return m_impl->autoRotate; }

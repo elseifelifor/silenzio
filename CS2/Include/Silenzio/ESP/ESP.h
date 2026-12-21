@@ -14,6 +14,7 @@
 #include "Silenzio/Memory/Memory.h"
 #include "Silenzio/Config/BuildOffsets.h"
 #include "Silenzio/AimMath.h"
+#include "Silenzio/ESP/EspLayout.h"
 #include "OffsetDumper.h"
 
 namespace Silenzio {
@@ -37,7 +38,8 @@ struct Player {
     float sx = 0.f, sy = 0.f;
     float hx = 0.f, hy = 0.f;
     float boxW = 0.f, boxH = 0.f;
-    bool  onScreen = false;
+    bool  onScreen = false;     // player box intersects the screen rectangle
+    bool  projected = false;    // at least one valid bone (or head fallback) is in front of the camera
     // real skeleton
     static constexpr int kMaxBones = 16;
     Vec3  boneW[kMaxBones]{};
@@ -76,7 +78,6 @@ struct GlowTarget {
 
 struct EspConfig {
     bool  enabled       = false;
-    bool  onlyEnemy     = true;
     bool  onlyVisible   = false;
     bool  showBox       = true;
     bool  showSkeleton  = false;
@@ -105,6 +106,9 @@ struct EspConfig {
     bool  showWeaponDist  = true;
     bool  showWeaponName  = true;
     float weaponWorldColor[4] = { 0.95f, 0.75f, 0.20f, 1.f };
+    // Shared element layout (all zero = default positions).
+    EspLayout        layout{};
+    WeaponEspLayout  weaponLayout{};
 
     // Sound ESP — ground ring at the enemy's feet, built in world space.
     bool  soundEsp           = false;
@@ -171,15 +175,7 @@ private:
                        float& sx, float& sy,
                        int W, int H) const;
 
-    void DrawBox      (ImDrawList* dl, const Player& p, ImU32 col) const;
     void DrawSoundEsp (ImDrawList* dl, int W, int H, const EspConfig& cfg) const;
-    void DrawHealthBar(ImDrawList* dl, const Player& p) const;
-    void DrawName     (ImDrawList* dl, const Player& p) const;
-    void DrawSnapline (ImDrawList* dl, const Player& p, int W, int H, ImU32 col) const;
-    void DrawSkeleton (ImDrawList* dl, const Player& p, ImU32 col) const;
-    void DrawHeadDot  (ImDrawList* dl, const Player& p) const;
-    void DrawDistance (ImDrawList* dl, const Player& p, ImU32 col) const;
-    void DrawWeaponTag(ImDrawList* dl, const Player& p, ImU32 col) const;
 
     std::vector<Player>    players_;
     std::vector<WorldItem> worldItems_;

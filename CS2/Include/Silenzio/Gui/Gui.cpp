@@ -15,6 +15,7 @@
 #include "Silenzio/Silenzio.h"
 #include "Silenzio/Gui/Preview3D.h"
 #include "Silenzio/Gui/Preview3D_ImGui.h"
+#include "Silenzio/ESP/EspDraw.h"
 #include "Silenzio/Aimbot.h"
 #include "Silenzio/Nn/Recorder.h"
 
@@ -405,6 +406,9 @@ bool Renderer::SaveConfig(const char* path) {
     auto col = [&](const char* k, const float v[4]) {
         fprintf(f, "%s %.6g %.6g %.6g %.6g\n", k, v[0], v[1], v[2], v[3]);
     };
+    auto off = [&](const char* k, const EspElementOffset& o) {
+        fprintf(f, "%s %.6g %.6g %.6g %.6g\n", k, o.nx, o.ny, o.px, o.py);
+    };
 
     b("darkTheme", c.darkTheme);
     i("lang", c.lang);
@@ -413,7 +417,6 @@ bool Renderer::SaveConfig(const char* path) {
 
     b("espEnabled", c.espEnabled);
     b("espOnlyVisible", c.espOnlyVisible);
-    b("espOnlyEnemy", c.espOnlyEnemy);
     b("espBox", c.espBox);
     b("espSkeleton", c.espSkeleton);
     b("espHead", c.espHead);
@@ -421,6 +424,7 @@ bool Renderer::SaveConfig(const char* path) {
     b("espName", c.espName);
     b("espWeapon", c.espWeapon);
     b("espDistance", c.espDistance);
+    b("espSnapline", c.espSnapline);
     col("espBoxColor", c.espBoxColor);
     col("espSkelColor", c.espSkelColor);
     col("espNameColor", c.espNameColor);
@@ -431,6 +435,14 @@ bool Renderer::SaveConfig(const char* path) {
     b("espWeaponDist", c.espWeaponDist);
     b("espWeaponName", c.espWeaponName);
     col("espWeaponWorldColor", c.espWeaponWorldColor);
+    for (int e = 0; e < EspElemCount; ++e) {
+        char k[64];
+        snprintf(k, sizeof(k), "espLayout_%s", kEspElementNames[e]);
+        off(k, c.espLayout[e]);
+    }
+    off("espWeaponLayout_box", c.espWeaponLayout.box);
+    off("espWeaponLayout_name", c.espWeaponLayout.name);
+    off("espWeaponLayout_distance", c.espWeaponLayout.distance);
 
     b("chamsEnabled", c.chamsEnabled);
     col("chamsVisColor", c.chamsVisColor);
@@ -451,6 +463,10 @@ bool Renderer::SaveConfig(const char* path) {
     i("aimbotBone", c.aimbotBone);
     i("aimbotHitboxMask", c.aimbotHitboxMask);
     fl("aimbotTargetSwitchDelay", c.aimbotTargetSwitchDelay);
+    fl("hitHeadRadius", c.hitHeadRadius);
+    fl("hitBodyRadius", c.hitBodyRadius);
+    fl("hitLegsRadius", c.hitLegsRadius);
+    fl("hitArmsRadius", c.hitArmsRadius);
 
     b("gateVisibility", c.gateVisibility);
     i("gateMemoryMs", c.gateMemoryMs);
@@ -563,6 +579,13 @@ bool Renderer::LoadConfig(const char* path) {
             if (sscanf(rest, "%f %f %f %f", &a[0], &a[1], &a[2], &a[3]) == 4)
                 for (int j = 0; j < 4; ++j) dst[j] = a[j];
         };
+        auto off = [&](EspElementOffset& dst) {
+            float a[4]{};
+            if (sscanf(rest, "%f %f %f %f", &a[0], &a[1], &a[2], &a[3]) == 4) {
+                dst.nx = a[0]; dst.ny = a[1]; dst.px = a[2]; dst.py = a[3];
+                ClampEspOffset(dst);
+            }
+        };
 
         if (!strcmp(key, "cfgVersion")) i(fileVersion);
         else if (!strcmp(key, "darkTheme")) b(nc.darkTheme);
@@ -571,7 +594,6 @@ bool Renderer::LoadConfig(const char* path) {
         else if (!strcmp(key, "accentColor")) col(nc.accentColor);
         else if (!strcmp(key, "espEnabled")) b(nc.espEnabled);
         else if (!strcmp(key, "espOnlyVisible")) b(nc.espOnlyVisible);
-        else if (!strcmp(key, "espOnlyEnemy")) b(nc.espOnlyEnemy);
         else if (!strcmp(key, "espBox")) b(nc.espBox);
         else if (!strcmp(key, "espSkeleton")) b(nc.espSkeleton);
         else if (!strcmp(key, "espHead")) b(nc.espHead);
@@ -579,6 +601,7 @@ bool Renderer::LoadConfig(const char* path) {
         else if (!strcmp(key, "espName")) b(nc.espName);
         else if (!strcmp(key, "espWeapon")) b(nc.espWeapon);
         else if (!strcmp(key, "espDistance")) b(nc.espDistance);
+        else if (!strcmp(key, "espSnapline")) b(nc.espSnapline);
         else if (!strcmp(key, "espBoxColor")) col(nc.espBoxColor);
         else if (!strcmp(key, "espSkelColor")) col(nc.espSkelColor);
         else if (!strcmp(key, "espNameColor")) col(nc.espNameColor);
@@ -606,6 +629,20 @@ bool Renderer::LoadConfig(const char* path) {
         else if (!strcmp(key, "aimbotBone")) i(nc.aimbotBone);
         else if (!strcmp(key, "aimbotHitboxMask")) i(nc.aimbotHitboxMask);
         else if (!strcmp(key, "aimbotTargetSwitchDelay")) fl(nc.aimbotTargetSwitchDelay);
+        else if (!strcmp(key, "hitHeadRadius")) fl(nc.hitHeadRadius);
+        else if (!strcmp(key, "hitBodyRadius")) fl(nc.hitBodyRadius);
+        else if (!strcmp(key, "hitLegsRadius")) fl(nc.hitLegsRadius);
+        else if (!strcmp(key, "hitArmsRadius")) fl(nc.hitArmsRadius);
+        else if (!strncmp(key, "espLayout_", 10)) {
+            for (int e = 0; e < EspElemCount; ++e)
+                if (!strcmp(key + 10, kEspElementNames[e])) off(nc.espLayout[e]);
+        }
+        else if (!strncmp(key, "espWeaponLayout_", 16)) {
+            const char* field = key + 16;
+            if (!strcmp(field, "box")) off(nc.espWeaponLayout.box);
+            else if (!strcmp(field, "name")) off(nc.espWeaponLayout.name);
+            else if (!strcmp(field, "distance")) off(nc.espWeaponLayout.distance);
+        }
         else if (!strcmp(key, "gateVisibility")) b(nc.gateVisibility);
         else if (!strcmp(key, "gateMemoryMs")) i(nc.gateMemoryMs);
         else if (!strcmp(key, "gateSmoke")) b(nc.gateSmoke);
@@ -710,6 +747,16 @@ bool Renderer::LoadConfig(const char* path) {
     }
     if (nc.weaponSelected < 0 || nc.weaponSelected >= OverlayConfig::kWeaponCount)
         nc.weaponSelected = 0;
+    auto clampRadius = [](float& r) {
+        if (!std::isfinite(r)) r = 4.f;
+        r = std::clamp(r, 0.5f, 40.f);
+    };
+    clampRadius(nc.hitHeadRadius);
+    clampRadius(nc.hitBodyRadius);
+    clampRadius(nc.hitLegsRadius);
+    clampRadius(nc.hitArmsRadius);
+    ClampEspLayout(nc.espLayout);
+    ClampWeaponEspLayout(nc.espWeaponLayout);
     if (nc.activeTab < 0 || nc.activeTab > 4) nc.activeTab = 0;
     if (nc.visualSubTab < 0 || nc.visualSubTab > 4) nc.visualSubTab = 0;
     cfg = nc;
@@ -1420,6 +1467,15 @@ void Renderer::DrawTabAimbot(bool ru) {
             cfg.aimbotHitboxMask = hArms ? (cfg.aimbotHitboxMask | 8) : (cfg.aimbotHitboxMask & ~8);
         ImGui::PopStyleVar();
     }
+    ImGui::TextUnformatted(T("Радиусы (юниты)", "Radii (units)"));
+    ImGui::SetNextItemWidth(-1.f);
+    ImGui::SliderFloat(ru ? "Голова##hr" : "Head##hr", &cfg.hitHeadRadius, 1.f, 16.f, "%.1f");
+    ImGui::SetNextItemWidth(-1.f);
+    ImGui::SliderFloat(ru ? "Тело##br" : "Body##br", &cfg.hitBodyRadius, 2.f, 30.f, "%.1f");
+    ImGui::SetNextItemWidth(-1.f);
+    ImGui::SliderFloat(ru ? "Ноги##lr" : "Legs##lr", &cfg.hitLegsRadius, 1.f, 20.f, "%.1f");
+    ImGui::SetNextItemWidth(-1.f);
+    ImGui::SliderFloat(ru ? "Руки##ar" : "Arms##ar", &cfg.hitArmsRadius, 1.f, 16.f, "%.1f");
 
     ImGui::Spacing();
     ImGui::TextUnformatted(T("Смена цели", "Target switch"));
@@ -1609,7 +1665,22 @@ void Renderer::DrawEspPreview(bool ru) {
     ImGui::PushFont(fontBold_);
     ImGui::TextUnformatted(weaponTab ? T("Превью оружия", "Weapon preview") : T("Превью", "Preview"));
     ImGui::PopFont();
+    ImGui::SameLine();
+    if (ImGui::SmallButton(T("Сброс раскладки", "Reset layout"))) {
+        if (weaponTab) ResetWeaponEspLayout(cfg.espWeaponLayout);
+        else ResetEspLayout(cfg.espLayout);
+    }
     ImGui::Separator();
+
+    const bool breaksPinning = weaponTab
+        ? !EspOffsetIsZero(cfg.espWeaponLayout.box)
+        : (!EspOffsetIsZero(cfg.espLayout[EspElemBox]) ||
+           !EspOffsetIsZero(cfg.espLayout[EspElemSkeleton]));
+    if (breaksPinning) {
+        ImGui::TextColored(ImVec4(1.f, 0.65f, 0.2f, 1.f), "%s",
+            T("Ручной сдвиг бокса/скелета ломает привязку к модели",
+              "Manual box/skeleton shift breaks model pinning"));
+    }
 
     ImVec2 avail = ImGui::GetContentRegionAvail();
     if (avail.x < 100.f) avail.x = 100.f;
@@ -1619,89 +1690,210 @@ void Renderer::DrawEspPreview(bool ru) {
     dl->AddRectFilled(panelMin, ImVec2(panelMin.x + avail.x, panelMin.y + avail.y),
                       IM_COL32(28, 28, 32, 255), 6.f);
 
-    preview.setAutoRotate(true);
-    if (weaponTab) preview.setZoom(5.2f);
-    preview.setSkeletonVisible(!weaponTab && cfg.espSkeleton);
+    preview.setSkeletonVisible(false); // the shared ESP overlay draws the skeleton
+
+    static float pvBoneX[Silenzio::Player::kMaxBones]{};
+    static float pvBoneY[Silenzio::Player::kMaxBones]{};
+    static bool  pvBoneOk[Silenzio::Player::kMaxBones]{};
+
+    auto BuildPreviewFrame = [&](const ImVec2& origin,
+                                 EspDraw::PlayerView& pvOut,
+                                 EspDraw::WeaponView& wvOut) -> bool {
+        pvOut = {};
+        wvOut = {};
+        const int pw = preview.width();
+        const int ph = preview.height();
+        if (pw <= 0 || ph <= 0) return false;
+        const p3d::ScreenBounds b = preview.projectedBounds();
+        if (!b.valid) return false;
+        const float sx = avail.x / static_cast<float>(pw);
+        const float sy = avail.y / static_cast<float>(ph);
+        auto mapX = [&](float x) { return origin.x + x * sx; };
+        auto mapY = [&](float y) { return origin.y + y * sy; };
+        const float x0 = mapX(b.minX), x1 = mapX(b.maxX);
+        const float y0 = mapY(b.minY), y1 = mapY(b.maxY);
+        if (!(x1 - x0 > 1.f) || !(y1 - y0 > 1.f)) return false;
+
+        pvOut.hx = (x0 + x1) * 0.5f;
+        pvOut.hy = y0;
+        pvOut.boxW = x1 - x0;
+        pvOut.boxH = y1 - y0;
+        pvOut.sx = pvOut.hx;
+        pvOut.sy = y1;
+        pvOut.health = 75;
+        pvOut.name = cfg.watermarkNick[0] ? cfg.watermarkNick : "enemy";
+        pvOut.weapon = "AK-47";
+        pvOut.distance = 18.f;
+
+        // Preview rig joints -> CS2 skeleton slots used by the shared ESP drawing.
+        static constexpr int kRigToSlot[Silenzio::Player::kMaxBones] = {
+            4, 3, 2, 1, 0, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15
+        };
+        const auto& joints = preview.projectedJoints();
+        for (int i = 0; i < Silenzio::Player::kMaxBones; ++i) {
+            pvBoneX[i] = pvBoneY[i] = 0.f;
+            pvBoneOk[i] = false;
+            const int rig = kRigToSlot[i];
+            if (rig >= 0 && rig < static_cast<int>(joints.size()) && joints[rig].visible) {
+                pvBoneX[i] = mapX(joints[rig].x);
+                pvBoneY[i] = mapY(joints[rig].y);
+                pvBoneOk[i] = true;
+            }
+        }
+        pvOut.boneX = pvBoneX;
+        pvOut.boneY = pvBoneY;
+        pvOut.boneOk = pvBoneOk;
+        pvOut.boneCount = Silenzio::Player::kMaxBones;
+        pvOut.hasBones = joints.size() >= 16;
+
+        wvOut.name = "AK-47";
+        wvOut.sx = pvOut.hx;
+        wvOut.sy = pvOut.hy + pvOut.boxH * 0.5f;
+        wvOut.boxW = pvOut.boxW;
+        wvOut.boxH = pvOut.boxH;
+        wvOut.distanceM = 12.f;
+        return true;
+    };
+
+    struct PreviewMarker { int elem = 0; ImVec2 center{}; };
+    auto BuildMarkers = [&](const EspDraw::PlayerView& pv, const EspDraw::WeaponView& wv,
+                            PreviewMarker* out, int cap) -> int {
+        int n = 0;
+        auto add = [&](int elem, ImVec2 c) {
+            if (n < cap) out[n++] = PreviewMarker{ elem, c };
+        };
+        if (weaponTab) {
+            if (!cfg.espWeaponWorld) return 0;
+            if (cfg.espWeaponBox) add(0, EspDraw::WeaponCenter(wv, 0, cfg.espWeaponLayout));
+            if (cfg.espWeaponName) add(1, EspDraw::WeaponCenter(wv, 1, cfg.espWeaponLayout));
+            if (cfg.espWeaponDist) add(2, EspDraw::WeaponCenter(wv, 2, cfg.espWeaponLayout));
+        } else {
+            if (!cfg.espEnabled) return 0;
+            if (cfg.espBox) add(EspElemBox, EspDraw::ElementCenter(pv, EspElemBox, cfg.espLayout));
+            if (cfg.espSkeleton) add(EspElemSkeleton, EspDraw::ElementCenter(pv, EspElemSkeleton, cfg.espLayout));
+            if (cfg.espHead) add(EspElemHead, EspDraw::ElementCenter(pv, EspElemHead, cfg.espLayout));
+            if (cfg.espHealth) add(EspElemHealth, EspDraw::ElementCenter(pv, EspElemHealth, cfg.espLayout));
+            if (cfg.espName) add(EspElemName, EspDraw::ElementCenter(pv, EspElemName, cfg.espLayout));
+            if (cfg.espWeapon) add(EspElemWeapon, EspDraw::ElementCenter(pv, EspElemWeapon, cfg.espLayout));
+            if (cfg.espDistance) add(EspElemDistance, EspDraw::ElementCenter(pv, EspElemDistance, cfg.espLayout));
+            if (cfg.espSnapline) add(EspElemSnapline, EspDraw::ElementCenter(pv, EspElemSnapline, cfg.espLayout));
+        }
+        return n;
+    };
+
+    EspDraw::PlayerView pvBefore;
+    EspDraw::WeaponView wvBefore;
+    const bool frameOk = BuildPreviewFrame(panelMin, pvBefore, wvBefore);
+    PreviewMarker markers[EspElemCount];
+    const int markerCount = frameOk ? BuildMarkers(pvBefore, wvBefore, markers, EspElemCount) : 0;
+
+    static int  s_dragElem = -1;
+    static bool s_dragWeapon = false;
+    if (s_dragElem >= 0 && (s_dragWeapon != weaponTab || !ImGui::IsMouseDown(ImGuiMouseButton_Left)))
+        s_dragElem = -1;
+
+    ImGuiIO& io = ImGui::GetIO();
+    const ImVec2 canvasEnd(panelMin.x + avail.x, panelMin.y + avail.y);
+    const bool mouseInCanvas = io.MousePos.x >= panelMin.x && io.MousePos.x <= canvasEnd.x &&
+                               io.MousePos.y >= panelMin.y && io.MousePos.y <= canvasEnd.y;
+    bool overMarker = false;
+    bool dragFresh = false;
+    if (frameOk && mouseInCanvas) {
+        for (int i = 0; i < markerCount; ++i) {
+            const float dx = io.MousePos.x - markers[i].center.x;
+            const float dy = io.MousePos.y - markers[i].center.y;
+            if (dx * dx + dy * dy > 10.f * 10.f) continue;
+            overMarker = true;
+            if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && s_dragElem < 0) {
+                s_dragElem = markers[i].elem;
+                s_dragWeapon = weaponTab;
+                dragFresh = true;
+            }
+            break;
+        }
+    }
+
+    if (frameOk && s_dragElem >= 0 && s_dragWeapon == weaponTab && !dragFresh) {
+        const float dx = io.MouseDelta.x, dy = io.MouseDelta.y;
+        if (dx != 0.f || dy != 0.f) {
+            const float bw = weaponTab ? wvBefore.boxW : pvBefore.boxW;
+            const float bh = weaponTab ? wvBefore.boxH : pvBefore.boxH;
+            const ImVec2 baseC = weaponTab
+                ? EspDraw::WeaponBaseCenter(wvBefore, s_dragElem)
+                : EspDraw::BaseCenter(pvBefore, s_dragElem);
+            EspElementOffset& o = weaponTab ? cfg.espWeaponLayout[s_dragElem]
+                                            : cfg.espLayout[s_dragElem];
+            NudgeEspOffset(o, dx, dy, bw, bh);
+            ClampEspOffsetToRect(o, baseC.x, baseC.y, bw, bh,
+                                 panelMin.x + 4.f, panelMin.y + 4.f,
+                                 canvasEnd.x - 4.f, canvasEnd.y - 4.f);
+        }
+    }
+
+    const bool blockCamera = (s_dragElem >= 0) || overMarker;
+    preview.setAutoRotate(!blockCamera);
     const char* canvasId = weaponTab ? "esp-preview-weapon-3d" : "esp-preview-3d";
-    p3d::drawCharacterPreview(canvasId, preview, texture, device_, ctx_, avail, 180.f, true);
+    p3d::drawCharacterPreview(canvasId, preview, texture, device_, ctx_, avail, 180.f, true, blockCamera);
     const ImVec2 canvasMin = ImGui::GetItemRectMin();
-    // weapon box follows rifle aspect (~2.2:1); player box taller
-    const float bw = avail.x * (weaponTab ? 0.78f : 0.60f);
-    const float bh = weaponTab ? (bw * 0.38f) : (avail.y * 0.80f);
-    const float bx = canvasMin.x + (avail.x - bw) * 0.5f;
-    const float by = canvasMin.y + (avail.y - bh) * (weaponTab ? 0.42f : 0.55f);
 
-    if (weaponTab) {
-        // dropped-weapon ESP overlay on AK preview
-        if (cfg.espWeaponWorld && cfg.espWeaponBox) {
-            const ImU32 col = ImGui::ColorConvertFloat4ToU32(ImVec4(
-                cfg.espWeaponWorldColor[0], cfg.espWeaponWorldColor[1],
-                cfg.espWeaponWorldColor[2], 1.f));
-            dl->AddRect(ImVec2(bx, by), ImVec2(bx + bw, by + bh), col, 0.f, 0, 2.f);
-        }
-        if (cfg.espWeaponWorld && cfg.espWeaponName) {
-            const char* weapon = "AK-47";
-            const ImVec2 ws = ImGui::CalcTextSize(weapon);
-            dl->AddText(ImVec2(bx + (bw - ws.x) * 0.5f, by + bh + 4.f),
-                ImGui::ColorConvertFloat4ToU32(ImVec4(
-                    cfg.espWeaponWorldColor[0], cfg.espWeaponWorldColor[1],
-                    cfg.espWeaponWorldColor[2], 1.f)), weapon);
-        }
-        if (cfg.espWeaponWorld && cfg.espWeaponDist)
-            dl->AddText(ImVec2(bx + bw + 6.f, by), IM_COL32(200, 200, 210, 230), "12m");
-        if (!modelLoaded) {
-            const char* note = T("OBJ оружия не найден: Resources/ak47_counter_strike_2.obj",
-                                 "Weapon OBJ not found: Resources/ak47_counter_strike_2.obj");
-            dl->AddText(ImVec2(panelMin.x + 6.f, panelMin.y + avail.y - ImGui::GetTextLineHeightWithSpacing()),
-                        IM_COL32(230, 190, 110, 230), note);
-        }
-    } else {
-        // player ESP overlay
-        if ((cfg.espBox || cfg.espEnabled) && cfg.espEnabled) {
-            const ImU32 col = ImGui::ColorConvertFloat4ToU32(ImVec4(
-                cfg.espBoxColor[0], cfg.espBoxColor[1], cfg.espBoxColor[2], 1.f));
-            dl->AddRect(ImVec2(bx, by), ImVec2(bx + bw, by + bh), col, 0.f, 0, 2.f);
-        }
-        if (cfg.espEnabled && cfg.espHealth) {
-            const float hx = bx - 8.f;
-            dl->AddRectFilled(ImVec2(hx, by), ImVec2(hx + 4.f, by + bh), IM_COL32(20, 20, 22, 220));
-            dl->AddRectFilled(ImVec2(hx, by + bh * 0.25f), ImVec2(hx + 4.f, by + bh), IM_COL32(40, 200, 70, 255));
-        }
-        if (cfg.espEnabled && cfg.espName) {
-            const char* nick = cfg.watermarkNick[0] ? cfg.watermarkNick : "enemy";
-            const ImVec2 ns = ImGui::CalcTextSize(nick);
-            dl->AddText(ImVec2(bx + (bw - ns.x) * 0.5f, by - ns.y - 4.f),
-                ImGui::ColorConvertFloat4ToU32(ImVec4(cfg.espNameColor[0], cfg.espNameColor[1], cfg.espNameColor[2], 1.f)), nick);
-        }
-        if (cfg.espEnabled && cfg.espWeapon) {
-            const char* weapon = "AK-47";
-            const ImVec2 ws = ImGui::CalcTextSize(weapon);
-            dl->AddText(ImVec2(bx + (bw - ws.x) * 0.5f, by + bh + 4.f),
-                ImGui::ColorConvertFloat4ToU32(ImVec4(cfg.espWeaponColor[0], cfg.espWeaponColor[1], cfg.espWeaponColor[2], 1.f)), weapon);
-        }
-        if (cfg.espEnabled && cfg.espDistance)
-            dl->AddText(ImVec2(bx + bw + 6.f, by), IM_COL32(200, 200, 210, 230), "18m");
+    EspDraw::PlayerView pv;
+    EspDraw::WeaponView wv;
+    const bool drawOk = BuildPreviewFrame(canvasMin, pv, wv);
 
-        if (cfg.espEnabled && cfg.espSkeleton && !modelLoaded) {
-            const ImU32 sc = ImGui::ColorConvertFloat4ToU32(ImVec4(
-                cfg.espSkelColor[0], cfg.espSkelColor[1], cfg.espSkelColor[2], 1.f));
-            const float cx = bx + bw * 0.5f, headY = by + bh * 0.12f;
-            const float hipY = by + bh * 0.52f, footY = by + bh * 0.92f, armY = by + bh * 0.28f;
-            dl->AddCircle(ImVec2(cx, headY), bw * 0.10f, sc, 0, 1.5f);
-            dl->AddLine(ImVec2(cx, headY + bw * 0.10f), ImVec2(cx, hipY), sc, 1.5f);
-            dl->AddLine(ImVec2(cx - bw * 0.28f, armY), ImVec2(cx + bw * 0.28f, armY), sc, 1.5f);
-            dl->AddLine(ImVec2(cx, hipY), ImVec2(cx - bw * 0.22f, footY), sc, 1.5f);
-            dl->AddLine(ImVec2(cx, hipY), ImVec2(cx + bw * 0.22f, footY), sc, 1.5f);
+    auto colU32 = [](const float c[4]) -> ImU32 {
+        return IM_COL32(static_cast<int>(c[0] * 255.f), static_cast<int>(c[1] * 255.f),
+                        static_cast<int>(c[2] * 255.f), static_cast<int>(c[3] * 255.f));
+    };
+    const ImU32 accU32 = colU32(cfg.accentColor);
+
+    if (drawOk) {
+        if (weaponTab) {
+            EspDraw::WeaponView view = wv;
+            const bool on = cfg.espWeaponWorld;
+            view.showBox = on && cfg.espWeaponBox;
+            view.showName = on && cfg.espWeaponName;
+            view.showDistance = on && cfg.espWeaponDist;
+            view.boxColor = colU32(cfg.espWeaponWorldColor);
+            view.textColor = IM_COL32(255, 255, 255, 255);
+            EspDraw::DrawWeapon(dl, view, cfg.espWeaponLayout);
+        } else {
+            EspDraw::PlayerStyle st;
+            const bool on = cfg.espEnabled;
+            st.showBox = on && cfg.espBox;
+            st.showSkeleton = on && cfg.espSkeleton;
+            st.showHead = on && cfg.espHead;
+            st.showHealth = on && cfg.espHealth;
+            st.showName = on && cfg.espName;
+            st.showWeapon = on && cfg.espWeapon;
+            st.showDistance = on && cfg.espDistance;
+            st.showSnapline = on && cfg.espSnapline;
+            st.colBox = colU32(cfg.espBoxColor);
+            st.colSkel = colU32(cfg.espSkelColor);
+            st.colName = IM_COL32(255, 255, 255, 255);
+            st.colWeapon = colU32(cfg.espWeaponColor);
+            st.colDistance = IM_COL32(255, 255, 255, 255);
+            st.colHealthText = IM_COL32(255, 255, 255, 200);
+            EspDraw::DrawPlayer(dl, pv, st, cfg.espLayout,
+                                static_cast<int>(avail.x), static_cast<int>(avail.y), canvasMin);
         }
-        if (cfg.espEnabled && cfg.espHead) {
-            const float cx = bx + bw * 0.5f, headY = by + bh * 0.10f;
-            dl->AddCircleFilled(ImVec2(cx, headY), 4.f, IM_COL32(80, 200, 255, 255));
+
+        PreviewMarker drawMarkers[EspElemCount];
+        const int dn = BuildMarkers(pv, wv, drawMarkers, EspElemCount);
+        for (int i = 0; i < dn; ++i) {
+            dl->AddCircleFilled(drawMarkers[i].center, 5.f, IM_COL32(20, 20, 24, 170));
+            dl->AddCircle(drawMarkers[i].center, 7.f, accU32, 14, 2.f);
+            dl->AddCircleFilled(drawMarkers[i].center, 2.2f, accU32);
         }
-        if (!modelLoaded) {
-            const char* note = T("OBJ персонажа не найден: Resources/cs2_standard.obj", "Player OBJ not found: Resources/cs2_standard.obj");
-            dl->AddText(ImVec2(panelMin.x + 6.f, panelMin.y + avail.y - ImGui::GetTextLineHeightWithSpacing()),
-                        IM_COL32(230, 190, 110, 230), note);
-        }
+    }
+
+    if (!modelLoaded) {
+        const char* note = weaponTab
+            ? T("OBJ оружия не найден: Resources/ak47_counter_strike_2.obj",
+                "Weapon OBJ not found: Resources/ak47_counter_strike_2.obj")
+            : T("OBJ персонажа не найден: Resources/cs2_standard.obj",
+                "Player OBJ not found: Resources/cs2_standard.obj");
+        dl->AddText(ImVec2(panelMin.x + 6.f, panelMin.y + avail.y - ImGui::GetTextLineHeightWithSpacing()),
+                    IM_COL32(230, 190, 110, 230), note);
     }
     ImGui::EndChild();
 }
@@ -1720,7 +1912,6 @@ void Renderer::DrawEspEnemies(bool ru) {
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip("%s", T("0 / Unbound = всегда при включении", "Unbound = always on while enabled"));
     }
-    ToggleRow(T("Только враги", "Only enemy"), &cfg.espOnlyEnemy);
     ToggleRow(T("Только видимые", "Only visible"), &cfg.espOnlyVisible);
 
     ImGui::Spacing();
@@ -1735,6 +1926,7 @@ void Renderer::DrawEspEnemies(bool ru) {
     ToggleRow(T("Оружие", "Weapon"), &cfg.espWeapon, cfg.espWeaponColor);
     ToggleRow(T("Ник", "Name"), &cfg.espName, cfg.espNameColor);
     ToggleRow(T("Дистанция", "Distance"), &cfg.espDistance);
+    ToggleRow(T("Линия до цели", "Snapline"), &cfg.espSnapline, cfg.espBoxColor);
 
     ImGui::Spacing();
     SectionHeader(T("Sound ESP", "Sound ESP"));

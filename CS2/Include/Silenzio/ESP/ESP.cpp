@@ -8,6 +8,8 @@
 #include <cstdio>
 
 #include "Silenzio/Silenzio.h"
+#include "Silenzio/ESP/EspDraw.h"
+#include "Silenzio/Combat/TeamFilter.h"
 #include "Silenzio/Misc/GameState.h"
 
 namespace Silenzio {
@@ -49,17 +51,6 @@ double NowSec() {
     }
     LARGE_INTEGER n; QueryPerformanceCounter(&n);
     return (double)n.QuadPart / s_qpcFreq;
-}
-
-// soft black outline — avoids magenta colorkey fringe on AA glyphs
-void DrawTextClean(ImDrawList* dl, ImVec2 pos, ImU32 col, const char* text) {
-    if (!text || !text[0]) return;
-    const ImU32 sh = IM_COL32(0, 0, 0, 200);
-    dl->AddText(ImVec2(pos.x - 1.f, pos.y), sh, text);
-    dl->AddText(ImVec2(pos.x + 1.f, pos.y), sh, text);
-    dl->AddText(ImVec2(pos.x, pos.y - 1.f), sh, text);
-    dl->AddText(ImVec2(pos.x, pos.y + 1.f), sh, text);
-    dl->AddText(pos, col, text);
 }
 
 // bone indices for a standard CS2 humanoid
@@ -168,54 +159,79 @@ void EspSystem::RefreshViewMatrix(const Memory::Process& proc,
 // ProjectToScreen
 // ---------------------------------------------------------------------------
 void EspSystem::ProjectToScreen(int W, int H) {
+    const float* vm = &viewMatrix_.m[0][0];
     for (auto& p : players_) {
-        if (!p.valid) { p.onScreen = false; continue; }
+        p.onScreen = false;
+        p.projected = false;
+        if (!p.valid) continue;
 
-        Vec3 feet = p.origin;
-        Vec3 head = p.head;
-        if (p.hasBones && p.boneOk[4]) feet = p.boneW[4];
-        if (p.hasBones && p.boneOk[0]) head = p.boneW[0];
+        bool haveBounds = false;
+        float minX = 0.f, maxX = 0.f, minY = 0.f, maxY = 0.f;
+        auto includePoint = [&](float x, float y) {
+            if (!haveBounds) {
+                minX = maxX = x;
+                minY = maxY = y;
+                haveBounds = true;
+            } else {
+                if (x < minX) minX = x;
+                if (x > maxX) maxX = x;
+                if (y < minY) minY = y;
+                if (y > maxY) maxY = y;
+            }
+        };
 
-        const bool feetOk = WorldToScreen(viewMatrix_, feet, p.sx, p.sy, W, H);
-        const bool headOk = WorldToScreen(viewMatrix_, head, p.hx, p.hy, W, H);
-        if (!feetOk || !headOk) { p.onScreen = false; continue; }
-
-        float minX, maxX, minY, maxY;
+        int projectedBones = 0;
         if (p.hasBones) {
-            minX = 1e9f; maxX = -1e9f; minY = 1e9f; maxY = -1e9f;
-            int okN = 0;
             for (int bi = 0; bi < Player::kMaxBones; ++bi) {
                 if (!p.boneOk[bi]) continue;
-                float bx, by;
-                if (!WorldToScreen(viewMatrix_, p.boneW[bi], bx, by, W, H)) {
+                const AimMath::ScreenPoint sp = AimMath::ProjectPoint(
+                    vm, p.boneW[bi].x, p.boneW[bi].y, p.boneW[bi].z, W, H);
+                if (!sp.ok) {
+                    // Keep boneOk as "valid in front of the camera" for this frame.
                     p.boneOk[bi] = false;
                     continue;
                 }
-                p.boneSx[bi] = bx;
-                p.boneSy[bi] = by;
-                if (bx < minX) minX = bx;
-                if (bx > maxX) maxX = bx;
-                if (by < minY) minY = by;
-                if (by > maxY) maxY = by;
-                ++okN;
+                p.boneSx[bi] = sp.x;
+                p.boneSy[bi] = sp.y;
+                includePoint(sp.x, sp.y);
+                ++projectedBones;
             }
-            if (okN < 3) {
-                const float h = p.sy - p.hy;
-                minX = p.hx - h * 0.22f;
-                maxX = p.hx + h * 0.22f;
-                minY = p.hy;
-                maxY = p.sy;
-            }
-        } else {
-            const float h = p.sy - p.hy;
-            minX = p.hx - h * 0.22f;
-            maxX = p.hx + h * 0.22f;
-            minY = p.hy;
-            maxY = p.sy;
+            if (projectedBones > 0) p.projected = true;
         }
 
-        const float bw = maxX - minX;
-        const float bh = maxY - minY;
+        // No usable skeleton projection: fall back to independent head/feet points.
+        // A partially visible target may have only one of them in front of the camera.
+        if (projectedBones == 0) {
+            Vec3 feet = p.origin;
+            Vec3 head = p.head;
+            if (p.hasBones && p.boneOk[4]) feet = p.boneW[4];
+            if (p.hasBones && p.boneOk[0]) head = p.boneW[0];
+            const AimMath::ScreenPoint fp = AimMath::ProjectPoint(
+                vm, feet.x, feet.y, feet.z, W, H);
+            const AimMath::ScreenPoint hp = AimMath::ProjectPoint(
+                vm, head.x, head.y, head.z, W, H);
+            if (fp.ok) includePoint(fp.x, fp.y);
+            if (hp.ok) includePoint(hp.x, hp.y);
+            if (!p.hasBones && hp.ok) p.projected = true;
+            if (fp.ok && !hp.ok) {
+                // Keep a sensible box when only the feet/ground point is visible.
+                minY -= 48.f;
+            } else if (hp.ok && !fp.ok) {
+                // Keep a sensible box when only the head point is visible (close/partial).
+                minY = hp.y - 12.f;
+                maxY = hp.y + 48.f;
+                minX -= 12.f;
+                maxX += 12.f;
+            }
+        }
+
+        if (!haveBounds) continue;
+
+        float bw = maxX - minX;
+        float bh = maxY - minY;
+        if (!(bw > 0.5f)) { bw = 2.f; minX -= 1.f; maxX += 1.f; }
+        if (!(bh > 0.5f)) { bh = 2.f; minY -= 1.f; maxY += 1.f; }
+
         minX -= bw * 0.18f + 4.f;
         maxX += bw * 0.18f + 4.f;
         minY -= bh * 0.10f + 4.f;
@@ -228,8 +244,13 @@ void EspSystem::ProjectToScreen(int W, int H) {
         p.boxW = maxX - minX;
         p.boxH = maxY - minY;
 
-        if (p.boxH < 8.f || p.boxH > (float)H * 1.4f) { p.onScreen = false; continue; }
-        p.onScreen = true;
+        // onScreen means the box rectangle intersects the screen; partially visible
+        // and very close targets still count. Combat uses projected bones/w instead.
+        const bool finite = std::isfinite(p.hx) && std::isfinite(p.hy) &&
+                            std::isfinite(p.boxW) && std::isfinite(p.boxH);
+        p.onScreen = finite && p.boxW > 0.f && p.boxH > 0.f &&
+                     maxX >= 0.f && minX <= static_cast<float>(W) &&
+                     maxY >= 0.f && minY <= static_cast<float>(H);
     }
 
     // dropped weapons
@@ -342,6 +363,8 @@ void EspSystem::Update(const Memory::Process& proc,
         const uintptr_t pawnPtr = GameState::ResolveHandle(proc, entityList, pawnHandle);
         if (!pawnPtr || pawnPtr == localPawn_) continue;
 
+        Player pl{};
+
         uint8_t lifeState = 0xFF;
         if (!ReadPlausible<uint8_t>(proc, pawnPtr + bo::m_lifeState, 0, 3, lifeState)) continue;
         if (lifeState != 0) continue;
@@ -353,10 +376,7 @@ void EspSystem::Update(const Memory::Process& proc,
         int team = 0;
         if (ReadPlausible<uint8_t>(proc, pawnPtr + bo::m_iTeamNum, 0, 3, teamByte2))
             team = static_cast<int>(teamByte2);
-
-        if (cfg.onlyEnemy && localTeam_ != 0 && team == localTeam_) continue;
-
-        Player pl{};
+        if (!IsEnemyTeam(localTeam_, team)) continue;
         pl.valid  = true;
         pl.pawn   = pawnPtr;
         pl.health = health;
@@ -754,39 +774,58 @@ void EspSystem::Draw(ImDrawList* dl,
         if (!p.valid || !p.onScreen) continue;
         if (cfg.onlyVisible && !p.visible) continue;
 
-        if (cfg.showBox)      DrawBox(dl, p, colEsp);
-        if (cfg.showHealth)   DrawHealthBar(dl, p);
-        if (cfg.showName)     DrawName(dl, p);
-        if (cfg.showSkeleton) DrawSkeleton(dl, p, colSkel);
-        if (cfg.showHead)     DrawHeadDot(dl, p);
-        if (cfg.showDistance) DrawDistance(dl, p, colEsp);
-        if (cfg.showWeapon)   DrawWeaponTag(dl, p, colWpn);
-        if (cfg.showSnapline) DrawSnapline(dl, p, W, H, colEsp);
+        EspDraw::PlayerView view;
+        view.hx = p.hx; view.hy = p.hy;
+        view.boxW = p.boxW; view.boxH = p.boxH;
+        view.sx = p.sx; view.sy = p.sy;
+        view.health = p.health;
+        view.name = p.name;
+        view.weapon = p.weapon;
+        view.distance = p.distance;
+        view.boneX = p.boneSx;
+        view.boneY = p.boneSy;
+        view.boneOk = p.boneOk;
+        view.boneCount = Player::kMaxBones;
+        view.hasBones = p.hasBones;
+
+        EspDraw::PlayerStyle style;
+        style.showBox = cfg.showBox;
+        style.showSkeleton = cfg.showSkeleton;
+        style.showHead = cfg.showHead;
+        style.showHealth = cfg.showHealth;
+        style.showName = cfg.showName;
+        style.showWeapon = cfg.showWeapon;
+        style.showDistance = cfg.showDistance;
+        style.showSnapline = cfg.showSnapline;
+        style.colBox = colEsp;
+        style.colSkel = colSkel;
+        style.colWeapon = colWpn;
+        style.colName = IM_COL32(255, 255, 255, 255);
+        style.colDistance = IM_COL32(255, 255, 255, 255);
+        style.colHealthText = IM_COL32(255, 255, 255, 200);
+
+        EspDraw::DrawPlayer(dl, view, style, cfg.layout, W, H);
     }
 
     if (cfg.showWeaponWorld) {
         const ImU32 colW = toU32(cfg.weaponWorldColor);
         for (const auto& w : worldItems_) {
             if (!w.valid || !w.onScreen) continue;
-            const float hw = w.boxW * 0.5f;
-            const float hh = w.boxH * 0.5f;
-            if (cfg.showWeaponBox) {
-                dl->AddRect(ImVec2(w.sx - hw, w.sy - hh), ImVec2(w.sx + hw, w.sy + hh),
-                            IM_COL32(0, 0, 0, 200), 0.f, 0, 2.2f);
-                dl->AddRect(ImVec2(w.sx - hw, w.sy - hh), ImVec2(w.sx + hw, w.sy + hh),
-                            colW, 0.f, 0, 1.6f);
-            }
-            if (cfg.showWeaponName) {
-                const ImVec2 tsz = ImGui::CalcTextSize(w.name);
-                DrawTextClean(dl, ImVec2(w.sx - tsz.x * 0.5f, w.sy + hh + 2.f),
-                              IM_COL32(255,255,255,255), w.name);
-            }
-            if (cfg.showWeaponDist) {
-                const float m = (w.boxH > 1.f) ? (400.f / w.boxH) : 0.f;
-                char buf[24];
-                snprintf(buf, sizeof(buf), "%.0fm", m);
-                DrawTextClean(dl, ImVec2(w.sx + hw + 4.f, w.sy - hh), colW, buf);
-            }
+            const float metres = (w.boxH > 1.f) ? (400.f / w.boxH) : 0.f;
+
+            EspDraw::WeaponView view;
+            view.name = w.name;
+            view.sx = w.sx;
+            view.sy = w.sy;
+            view.boxW = w.boxW;
+            view.boxH = w.boxH;
+            view.distanceM = metres;
+            view.showBox = cfg.showWeaponBox;
+            view.showName = cfg.showWeaponName;
+            view.showDistance = cfg.showWeaponDist;
+            view.boxColor = colW;
+            view.textColor = IM_COL32(255, 255, 255, 255);
+            EspDraw::DrawWeapon(dl, view, cfg.weaponLayout);
         }
     }
 }
@@ -868,103 +907,6 @@ void EspSystem::DrawSoundEsp(ImDrawList* dl, int W, int H,
             drawRing(s_ringPos[p.slot][e], rad, a);
         }
     }
-}
-
-void EspSystem::DrawBox(ImDrawList* dl, const Player& p, ImU32 col) const {
-    const float x = p.hx;
-    const float y = p.hy;
-    const float w = p.boxW * 0.5f;
-    const float h = p.boxH;
-    dl->AddRect({ x - w - 1.f, y - 1.f }, { x + w + 1.f, y + h + 1.f },
-                IM_COL32(0, 0, 0, 200), 0.f, 0, 2.5f);
-    dl->AddRect({ x - w, y }, { x + w, y + h }, col, 0.f, 0, 1.8f);
-}
-
-void EspSystem::DrawHealthBar(ImDrawList* dl, const Player& p) const {
-    const float x     = p.hx - p.boxW * 0.5f - 6.f;
-    const float y     = p.hy;
-    const float h     = p.boxH;
-    const float ratio = p.health / 100.f;
-    dl->AddRectFilled({ x - 3.f, y }, { x, y + h }, IM_COL32(0, 0, 0, 160));
-    const uint8_t r = (uint8_t)((1.f - ratio) * 255.f);
-    const uint8_t g = (uint8_t)(ratio * 255.f);
-    dl->AddRectFilled({ x - 3.f, y + h * (1.f - ratio) }, { x, y + h }, IM_COL32(r, g, 0, 230));
-    char buf[8];
-    snprintf(buf, sizeof(buf), "%d", p.health);
-    DrawTextClean(dl, { x - 3.f, y + h * (1.f - ratio) - 12.f }, IM_COL32(255, 255, 255, 200), buf);
-}
-
-void EspSystem::DrawName(ImDrawList* dl, const Player& p) const {
-    if (!p.name[0]) return;
-    const ImVec2 tsz = ImGui::CalcTextSize(p.name);
-    DrawTextClean(dl, { p.hx - tsz.x * 0.5f, p.hy - tsz.y - 4.f },
-                  IM_COL32(255, 255, 255, 255), p.name);
-}
-
-void EspSystem::DrawSkeleton(ImDrawList* dl, const Player& p, ImU32 col) const {
-    auto line = [&](int a, int b) {
-        if (a < 0 || b < 0 || a >= Player::kMaxBones || b >= Player::kMaxBones) return;
-        if (!p.boneOk[a] || !p.boneOk[b]) return;
-        dl->AddLine(ImVec2(p.boneSx[a], p.boneSy[a]),
-                    ImVec2(p.boneSx[b], p.boneSy[b]), col, 1.6f);
-    };
-
-    if (p.hasBones) {
-        line(0, 1); line(1, 2); line(2, 3); line(3, 4);
-        line(1, 5); line(5, 6); line(6, 7);
-        line(1, 8); line(8, 9); line(9, 10);
-        line(4, 11); line(11, 12); line(12, 13);
-        line(4, 14); line(14, 15);
-        if (p.boneOk[0])
-            dl->AddCircle(ImVec2(p.boneSx[0], p.boneSy[0]), 3.5f, col, 12, 1.5f);
-        return;
-    }
-
-    const float cx = p.hx;
-    const float top = p.hy;
-    const float h = p.boxH;
-    const float headY = top + h * 0.10f;
-    const float neckY = top + h * 0.18f;
-    const float chestY = top + h * 0.30f;
-    const float hipY = top + h * 0.55f;
-    const float footY = top + h * 0.98f;
-    const float shoulder = p.boxW * 0.48f;
-    const float hipW = p.boxW * 0.28f;
-    dl->AddCircle(ImVec2(cx, headY), p.boxW * 0.16f, col, 14, 1.6f);
-    dl->AddLine(ImVec2(cx, neckY), ImVec2(cx, hipY), col, 1.6f);
-    dl->AddLine(ImVec2(cx - shoulder, chestY), ImVec2(cx + shoulder, chestY), col, 1.6f);
-    dl->AddLine(ImVec2(cx, hipY), ImVec2(cx - hipW, footY), col, 1.5f);
-    dl->AddLine(ImVec2(cx, hipY), ImVec2(cx + hipW, footY), col, 1.5f);
-}
-
-void EspSystem::DrawHeadDot(ImDrawList* dl, const Player& p) const {
-    float hx = p.hx, hy = p.hy + 6.f;
-    if (p.hasBones && p.boneOk[0]) {
-        hx = p.boneSx[0];
-        hy = p.boneSy[0] - 8.f;
-    }
-    const float r = 6.5f;
-    dl->AddCircleFilled(ImVec2(hx, hy), r, IM_COL32(80, 200, 255, 255));
-    dl->AddCircle(ImVec2(hx, hy), r, IM_COL32(0, 0, 0, 210), 0, 1.8f);
-}
-
-void EspSystem::DrawDistance(ImDrawList* dl, const Player& p, ImU32 /*col*/) const {
-    char buf[24];
-    snprintf(buf, sizeof(buf), "%.0fm", p.distance);
-    DrawTextClean(dl, ImVec2(p.hx + p.boxW * 0.5f + 4.f, p.hy),
-                  IM_COL32(255, 255, 255, 255), buf);
-}
-
-void EspSystem::DrawWeaponTag(ImDrawList* dl, const Player& p, ImU32 /*col*/) const {
-    if (!p.weapon[0]) return;
-    const ImVec2 tsz = ImGui::CalcTextSize(p.weapon);
-    DrawTextClean(dl, ImVec2(p.hx - tsz.x * 0.5f, p.hy + p.boxH + 2.f),
-                  IM_COL32(255, 255, 255, 255), p.weapon);
-}
-
-void EspSystem::DrawSnapline(ImDrawList* dl, const Player& p,
-                             int W, int H, ImU32 col) const {
-    dl->AddLine({ W * 0.5f, (float)H }, { p.sx, p.sy }, col, 1.f);
 }
 
 } // namespace Silenzio

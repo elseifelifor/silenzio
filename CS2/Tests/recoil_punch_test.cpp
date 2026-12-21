@@ -6,8 +6,10 @@
 #include <cstdio>
 
 #include "Silenzio/Misc/PunchAt.h"
+#include "Silenzio/Combat/RecoilTracker.h"
 
 using namespace Silenzio::Punch;
+using namespace Silenzio::RecoilTracking;
 
 static int g_fail = 0;
 #define CHECK(cond) do { if (!(cond)) { std::printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #cond); ++g_fail; } } while (0)
@@ -87,6 +89,72 @@ int main() {
         CHECK(Near(vp, -44.0956988f) && Near(vy, -2.2964130f));
         VelocityAfter(-44.0956988f, -2.2964130f, 2.f, vp, vy);
         CHECK(vp == 0.f && vy == 0.f); // below the 1/32 cutoff
+    }
+
+    // ---- RecoilTracker: active spray -> zero -> decaying punch = zero tail ----------
+    {
+        Tracker t;
+        float dx = 0.f, dy = 0.f;
+        bool emitted = false;
+        const float sx = 1.f, sy = 1.f;
+
+        // First tracked frame only seeds the current punch.
+        emitted = t.Update(1, 1, true, 0.f, 0.f, sx, sy, dx, dy);
+        CHECK(!emitted && dx == 0.f && dy == 0.f);
+        // Second frame emits the difference in degrees.
+        emitted = t.Update(2, 1, true, -0.50f, 0.25f, sx, sy, dx, dy);
+        CHECK(emitted && Near(dx, 0.50f) && Near(dy, -1.00f));
+
+        // Spray stops: reset and never track the decaying punch tail.
+        float sumX = 0.f, sumY = 0.f;
+        emitted = t.Update(0, 1, true, -0.80f, 0.40f, sx, sy, dx, dy);
+        sumX += dx; sumY += dy;
+        CHECK(!emitted && dx == 0.f && dy == 0.f);
+        for (int i = 0; i < 20; ++i) {
+            const float decay = 0.7f - 0.03f * static_cast<float>(i);
+            emitted = t.Update(0, 1, true, decay, -decay * 0.5f, sx, sy, dx, dy);
+            sumX += dx; sumY += dy;
+            if (emitted || dx != 0.f || dy != 0.f) break;
+        }
+        CHECK(!emitted && sumX == 0.f && sumY == 0.f);
+
+        // Next spray starts fresh: first frame seeds without a jump even when the
+        // previous punch state was completely different.
+        emitted = t.Update(1, 1, true, -12.0f, 7.0f, sx, sy, dx, dy);
+        CHECK(!emitted && dx == 0.f && dy == 0.f);
+        emitted = t.Update(2, 1, true, -12.25f, 7.10f, sx, sy, dx, dy);
+        CHECK(emitted && Near(dx, 0.20f) && Near(dy, -0.50f));
+    }
+
+    // ---- RecoilTracker: startBullet, missed zero (count drop), invalid frame --------
+    {
+        Tracker t;
+        float dx = 0.f, dy = 0.f;
+
+        // Shots below startBullet never emit and never seed.
+        CHECK(!t.Update(1, 3, true, -0.2f, 0.1f, 1.f, 1.f, dx, dy));
+        CHECK(!t.Update(2, 3, true, -1.0f, 0.5f, 1.f, 1.f, dx, dy));
+        CHECK(!t.Update(3, 3, true, -1.2f, 0.6f, 1.f, 1.f, dx, dy)); // seed at first active
+        CHECK(t.Update(4, 3, true, -1.3f, 0.7f, 1.f, 1.f, dx, dy));
+        CHECK(Near(dx, 0.20f) && Near(dy, -0.20f));
+
+        // Count dropped (missed zero frame): reseed, no giant inverse delta.
+        CHECK(!t.Update(1, 1, true, 0.5f, -0.5f, 1.f, 1.f, dx, dy));
+        CHECK(dx == 0.f && dy == 0.f);
+        CHECK(t.Update(2, 1, true, 0.4f, -0.4f, 1.f, 1.f, dx, dy));
+        CHECK(Near(dx, 0.20f) && Near(dy, -0.20f));
+
+        // Invalid punch resets; next valid frame seeds.
+        CHECK(!t.Update(3, 1, false, 1.f, 1.f, 1.f, 1.f, dx, dy));
+        CHECK(dx == 0.f && dy == 0.f);
+        CHECK(!t.Update(4, 1, true, 2.f, 2.f, 1.f, 1.f, dx, dy));
+        CHECK(dx == 0.f && dy == 0.f);
+        CHECK(t.Update(5, 1, true, 1.5f, 2.25f, 1.f, 1.f, dx, dy));
+        CHECK(Near(dx, 0.50f) && Near(dy, -1.00f));
+
+        // Reset clears all state without producing output.
+        t.Reset();
+        CHECK(!t.tracking && t.lastShots == 0 && t.prevPitch == 0.f && t.prevYaw == 0.f);
     }
 
     std::printf(g_fail ? "recoil_punch_test: %d FAILED\n" : "recoil_punch_test: all passed\n", g_fail);

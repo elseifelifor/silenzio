@@ -26,7 +26,9 @@
 #include "Misc/PunchState.h"
 #include "Silenzio.h"
 #include "Combat/VisibilityGate.h"
+#include "Combat/TeamFilter.h"
 #include "Combat/SmokeOcclusion.h"
+#include "Combat/RecoilTracker.h"
 #include "Nn/Nn.h"
 #include "Nn/NnWeights.h"
 #include "Nn/Recorder.h"
@@ -40,13 +42,10 @@ inline float g_errY = 0.f;
 inline int   g_lastTarget = -1;
 inline double g_lastSwitch = 0.0;
 
-// Recoil state: the extrapolated current punch seen on the previous frame, so only the
-// frame-to-frame delta is applied. The base-angle snapshot alone is NOT continuous (it
-// is re-based at each shot and misses velocity integration/decay between shots).
-inline float g_oldPunchX = 0.f;   // prev extrapolated pitch (QAngle, + = down)
-inline float g_oldPunchY = 0.f;   // prev extrapolated yaw   (QAngle, + = left)
-inline bool  g_punchTracking = false;
-inline double g_rcsTailUntil = 0.0; // steady-clock deadline to track the decaying tail
+// Recoil state: pure tracker handling the extrapolated punch frame to frame. It is
+// active only while the player is actually spraying; zero shots resets it at once so
+// the decaying punch tail never pulls the crosshair back after the spray ends.
+inline Silenzio::RecoilTracking::Tracker g_rcsTracker;
 
 // Deliberate recoil-control error state (GUI "error" settings). Re-seeded each spray so
 // two sprays never receive the same wander.
@@ -66,9 +65,7 @@ inline bool g_maskUnavailable = false;
 inline void Reset() {
     g_errX = g_errY = 0.f;
     g_lastTarget = -1;
-    g_oldPunchX = g_oldPunchY = 0.f;
-    g_punchTracking = false;
-    g_rcsTailUntil = 0.0;
+    g_rcsTracker.Reset();
     g_rcsErrSeed = 0x51A3C0DEu;
     g_rcsErrFrame = 0u;
     g_rcsErrTime = 0.f;
@@ -93,10 +90,12 @@ inline void FillBones(const Silenzio::Player& p, Silenzio::AimMath::BoneSample o
         b = {};
         if (!p.hasBones || !p.boneOk[i]) continue;
         if (!std::isfinite(p.boneSx[i]) || !std::isfinite(p.boneSy[i])) continue;
+        const float w = Silenzio::AimMath::ClipW(&vm.m[0][0], p.boneW[i].x, p.boneW[i].y, p.boneW[i].z);
+        if (!(w > 0.f) || !std::isfinite(w)) continue;
         b.ok = true;
         b.sx = p.boneSx[i];
         b.sy = p.boneSy[i];
-        b.w  = Silenzio::AimMath::ClipW(&vm.m[0][0], p.boneW[i].x, p.boneW[i].y, p.boneW[i].z);
+        b.w  = w;
     }
 }
 
@@ -141,14 +140,12 @@ inline float RecoilSignedNoise(uint32_t x) {
     return static_cast<float>(RecoilHash(x) & 0xFFFFFFu) * (1.f / 8388608.f) - 1.f;
 }
 
-// Punch delta in degrees for this frame; advances the stored previous extrapolated punch.
-// shotsOut receives the current m_iShotsFired (0 when recoil is off/unavailable).
-//
-// The game's current punch is PunchAt(baseAngle 0x50, baseVel 0x5C, baseTick 0x48 +
-// baseFrac 0x4C, now). Tracking that continuous value keeps the camera steady and lets
-// bullets stay grouped in a small area; the raw base-angle snapshot jumps at each shot
-// and stays flat between shots, which is what drove the screen down.
-inline void RecoilDelta(const Silenzio::Memory::Process& proc,
+// Punch delta in degrees for this frame. Only active shots produce a correction:
+//   shots == 0 / below startBullet -> tracker reset, zero output (no tail pull-back);
+//   first tracked frame of a spray -> seeds the current punch, zero output;
+//   later frames -> (current - previous) * 2 * strength.
+// shotsOut receives the current m_iShotsFired (0 when unavailable).
+inline bool RecoilDelta(const Silenzio::Memory::Process& proc,
                         uintptr_t clientBase,
                         uintptr_t localPawn,
                         const RecoilCfg& rc,
@@ -157,75 +154,38 @@ inline void RecoilDelta(const Silenzio::Memory::Process& proc,
     degX = degY = 0.f;
     shotsOut = 0;
     if (!localPawn || !rc.enabled || !clientBase) {
-        g_oldPunchX = g_oldPunchY = 0.f;
-        g_punchTracking = false;
-        g_rcsTailUntil = 0.0;
+        g_rcsTracker.Reset();
         g_rcsPrevShots = 0;
-        return;
+        return false;
     }
 
     const int shots = proc.Read<int>(localPawn + Silenzio::off::m_iShotsFired);
     shotsOut = shots;
-    const double now = NowSeconds();
-
-    if (shots > 0 && shots < rc.startBullet) {
-        // Still before the compensated bullet: do not seed the tracker from the
-        // accumulated punch (that would apply the whole punch as one giant delta).
-        g_oldPunchX = g_oldPunchY = 0.f;
-        g_punchTracking = false;
+    if (shots <= 0 || shots < rc.startBullet) {
+        // Outside an active compensated spray: never track the decaying punch.
+        g_rcsTracker.Reset();
         g_rcsPrevShots = 0;
-        return;
-    }
-    if (shots > 0) {
-        g_rcsTailUntil = now + 1.5; // keep following the decaying punch after the spray
-    } else {
-        if (!g_punchTracking || now > g_rcsTailUntil) {
-            g_oldPunchX = g_oldPunchY = 0.f;
-            g_punchTracking = false;
-            g_rcsPrevShots = 0;
-            return;
-        }
+        return false;
     }
 
     // Recoil lives on CCSPlayer_AimPunchServices; the flat pawn punch slot is stale.
     const uintptr_t punchSvc = proc.Read<uintptr_t>(localPawn + Silenzio::off::m_pAimPunchServices);
     if (!Silenzio::GameState::PlausiblePtr(punchSvc)) {
-        g_oldPunchX = g_oldPunchY = 0.f;
-        g_punchTracking = false;
+        g_rcsTracker.Reset();
         shotsOut = 0;
-        return;
+        return false;
     }
 
     Silenzio::PunchState::State ps;
     if (!Silenzio::PunchState::Read(proc, clientBase, punchSvc, ps) || !ps.valid) {
-        g_oldPunchX = g_oldPunchY = 0.f;
-        g_punchTracking = false;
+        g_rcsTracker.Reset();
         shotsOut = 0;
-        return;
-    }
-
-    // Tail: stop once the decaying punch has reached the engine's cutoff.
-    if (shots <= 0 && std::fabs(ps.pitch) <= Silenzio::Punch::kVelocityCutoff &&
-        std::fabs(ps.yaw) <= Silenzio::Punch::kVelocityCutoff) {
-        g_oldPunchX = g_oldPunchY = 0.f;
-        g_punchTracking = false;
-        return;
-    }
-
-    if (!g_punchTracking) {
-        // First tracked frame: seed prev with the current punch and emit no correction.
-        g_oldPunchX = ps.pitch;
-        g_oldPunchY = ps.yaw;
-        g_punchTracking = true;
-        return;
+        return false;
     }
 
     // Punch angle is in degrees and already in view space; apply only the frame delta.
-    degX = (ps.yaw - g_oldPunchY) * 2.f * rc.strengthX;
-    degY = (ps.pitch - g_oldPunchX) * 2.f * rc.strengthY;
-    g_oldPunchX = ps.pitch;
-    g_oldPunchY = ps.yaw;
-    if (shots <= 0) shotsOut = 0;
+    return g_rcsTracker.Update(shots, rc.startBullet, true, ps.pitch, ps.yaw,
+                               rc.strengthX, rc.strengthY, degX, degY);
 }
 
 // Adds the GUI "error" fraction on top of the completed recoil correction. Zero error is
@@ -236,7 +196,10 @@ inline void ApplyRecoilError(const RecoilCfg& rc, int shots, float dt,
     const float amp    = std::fabs(rc.errorDeg);
     const float jitter = std::fabs(rc.errorJitter);
     if (shots <= 0 || shots < rc.startBullet || (amp <= 0.f && jitter <= 0.f)) {
-        g_rcsPrevShots = shots;
+        // Reset the spray sentinel while inactive (or while error is disabled),
+        // so the first compensated frame always seeds a fresh error phase even
+        // when startBullet skips the opening shots. No output/state evolution at 0.
+        g_rcsPrevShots = 0;
         return;
     }
 
@@ -288,7 +251,11 @@ inline void Run(const Silenzio::EspSystem& esp,
 {
     using namespace Silenzio::AimMath;
 
-    if (screenW <= 0 || screenH <= 0) return;
+    if (screenW <= 0 || screenH <= 0) {
+        g_rcsTracker.Reset();
+        g_rcsPrevShots = 0;
+        return;
+    }
 
     const bool aimOn = cfg.aimbotEnabled &&
                        (cfg.weaponSelected < 0 || cfg.weaponSelected >= Silenzio::OverlayConfig::kWeaponCount ||
@@ -297,7 +264,11 @@ inline void Run(const Silenzio::EspSystem& esp,
     const bool keyHeld = aimOn && (GetAsyncKeyState(cfg.aimbotKey) & 0x8000);
     if (!keyHeld) { g_errX = g_errY = 0.f; g_lastTarget = -1; }
     // Flash is part of the hard gate: with the gate on, a flashed local player never aims.
-    if (localFlashed && (cfg.gateVisibility || cfg.aimbotFlashCheck)) return;
+    if (localFlashed && (cfg.gateVisibility || cfg.aimbotFlashCheck)) {
+        g_rcsTracker.Reset();
+        g_rcsPrevShots = 0;
+        return;
+    }
 
     // --- visibility gate: one observation per frame keeps the memory fresh ------------
     const double nowMs = Silenzio::VisibilityGate::SteadyMs();
@@ -347,66 +318,143 @@ inline void Run(const Silenzio::EspSystem& esp,
 
     const Silenzio::Matrix4x4& vm = esp.ViewMatrix();
     const float focal = FocalPx(&vm.m[0][0], screenW);
-    if (focal <= 0.f) return;
+    if (focal <= 0.f) {
+        g_rcsTracker.Reset();
+        g_rcsPrevShots = 0;
+        return;
+    }
 
     const float fovPx = FovDegToPx(&vm.m[0][0], cfg.aimbotFov, screenW);
+    const float fovDeg = std::clamp(cfg.aimbotFov, 0.01f, 85.f);
+    const float row3Len = std::sqrt(vm.m[3][0] * vm.m[3][0] +
+                                    vm.m[3][1] * vm.m[3][1] +
+                                    vm.m[3][2] * vm.m[3][2]);
+    const float invRow3 = (row3Len > 1e-5f) ? (1.f / row3Len) : 1.f;
+    const Radii hitRadii{cfg.hitHeadRadius, cfg.hitBodyRadius,
+                         cfg.hitLegsRadius, cfg.hitArmsRadius};
+
+    auto SlotRadius = [&](int slot) -> float {
+        if (slot == Head) return hitRadii.head;
+        if (slot == Spine2 || slot == Spine || slot == Pelvis) return hitRadii.body;
+        if (slot == LThigh || slot == LCalf || slot == RThigh || slot == RCalf) return hitRadii.legs;
+        return hitRadii.arms;
+    };
+    auto SlotAllowed = [&](int slot) -> bool {
+        if (cfg.aimbotBone == 1) return slot == Head;
+        if (cfg.aimbotBone == 2) return slot == Spine2 || slot == Spine || slot == Pelvis;
+        if (slot == Head) return (cfg.aimbotHitboxMask & ZHead) != 0;
+        if (slot == Spine2 || slot == Spine || slot == Pelvis)
+            return (cfg.aimbotHitboxMask & ZBody) != 0;
+        if (slot == LUpper || slot == LFore || slot == RUpper || slot == RFore)
+            return (cfg.aimbotHitboxMask & ZArms) != 0;
+        if (slot == LThigh || slot == LCalf || slot == RThigh || slot == RCalf)
+            return (cfg.aimbotHitboxMask & ZLegs) != 0;
+        return false;
+    };
 
     // --- target selection (only while the aim key is held) ---------------------------
     struct Candidate {
         int   pi = -1;
         int   slot = -1;
-        float dist = INFINITY;
-        float tx = 0.f, ty = 0.f;
+        float dist = INFINITY; // screen px distance, used for ordering / NN input
+        float angle = 0.f;     // true angular distance from the view direction
         float w = 0.f;
+        Silenzio::Vec3 wp{};
         bool  bones = false;
     };
     constexpr int kMaxCandidates = 32;
     Candidate cands[kMaxCandidates];
     int candCount = 0;
 
-    float targetX = 0.f, targetY = 0.f;
-    int   bestIdx = -1;
+    // The target point is valid when its active bone/hitbox intersects the FOV cone
+    // (or the head-dot fallback is within the cone). Invalid/behind-camera bones and
+    // gated/smoke-occluded players never become candidates.
+    auto BuildCandidate = [&](int pi, const Silenzio::Player& p, Candidate& out) -> bool {
+        if (!p.valid || p.health <= 0 || !Silenzio::IsEnemyTeam(esp.LocalTeam(), p.team)) return false;
+        if (!Allowed(p)) return false;
 
-    if (keyHeld && fovPx > 0.f) {
-        for (int pi = 0; pi < (int)players.size(); ++pi) {
-            const auto& p = players[pi];
-            if (!p.valid || !p.onScreen || p.health <= 0) continue;
-            // Hard visibility gate: invisible enemies never reach bone selection.
-            if (!Allowed(p)) continue;
+        BoneSample bones[kBones];
+        FillBones(p, bones, vm);
 
-            BoneSample bones[kBones];
-            FillBones(p, bones, vm);
+        bool anySelectable = false;
+        bool found = false;
+        float bestEff = INFINITY;
+        float bestRaw = INFINITY;
+        float bestDist = INFINITY;
+        Candidate best;
+        best.pi = pi;
 
-            float d = INFINITY;
-            const int slot = PickBoneForMode(bones, cfg.aimbotHitboxMask, cfg.aimbotBone, cx, cy, d);
+        for (int s = 0; s < kBones; ++s) {
+            if (!SlotAllowed(s)) continue;
+            const BoneSample& b = bones[s];
+            if (!b.ok || !(b.w > 0.f) || !std::isfinite(b.w)) continue;
+            anySelectable = true;
+            const Silenzio::Vec3& wp = p.boneW[s];
+            if (!std::isfinite(wp.x) || !std::isfinite(wp.y) || !std::isfinite(wp.z)) continue;
+            const AimAngles ang = AnglesToPoint(&vm.m[0][0], wp.x, wp.y, wp.z);
+            if (!ang.ok) continue;
+            const float depth = b.w * invRow3;
+            const float eff = ang.angleDeg - AngularRadiusDeg(SlotRadius(s), depth);
+            if (!(eff <= fovDeg)) continue;
+            if (SmokeBlocked(wp)) continue;
+
+            const float dist = std::hypot(b.sx - cx, b.sy - cy);
+            bool better = false;
+            if (!found) better = true;
+            else if (eff < bestEff) better = true;
+            else if (eff == bestEff && ang.angleDeg < bestRaw) better = true;
+            else if (eff == bestEff && ang.angleDeg == bestRaw && dist < bestDist) better = true;
+            if (!better) continue;
+
+            found = true;
+            bestEff = eff;
+            bestRaw = ang.angleDeg;
+            bestDist = dist;
+            best.slot = s;
+            best.dist = dist;
+            best.angle = ang.angleDeg;
+            best.w = b.w;
+            best.wp = wp;
+            best.bones = true;
+        }
+        if (found) {
+            out = best;
+            return true;
+        }
+
+        // Head-dot fallback when bones are unavailable (or no usable selected bone).
+        if (!anySelectable && (cfg.aimbotHitboxMask & ZHead)) {
+            const ScreenPoint hp = ProjectPoint(&vm.m[0][0], p.head.x, p.head.y, p.head.z,
+                                                screenW, screenH);
+            if (!hp.ok) return false;
+            const AimAngles ang = AnglesToPoint(&vm.m[0][0], p.head.x, p.head.y, p.head.z);
+            if (!ang.ok) return false;
+            const float depth = hp.w * invRow3;
+            const float eff = ang.angleDeg - AngularRadiusDeg(hitRadii.head, depth);
+            if (!(eff <= fovDeg)) return false;
+            if (SmokeBlocked(p.head)) return false;
 
             Candidate c;
             c.pi = pi;
-            if (slot >= 0 && d < fovPx) {
-                const Silenzio::Vec3 wp = (p.hasBones && p.boneOk[slot]) ? p.boneW[slot] : p.head;
-                if (SmokeBlocked(wp)) continue;
-                c.slot = slot;
-                c.dist = d;
-                c.tx = bones[slot].sx;
-                c.ty = bones[slot].sy;
-                c.w = bones[slot].w;
-                c.bones = p.hasBones && p.boneOk[slot];
-            } else if (slot < 0 && (cfg.aimbotHitboxMask & ZHead) && p.hx > 0.f) {
-                // head-dot fallback when bones are unavailable and head zone is enabled
-                const float dx = p.hx - cx;
-                const float dy = p.hy - cy;
-                const float hd = std::sqrt(dx * dx + dy * dy);
-                if (!(hd < fovPx)) continue;
-                if (SmokeBlocked(p.head)) continue;
-                c.slot = -1;
-                c.dist = hd;
-                c.tx = p.hx;
-                c.ty = p.hy;
-                c.w = ClipW(&vm.m[0][0], p.head.x, p.head.y, p.head.z);
-                c.bones = false;
-            } else {
-                continue;
-            }
+            c.slot = -1;
+            c.dist = std::hypot(hp.x - cx, hp.y - cy);
+            c.angle = ang.angleDeg;
+            c.w = hp.w;
+            c.wp = p.head;
+            c.bones = false;
+            out = c;
+            return true;
+        }
+        return false;
+    };
+
+    Silenzio::Vec3 targetW{};
+    int bestIdx = -1;
+
+    if (keyHeld && fovPx > 0.f) {
+        for (int pi = 0; pi < (int)players.size(); ++pi) {
+            Candidate c;
+            if (!BuildCandidate(pi, players[pi], c)) continue;
 
             if (candCount < kMaxCandidates) {
                 cands[candCount++] = c;
@@ -467,8 +515,7 @@ inline void Run(const Silenzio::EspSystem& esp,
         }
 
         bestIdx = cands[pick].pi;
-        targetX = cands[pick].tx;
-        targetY = cands[pick].ty;
+        targetW = cands[pick].wp;
     }
 
     if (keyHeld && fovPx > 0.f) {
@@ -479,20 +526,10 @@ inline void Run(const Silenzio::EspSystem& esp,
             if (g_lastSwitch == 0.0) g_lastSwitch = now;
             if ((now - g_lastSwitch) * 1000.0 < cfg.aimbotTargetSwitchDelay) {
                 if (g_lastTarget < (int)players.size()) {
-                    const auto& prev = players[g_lastTarget];
-                    if (prev.valid && prev.onScreen && Allowed(prev)) {
-                        float d = INFINITY;
-                        BoneSample bones[kBones];
-                        FillBones(prev, bones, vm);
-                        const int slot = PickBoneForMode(bones, cfg.aimbotHitboxMask,
-                                                         cfg.aimbotBone, cx, cy, d);
-                        const Silenzio::Vec3 wp =
-                            (slot >= 0 && prev.hasBones && prev.boneOk[slot]) ? prev.boneW[slot] : prev.head;
-                        if (slot >= 0 && d < fovPx && !SmokeBlocked(wp)) {
-                            targetX = bones[slot].sx;
-                            targetY = bones[slot].sy;
-                            bestIdx  = g_lastTarget;
-                        }
+                    Candidate prevCand;
+                    if (BuildCandidate(g_lastTarget, players[g_lastTarget], prevCand)) {
+                        targetW = prevCand.wp;
+                        bestIdx = g_lastTarget;
                     }
                 }
             } else {
@@ -569,26 +606,29 @@ inline void Run(const Silenzio::EspSystem& esp,
 
     float degX = 0.f, degY = 0.f;
     if (bestIdx >= 0) {
-        float dx = targetX - cx;
-        float dy = targetY - cy;
-        const float alpha = SmoothAlpha(cfg.aimbotSmooth, ImGui::GetIO().DeltaTime);
-        dx *= alpha;
-        dy *= alpha;
-        degX = PxToDeg(dx, focal);
-        degY = PxToDeg(dy, focal);
+        // Perspective-correct angular delta from the view matrix. Yaw + = right,
+        // pitch + = up (mouse dy is screen-down, hence the sign flip on degY).
+        const AimAngles aim = AnglesToPoint(&vm.m[0][0], targetW.x, targetW.y, targetW.z);
+        if (aim.ok) {
+            const float alpha = SmoothAlpha(cfg.aimbotSmooth, ImGui::GetIO().DeltaTime);
+            degX = aim.yawDeg * alpha;
+            degY = -aim.pitchDeg * alpha;
+        }
     }
 
     float rcsX = 0.f, rcsY = 0.f;
     int rcsShots = 0;
-    RecoilDelta(proc, clientBase, esp.LocalPawn(), rcs, rcsX, rcsY, rcsShots);
+    const bool rcsEmitted = RecoilDelta(proc, clientBase, esp.LocalPawn(), rcs, rcsX, rcsY, rcsShots);
     degX += rcsX;
     degY -= rcsY;
 
     // Optional NN blend (off by default). The analytic extrapolated delta always keeps
     // at least half of the weight, so the NN can never replace or invert it.
     //   comp = (1-k)*analyticDelta + k*predictedNextDelta,  k <= 0.5
+    // The seed frame of a spray emits no analytic delta and no NN recoil either, so a
+    // new spray starts without a jump.
     if (cfg.nnRecoil && cfg.nnRecoilStrength > 0.f && rcs.enabled && rf.valid && rf.velOk &&
-        rf.shots >= rcs.startBullet && rcsShots >= rcs.startBullet) {
+        rcsEmitted && rf.shots >= rcs.startBullet && rcsShots >= rcs.startBullet) {
         float dPitch = 0.f, dYaw = 0.f;
         Silenzio::Nn::PredictRecoilDelta(rf, dPitch, dYaw);
         const float k = 0.5f * std::min(1.f, std::max(0.f, cfg.nnRecoilStrength));
@@ -599,7 +639,9 @@ inline void Run(const Silenzio::EspSystem& esp,
     }
 
     // GUI-editable deliberate error; 0 = perfect recoil control (strict no-op).
-    if (rcs.enabled && rcsShots >= rcs.startBullet)
+    // Called every enabled frame including shots == 0 so the next spray reseeds even
+    // when startBullet skips the first shots of the spray.
+    if (rcs.enabled)
         ApplyRecoilError(rcs, rcsShots, dt, degX, degY);
 
     if (degX == 0.f && degY == 0.f) { g_lastMouseX = g_lastMouseY = 0; return; }

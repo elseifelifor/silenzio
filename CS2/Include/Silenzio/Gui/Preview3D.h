@@ -2,8 +2,24 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 namespace p3d {
+
+// Screen-space joint position for the latest rendered frame, in preview pixels
+// (origin top-left, same space as width()/height()).
+struct ScreenJoint {
+    float x = 0.0f;
+    float y = 0.0f;
+    float depth = 0.0f;
+    bool  visible = false;
+};
+
+// Bounding rectangle of the model's projected vertices for the latest frame.
+struct ScreenBounds {
+    bool  valid = false;
+    float minX = 0.0f, minY = 0.0f, maxX = 0.0f, maxY = 0.0f;
+};
 
 // Input collected by the caller (e.g. from ImGui) for one frame.
 struct Input {
@@ -48,6 +64,11 @@ public:
 
     void setSkeletonVisible(bool visible);
     bool skeletonVisible() const;
+
+    // Latest-frame projection data, for overlaying ESP elements/drag markers so
+    // they line up with the rendered model. Empty/invalid until the first render.
+    const std::vector<ScreenJoint>& projectedJoints() const;
+    ScreenBounds projectedBounds() const;
 
     void setAutoRotate(bool enabled);
     bool autoRotate() const;

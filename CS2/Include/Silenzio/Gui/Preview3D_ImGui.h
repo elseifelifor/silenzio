@@ -129,7 +129,8 @@ inline ImVec2 drawCharacterPreview(const char* id,
                                    ID3D11DeviceContext* context,
                                    const ImVec2& size = ImVec2(260.0f, 320.0f),
                                    float maxRenderSide = 384.0f,
-                                   bool  hardAlpha = true)
+                                   bool  hardAlpha = true,
+                                   bool  blockCameraInput = false)
 {
     ImGuiIO& io = ImGui::GetIO();
 
@@ -150,11 +151,11 @@ inline ImVec2 drawCharacterPreview(const char* id,
     const int rh = static_cast<int>(std::max(64.0f, h * scale));
 
     Input input;
-    if (active) {
+    if (active && !blockCameraInput) {
         input.dragX = io.MouseDelta.x;
         input.dragY = io.MouseDelta.y;
     }
-    if (hovered && io.MouseWheel != 0.0f)
+    if (hovered && !blockCameraInput && io.MouseWheel != 0.0f)
         input.wheel = io.MouseWheel;
 
     // throttle CPU raster: ~12 fps idle, full rate while dragging

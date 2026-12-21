@@ -130,6 +130,127 @@ int main() {
         CHECK(PickAimBone(bs, 0, cx, cy, d) == -1);
     }
 
+    // ---- Item 1: projection / perspective-correct angles / hit segments ----------
+
+    // ProjectPoint: close and partially off-screen points still project while w > 0.
+    {
+        const ScreenPoint on = ProjectPoint(vm, 100.f, 0.f, 0.f, W, H);
+        CHECK(on.ok && Near(on.w, 100.f, 1e-4f));
+        CHECK(Near(on.x, W * 0.5f, 1e-3f) && Near(on.y, H * 0.5f, 1e-3f));
+
+        // Very close target (w = 2) projects with finite, large coordinates.
+        const ScreenPoint closePt = ProjectPoint(vm, 2.f, -0.5f, 0.1f, W, H);
+        CHECK(closePt.ok && closePt.w > 0.f && std::isfinite(closePt.x) &&
+              std::isfinite(closePt.y) && std::fabs(closePt.x - W * 0.5f) > 100.f);
+
+        // Partially visible / off-screen target: valid projection, outside viewport.
+        const ScreenPoint off = ProjectPoint(vm, 100.f, -150.f, -200.f, W, H);
+        CHECK(off.ok && std::isfinite(off.x) && std::isfinite(off.y));
+        CHECK(off.x > static_cast<float>(W) || off.x < 0.f);
+
+        // Behind the camera and degenerate inputs are rejected.
+        CHECK(!ProjectPoint(vm, -10.f, 0.f, 0.f, W, H).ok);
+        CHECK(!ProjectPoint(vm, 100.f, 0.f, 0.f, 0, H).ok);
+        CHECK(!ProjectPoint(nullptr, 100.f, 0.f, 0.f, W, H).ok);
+    }
+
+    // AnglesToPoint: true 3D angle, not independent per-axis screen offsets.
+    // Camera at origin looking +X; world (100, -100, 100) maps to camera-local
+    // right=+100, up=+100, fwd=+100 -> yaw 45 deg, pitch atan(100/141.42), total 54.74.
+    {
+        const AimAngles a = AnglesToPoint(vm, 100.f, -100.f, 100.f);
+        CHECK(a.ok);
+        CHECK(Near(a.yawDeg, 45.f, 1e-3f));
+        CHECK(Near(a.pitchDeg, 35.26439f, 1e-3f));
+        CHECK(Near(a.angleDeg, 54.73561f, 1e-3f));
+        // The old per-axis screen method would report 45 deg of pitch here.
+        const float oldPitch = 45.f;
+        CHECK(std::fabs(a.pitchDeg - oldPitch) > 9.f);
+        // cos(total angle) = forward component / distance.
+        const float cosTotal = std::cos(a.angleDeg * kPi / 180.f);
+        CHECK(Near(cosTotal, 100.f / std::sqrt(30000.f), 1e-4f));
+
+        const AimAngles centre = AnglesToPoint(vm, 250.f, 0.f, 0.f);
+        CHECK(centre.ok && Near(centre.yawDeg, 0.f, 1e-4f) &&
+              Near(centre.pitchDeg, 0.f, 1e-4f) && Near(centre.angleDeg, 0.f, 1e-4f));
+
+        const AimAngles right = AnglesToPoint(vm, 100.f, -100.f, 0.f);
+        CHECK(right.ok && Near(right.yawDeg, 45.f, 1e-3f) && Near(right.pitchDeg, 0.f, 1e-4f));
+        const AimAngles left = AnglesToPoint(vm, 100.f, 100.f, 0.f);
+        CHECK(left.ok && Near(left.yawDeg, -45.f, 1e-3f));
+
+        CHECK(!AnglesToPoint(vm, -10.f, 0.f, 0.f).ok); // behind camera
+        CHECK(!AnglesToPoint(nullptr, 100.f, 0.f, 0.f).ok);
+        float zero[16] = {};
+        CHECK(!AnglesToPoint(zero, 100.f, 0.f, 0.f).ok);
+    }
+
+    // AngularRadiusDeg widens near targets and rejects unusable inputs.
+    {
+        CHECK(Near(AngularRadiusDeg(4.f, 96.f), std::atan2(4.f, 96.f) * 180.f / kPi, 1e-4f));
+        CHECK(AngularRadiusDeg(4.f, 20.f) > AngularRadiusDeg(4.f, 200.f));
+        CHECK(AngularRadiusDeg(0.f, 100.f) == 0.f);
+        CHECK(AngularRadiusDeg(4.f, 0.f) == 0.f);
+    }
+
+    // CrosshairHit reports the actual winning segment and its parameter t.
+    {
+        const float f = FocalPx(vm, W);
+        BoneSample bs[kBones]{};
+        // Neck..Spine2 capsule slightly off-target.
+        bs[Neck].ok = true;   bs[Neck].sx = cx;      bs[Neck].sy = cy - 40.f; bs[Neck].w = 100.f;
+        bs[Spine2].ok = true; bs[Spine2].sx = cx;    bs[Spine2].sy = cy - 20.f; bs[Spine2].w = 100.f;
+        // Spine..Pelvis capsule passes exactly through the crosshair at its midpoint.
+        bs[Spine].ok = true;  bs[Spine].sx = cx - 60.f; bs[Spine].sy = cy;     bs[Spine].w = 100.f;
+        bs[Pelvis].ok = true; bs[Pelvis].sx = cx + 60.f; bs[Pelvis].sy = cy;   bs[Pelvis].w = 100.f;
+
+        const HitResult h = CrosshairHit(bs, ZBody, cx, cy, f);
+        CHECK(h.hit);
+        CHECK(h.a == Spine && h.b == Pelvis);
+        CHECK(Near(h.t, 0.5f, 1e-3f));
+        CHECK(Near(h.norm, 0.f, 1e-4f));
+        CHECK(Near(CrosshairNorm(bs, ZBody, cx, cy, f), h.norm, 1e-6f));
+
+        // Unequal endpoint depths require homogeneous interpolation: the screen
+        // midpoint maps to world t = 100 / (200 + 100) = 1/3.
+        bs[Spine].w = 100.f;
+        bs[Pelvis].w = 200.f;
+        const HitResult depthHit = CrosshairHit(bs, ZBody, cx, cy, f);
+        CHECK(depthHit.a == Spine && depthHit.b == Pelvis);
+        CHECK(Near(depthHit.t, 1.f / 3.f, 1e-3f));
+        bs[Pelvis].w = 100.f;
+
+        // A miss still identifies the nearest valid segment for smoke checks.
+        const HitResult miss = CrosshairHit(bs, ZBody, cx, cy + 500.f, f);
+        CHECK(!miss.hit && miss.norm > 1.f && miss.a >= 0 && miss.b >= 0);
+        CHECK(miss.a == Spine && miss.b == Pelvis);
+        CHECK(miss.t >= 0.f && miss.t <= 1.f);
+
+        // Head sphere hit reports the head slot; radius is configurable.
+        BoneSample head[kBones]{};
+        head[Head].ok = true; head[Head].sx = cx + 45.f; head[Head].sy = cy; head[Head].w = 100.f;
+        const float rx = RadiusPx(4.f, f, 100.f); // 38.4 px at f=960, w=100
+        CHECK(Near(rx, 38.4f, 0.01f));
+        const Radii tight{ 4.f, 9.f, 5.5f, 3.5f };
+        const Radii wide{ 8.f, 9.f, 5.5f, 3.5f };
+        const HitResult missHead = CrosshairHit(head, ZHead, cx, cy, f, tight);
+        CHECK(!missHead.hit && missHead.a == Head);
+        const HitResult hitHead = CrosshairHit(head, ZHead, cx, cy, f, wide);
+        CHECK(hitHead.hit && hitHead.a == Head && hitHead.b == Head);
+
+        // Body capsule uses the configured radius too (only this segment is valid).
+        bs[Neck] = {};
+        bs[Spine2] = {};
+        bs[Spine].sx = cx - 60.f; bs[Spine].sy = cy;
+        bs[Pelvis].sx = cx + 60.f; bs[Pelvis].sy = cy;
+        const float offsetPx = RadiusPx(9.f, f, 100.f); // default radius 9 -> 86.4 px
+        const HitResult onEdge = CrosshairHit(bs, ZBody, cx, cy - offsetPx * 0.98f, f, tight);
+        CHECK(onEdge.hit && onEdge.a == Spine && onEdge.b == Pelvis);
+        const Radii thinBody{ 4.f, 4.f, 5.5f, 3.5f };
+        const HitResult outsideThin = CrosshairHit(bs, ZBody, cx, cy - offsetPx * 0.98f, f, thinBody);
+        CHECK(!outsideThin.hit && outsideThin.a == Spine && outsideThin.b == Pelvis);
+    }
+
     std::printf(g_fail ? "aimmath_test: %d FAILED\n" : "aimmath_test: all passed\n", g_fail);
     return g_fail ? 1 : 0;
 }

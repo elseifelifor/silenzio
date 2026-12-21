@@ -13,6 +13,7 @@
 #include "Silenzio/ESP/ESP.h"
 #include "Silenzio/ESP/OffsetDumper.h"
 #include "Silenzio/Config/BuildOffsets.h"
+#include "Silenzio/Combat/TeamFilter.h"
 #include "Silenzio/Misc/GameState.h"
 #include "Silenzio/Gui/Gui.h"
 #include "Silenzio/Aimbot.h"
@@ -36,7 +37,6 @@ inline bool FeatOn(bool enabled, int key) {
 inline EspConfig MakeEspConfig(const OverlayConfig& rc, const Matrix4x4& vm, int screenW) {
     EspConfig ec;
     ec.enabled       = FeatOn(rc.espEnabled, rc.bindEsp);
-    ec.onlyEnemy     = rc.espOnlyEnemy;
     ec.localTeam     = 0; // filled by EspSystem::Update
     ec.onlyVisible   = rc.espOnlyVisible;
     ec.showBox       = rc.espBox;
@@ -67,6 +67,8 @@ inline EspConfig MakeEspConfig(const OverlayConfig& rc, const Matrix4x4& vm, int
     ec.showWeaponDist   = rc.espWeaponDist;
     ec.showWeaponName   = rc.espWeaponName;
     for (int i = 0; i < 4; ++i) ec.weaponWorldColor[i] = rc.espWeaponWorldColor[i];
+    ec.layout       = rc.espLayout;
+    ec.weaponLayout = rc.espWeaponLayout;
     ec.soundEsp           = FeatOn(rc.soundEsp, rc.bindSoundEsp);
     ec.soundEspChamsBurst = rc.soundEspChamsBurst;
     ec.soundEspMaxDist    = rc.soundEspMaxDist;
@@ -157,7 +159,7 @@ inline void UpdateRadar(const EspSystem& esp, const Memory::Process& proc,
         const int localTeam = esp.LocalTeam();
         for (auto& p : esp.Players()) {
             if (!p.valid || p.health <= 0) continue;
-            if (localTeam != 0 && p.team == localTeam) continue;
+            if (!IsEnemyTeam(localTeam, p.team)) continue;
             proc.Write<bool>(p.pawn + off::m_entitySpottedState + off::m_bSpotted, true);
         }
         radarWasOn = true;

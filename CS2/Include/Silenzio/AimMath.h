@@ -66,6 +66,77 @@ inline float ClipW(const float* m, float x, float y, float z) {
     return m[12] * x + m[13] * y + m[14] * z + m[15];
 }
 
+struct ScreenPoint {
+    bool  ok = false;
+    float x = 0.f, y = 0.f; // pixels, origin top-left
+    float w = 0.f;          // clip-space depth (> 0 when in front)
+};
+
+// Projects one world point through the row-major view matrix. Off-screen points
+// still project (finite pixel coordinates) as long as w > 0; callers decide if
+// the point is inside the viewport.
+inline ScreenPoint ProjectPoint(const float* m, float x, float y, float z, int screenW, int screenH) {
+    ScreenPoint out;
+    if (!m || screenW <= 0 || screenH <= 0) return out;
+    const float cw = ClipW(m, x, y, z);
+    if (!(cw > 0.001f)) return out;
+    const float cx = m[0] * x + m[1] * y + m[2] * z + m[3];
+    const float cy = m[4] * x + m[5] * y + m[6] * z + m[7];
+    const float invW = 1.f / cw;
+    const float sx = static_cast<float>(screenW) * 0.5f +
+                     cx * invW * (static_cast<float>(screenW) * 0.5f);
+    const float sy = static_cast<float>(screenH) * 0.5f -
+                     cy * invW * (static_cast<float>(screenH) * 0.5f);
+    if (!Finite2(sx, sy) || !std::isfinite(cw)) return out;
+    out.ok = true;
+    out.x = sx;
+    out.y = sy;
+    out.w = cw;
+    return out;
+}
+
+// Perspective-correct view-relative direction to a world point, in degrees.
+// yawDeg   : + = target is to the right of the view centre
+// pitchDeg : + = target is above the view centre
+// angleDeg : total angle between the view forward and the target direction
+struct AimAngles {
+    bool  ok = false;
+    float yawDeg = 0.f;
+    float pitchDeg = 0.f;
+    float angleDeg = 0.f;
+};
+
+inline AimAngles AnglesToPoint(const float* m, float x, float y, float z) {
+    AimAngles out;
+    if (!m) return out;
+    const float lx = std::sqrt(m[0] * m[0] + m[1] * m[1] + m[2] * m[2]);
+    const float ly = std::sqrt(m[4] * m[4] + m[5] * m[5] + m[6] * m[6]);
+    const float lw = std::sqrt(m[12] * m[12] + m[13] * m[13] + m[14] * m[14]);
+    if (!(lx > 1e-5f) || !(ly > 1e-5f) || !(lw > 1e-5f)) return out;
+    const float cx = m[0] * x + m[1] * y + m[2] * z + m[3];
+    const float cy = m[4] * x + m[5] * y + m[6] * z + m[7];
+    const float cw = m[12] * x + m[13] * y + m[14] * z + m[15];
+    // Camera-local components after undoing the row scales.
+    const float vx = cx / lx;
+    const float vy = cy / ly;
+    const float vz = cw / lw;
+    if (!(vz > 1e-4f) || !std::isfinite(vx) || !std::isfinite(vy) || !std::isfinite(vz))
+        return out;
+    const float flat = std::sqrt(vx * vx + vz * vz);
+    out.yawDeg   = std::atan2(vx, vz) * 180.f / kPi;
+    out.pitchDeg = std::atan2(vy, flat) * 180.f / kPi;
+    out.angleDeg = std::atan2(std::hypot(vx, vy), vz) * 180.f / kPi;
+    out.ok = std::isfinite(out.yawDeg) && std::isfinite(out.pitchDeg) &&
+             std::isfinite(out.angleDeg);
+    return out;
+}
+
+// Angular radius (degrees) of a sphere of worldRadius at camera-space depth.
+inline float AngularRadiusDeg(float worldRadius, float depth) {
+    if (!(worldRadius > 0.f) || !(depth > 0.001f)) return 0.f;
+    return std::atan2(worldRadius, depth) * 180.f / kPi;
+}
+
 // Pixels per unit tangent at the crosshair, i.e. (W/2) * |row0| / |row3|.
 // Returns 0 when the matrix is unusable. Follows zoom/FOV changes automatically.
 inline float FocalPx(const float* m, int screenW) {
@@ -145,9 +216,21 @@ inline float RadiusPx(float worldRadius, float focalPx, float w) {
     return (w > 0.001f) ? worldRadius * focalPx / w : 0.f;
 }
 
+// Convert a linear interpolation parameter on a projected segment to the
+// corresponding parameter on the original world segment.
+inline float ScreenSegmentToWorldT(float screenT, float aW, float bW) {
+    screenT = std::clamp(screenT, 0.f, 1.f);
+    if (!(aW > 0.f) || !(bW > 0.f) || !std::isfinite(aW) || !std::isfinite(bW))
+        return screenT;
+    const float denom = bW * (1.f - screenT) + aW * screenT;
+    return (denom > 1e-6f)
+        ? std::clamp(screenT * aW / denom, 0.f, 1.f)
+        : screenT;
+}
+
 // Normalised distance of the crosshair (cx,cy) to one sphere: <= 1 means inside.
 inline float SphereNorm(const BoneSample& b, float cx, float cy, float worldR, float focalPx) {
-    if (!b.ok || !Finite2(b.sx, b.sy)) return INFINITY;
+    if (!b.ok || !(b.w > 0.f) || !std::isfinite(b.w) || !Finite2(b.sx, b.sy)) return INFINITY;
     const float r = RadiusPx(worldR, focalPx, b.w);
     if (r < 0.5f) return INFINITY;
     return std::hypot(cx - b.sx, cy - b.sy) / r;
@@ -156,13 +239,75 @@ inline float SphereNorm(const BoneSample& b, float cx, float cy, float worldR, f
 // Normalised distance to a capsule (segment + radius), radius taken at the closest point.
 inline float CapsuleNorm(const BoneSample& a, const BoneSample& b, float cx, float cy,
                          float worldR, float focalPx) {
-    if (!a.ok || !b.ok || !Finite2(a.sx, a.sy) || !Finite2(b.sx, b.sy)) return INFINITY;
-    float t = 0.f;
-    const float d = DistPointSeg(cx, cy, a.sx, a.sy, b.sx, b.sy, t);
-    const float w = a.w + (b.w - a.w) * t;
+    if (!a.ok || !b.ok || !(a.w > 0.f) || !(b.w > 0.f) ||
+        !std::isfinite(a.w) || !std::isfinite(b.w) ||
+        !Finite2(a.sx, a.sy) || !Finite2(b.sx, b.sy)) return INFINITY;
+    float screenT = 0.f;
+    const float d = DistPointSeg(cx, cy, a.sx, a.sy, b.sx, b.sy, screenT);
+    const float worldT = ScreenSegmentToWorldT(screenT, a.w, b.w);
+    const float w = a.w + (b.w - a.w) * worldT;
     const float r = RadiusPx(worldR, focalPx, w);
     if (r < 0.5f) return INFINITY;
     return d / r;
+}
+
+// Actual crosshair hit: which bone/segment produced the best normalised distance
+// and the perspective-correct world-segment parameter t (0..1) at the closest point.
+// norm may be > 1 when
+// nothing is hit; a/b are still the closest valid segment so callers can find
+// the real world point under the crosshair (e.g. for smoke occlusion).
+struct HitResult {
+    bool    hit = false;
+    int8_t  a = -1, b = -1;
+    float   t = 0.f;
+    float   norm = INFINITY;
+};
+
+inline void ConsiderSphereHit(const BoneSample& bone, float cx, float cy,
+                              float worldR, float focalPx, HitResult& out) {
+    const float n = SphereNorm(bone, cx, cy, worldR, focalPx);
+    if (n < out.norm) {
+        out.norm = n;
+        out.a = out.b = static_cast<int8_t>(Head);
+        out.t = 0.f;
+    }
+}
+
+inline void ConsiderCapsuleHit(const BoneSample* bones, const Seg& s, float cx, float cy,
+                               float worldR, float focalPx, HitResult& out) {
+    const BoneSample& a = bones[s.a];
+    const BoneSample& b = bones[s.b];
+    const float n = CapsuleNorm(a, b, cx, cy, worldR, focalPx);
+    if (!std::isfinite(n) || n >= out.norm) return;
+    float screenT = 0.f;
+    DistPointSeg(cx, cy, a.sx, a.sy, b.sx, b.sy, screenT);
+    // The nearest point was found on the projected segment. Convert its screen
+    // interpolation parameter back to the world segment parameter before the
+    // caller interpolates world positions (important when endpoint depths differ).
+    const float worldT = ScreenSegmentToWorldT(screenT, a.w, b.w);
+    out.norm = n;
+    out.a = s.a;
+    out.b = s.b;
+    out.t = worldT;
+}
+
+template <size_t N>
+inline void ConsiderChainHits(const BoneSample* bones, const Seg (&segs)[N], float cx, float cy,
+                              float worldR, float focalPx, HitResult& out) {
+    for (const Seg& s : segs)
+        ConsiderCapsuleHit(bones, s, cx, cy, worldR, focalPx, out);
+}
+
+inline HitResult CrosshairHit(const BoneSample* bones, int mask, float cx, float cy,
+                              float focalPx, const Radii& r = Radii{}) {
+    HitResult out;
+    if (!bones || !(focalPx > 0.f)) return out;
+    if (mask & ZHead) ConsiderSphereHit(bones[Head], cx, cy, r.head, focalPx, out);
+    if (mask & ZBody) ConsiderChainHits(bones, kBodySegs, cx, cy, r.body, focalPx, out);
+    if (mask & ZLegs) ConsiderChainHits(bones, kLegSegs,  cx, cy, r.legs, focalPx, out);
+    if (mask & ZArms) ConsiderChainHits(bones, kArmSegs,  cx, cy, r.arms, focalPx, out);
+    out.hit = out.norm <= 1.f;
+    return out;
 }
 
 template <size_t N>
@@ -178,12 +323,7 @@ inline float ChainNorm(const BoneSample* bones, const Seg (&segs)[N], float cx, 
 // crosshair is inside a hit volume. INFINITY when nothing usable.
 inline float CrosshairNorm(const BoneSample* bones, int mask, float cx, float cy,
                            float focalPx, const Radii& r = Radii{}) {
-    float best = INFINITY;
-    if (mask & ZHead) best = std::min(best, SphereNorm(bones[Head], cx, cy, r.head, focalPx));
-    if (mask & ZBody) best = std::min(best, ChainNorm(bones, kBodySegs, cx, cy, r.body, focalPx));
-    if (mask & ZLegs) best = std::min(best, ChainNorm(bones, kLegSegs,  cx, cy, r.legs, focalPx));
-    if (mask & ZArms) best = std::min(best, ChainNorm(bones, kArmSegs,  cx, cy, r.arms, focalPx));
-    return best;
+    return CrosshairHit(bones, mask, cx, cy, focalPx, r).norm;
 }
 
 // Picks the aim bone among every zone enabled in `mask`: the one with the smallest

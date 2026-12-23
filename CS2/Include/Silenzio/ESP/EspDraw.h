@@ -172,9 +172,9 @@ inline constexpr int kSkelEdges[][2] = {
 };
 
 inline void DrawBox(ImDrawList* dl, const PlayerView& p, const EspLayout& layout, ImU32 col) {
-    const ImVec2 d = OffsetPx(layout[EspElemBox], p.boxW, p.boxH);
-    const float x = p.hx + d.x;
-    const float y = p.hy + d.y;
+    (void)layout; // EspElemBox is locked to the default anchor (never offset).
+    const float x = p.hx;
+    const float y = p.hy;
     const float w = p.boxW * 0.5f;
     const float h = p.boxH;
     dl->AddRect(ImVec2(x - w - 1.f, y - 1.f), ImVec2(x + w + 1.f, y + h + 1.f),

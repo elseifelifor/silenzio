@@ -16,6 +16,8 @@
 #include "Silenzio/Combat/TeamFilter.h"
 #include "Silenzio/Misc/GameState.h"
 #include "Silenzio/Gui/Gui.h"
+#include "Silenzio/Config/TrustedMode.h"
+#include "Silenzio/Config/WeaponProfiles.h"
 #include "Silenzio/Aimbot.h"
 #include "Silenzio/Triggerbot.h"
 #include "Silenzio/Misc/Spectators.h"
@@ -34,11 +36,21 @@ inline bool FeatOn(bool enabled, int key) {
     return (GetAsyncKeyState(key) & 0x8000) != 0;
 }
 
+// Unified bind variant: Hold/Toggle per KeyBind; unbound = enabled rule.
+// Disabling a feature clears its toggle state so it cannot come back stuck on.
+inline bool FeatOn(bool enabled, BindSlot slot, const KeyBind& bind) {
+    if (!enabled) {
+        ResetKeyBindState(KeyBindStateFor(slot));
+        return false;
+    }
+    return EvalKeyBind(slot, bind);
+}
+
 inline EspConfig MakeEspConfig(const OverlayConfig& rc, const Matrix4x4& vm, int screenW) {
     EspConfig ec;
-    ec.enabled       = FeatOn(rc.espEnabled, rc.bindEsp);
+    ec.enabled       = FeatOn(rc.espEnabled, BindSlot::Esp, rc.bindEsp);
     ec.localTeam     = 0; // filled by EspSystem::Update
-    ec.onlyVisible   = rc.espOnlyVisible;
+    ec.onlyVisible   = Silenzio::TrustedMode::EffectiveEspOnlyVisible(rc.espOnlyVisible, rc.trustedMode);
     ec.showBox       = rc.espBox;
     ec.showSkeleton  = rc.espSkeleton;
     ec.showHead      = rc.espHead;
@@ -59,7 +71,7 @@ inline EspConfig MakeEspConfig(const OverlayConfig& rc, const Matrix4x4& vm, int
         ec.chamsColor[i]    = rc.chamsVisColor[i];
         ec.chamsOccColor[i] = rc.chamsOccColor[i];
     }
-    ec.showChams        = FeatOn(rc.chamsEnabled, rc.bindChams);
+    ec.showChams        = FeatOn(rc.chamsEnabled, BindSlot::Chams, rc.bindChams);
     ec.chamsMode        = rc.chamsVisStyle;
     ec.chamsOccMode     = rc.chamsOccStyle;
     ec.showWeaponWorld  = rc.espWeaponWorld;
@@ -68,8 +80,9 @@ inline EspConfig MakeEspConfig(const OverlayConfig& rc, const Matrix4x4& vm, int
     ec.showWeaponName   = rc.espWeaponName;
     for (int i = 0; i < 4; ++i) ec.weaponWorldColor[i] = rc.espWeaponWorldColor[i];
     ec.layout       = rc.espLayout;
+    LockEspEnemyBox(ec.layout);
     ec.weaponLayout = rc.espWeaponLayout;
-    ec.soundEsp           = FeatOn(rc.soundEsp, rc.bindSoundEsp);
+    ec.soundEsp           = FeatOn(rc.soundEsp, BindSlot::SoundEsp, rc.bindSoundEsp);
     ec.soundEspChamsBurst = rc.soundEspChamsBurst;
     ec.soundEspMaxDist    = rc.soundEspMaxDist;
     ec.soundEspMinSpeed   = rc.soundEspMinSpeed;
@@ -154,7 +167,7 @@ inline void UpdateRadar(const EspSystem& esp, const Memory::Process& proc,
                         uintptr_t clientBase, const OverlayConfig& rc,
                         const Offsets& offs) {
     static bool radarWasOn = false;
-    const bool on = FeatOn(rc.radarHack, rc.bindRadar);
+    const bool on = FeatOn(rc.radarHack, BindSlot::Radar, rc.bindRadar);
     if (on) {
         const int localTeam = esp.LocalTeam();
         for (auto& p : esp.Players()) {
@@ -174,7 +187,7 @@ inline void UpdateNoFlash(const Memory::Process& proc, uintptr_t localPawn,
                           const OverlayConfig& rc) {
     static float savedFlash  = 0.f;
     static bool  flashWasOn  = false;
-    const bool on = FeatOn(rc.noFlash, rc.bindNoFlash);
+    const bool on = FeatOn(rc.noFlash, BindSlot::NoFlash, rc.bindNoFlash);
     if (!on) {
         if (flashWasOn && localPawn && savedFlash > 0.f) {
             proc.Write<float>(localPawn + off::m_flFlashDuration, savedFlash);
@@ -213,12 +226,15 @@ inline void UpdateMovement(const OverlayConfig& cfg, float dt, bool cs2Foregroun
     strafeT = (std::max)(0.f, strafeT - dt);
     pulseT  = (std::max)(0.f, pulseT  - dt);
 
+    // Keep the bhop toggle/edge state updated even while CS2 is unfocused.
+    const bool bhopOn = FeatOn(cfg.bhop, BindSlot::Bhop, cfg.bindBhop);
+
     if (!cs2Foreground) {
         if (strafeKey) { SendKeyUp(strafeKey); strafeKey = 0; }
         return;
     }
 
-    if (cfg.bhop) {
+    if (bhopOn) {
         const bool wantJump = (GetAsyncKeyState(VK_SPACE) & 0x8000) != 0;
         if (wantJump && bhopCd <= 0.f) {
             SendKeyUp(VK_SPACE);

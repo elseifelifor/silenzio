@@ -153,6 +153,34 @@ int main() {
             CHECK(kEspElementNames[e] && kEspElementNames[e][0]);
     }
 
+    // LockEspEnemyBox zeroes only the enemy box offset; every other player
+    // element and the separate weapon layout survive untouched.
+    {
+        EspLayout l;
+        for (int e = 0; e < EspElemCount; ++e) {
+            l[e].nx = 0.1f * (e + 1);
+            l[e].px = 4.f * (e + 1);
+        }
+        WeaponEspLayout w;
+        w.box.nx = 0.2f;
+        w.name.nx = 0.3f;
+        LockEspEnemyBox(l);
+        CHECK(EspOffsetIsZero(l[EspElemBox]));
+        for (int e = 0; e < EspElemCount; ++e) {
+            if (e == EspElemBox) continue;
+            CHECK(!EspOffsetIsZero(l[e]));
+            CHECK(Near(l[e].nx, 0.1f * (e + 1)));
+            CHECK(Near(l[e].px, 4.f * (e + 1)));
+        }
+        CHECK(Near(w.box.nx, 0.2f) && Near(w.name.nx, 0.3f));
+
+        // Applying the lock again after clamping still keeps the box pinned.
+        l[EspElemBox].nx = 0.5f;
+        ClampEspLayout(l);
+        LockEspEnemyBox(l);
+        CHECK(EspOffsetIsZero(l[EspElemBox]));
+    }
+
     std::printf(g_fail ? "esplayout_test: %d FAILED\n" : "esplayout_test: all passed\n", g_fail);
     return g_fail ? 1 : 0;
 }

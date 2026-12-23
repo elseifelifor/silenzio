@@ -24,6 +24,7 @@ add_executable(Silenzio
 
     "${ROOT}/CS2/Include/Silenzio/Gui/Gui.cpp"
     "${ROOT}/CS2/Include/Silenzio/Gui/Preview3D.cpp"
+    "${ROOT}/CS2/Include/Silenzio/Config/ConfigCodec.cpp"
 
     "${ROOT}/CS2/Include/Silenzio/ESP/ESP.cpp"
     "${ROOT}/CS2/Include/Silenzio/ESP/OffsetDumper.cpp"
@@ -193,4 +194,47 @@ if(SILENZIO_BUILD_TESTS)
         target_compile_options(pure_helpers_test PRIVATE -Wall -Wextra)
     endif()
     add_test(NAME pure_helpers_test COMMAND pure_helpers_test)
+    add_executable(keybind_test "${ROOT}/CS2/Tests/keybind_test.cpp")
+    target_include_directories(keybind_test PRIVATE "${ROOT}/CS2/Include")
+    if(MSVC)
+        target_compile_options(keybind_test PRIVATE /W4 /permissive- /utf-8)
+    else()
+        target_compile_options(keybind_test PRIVATE -Wall -Wextra)
+    endif()
+    if(WIN32)
+        target_link_libraries(keybind_test PRIVATE user32)
+    endif()
+    add_test(NAME keybind_test COMMAND keybind_test)
+    add_executable(aim_activation_test "${ROOT}/CS2/Tests/aim_activation_test.cpp")
+    target_include_directories(aim_activation_test PRIVATE "${ROOT}/CS2/Include")
+    if(MSVC)
+        target_compile_options(aim_activation_test PRIVATE /W4 /permissive- /utf-8)
+    else()
+        target_compile_options(aim_activation_test PRIVATE -Wall -Wextra)
+    endif()
+    add_test(NAME aim_activation_test COMMAND aim_activation_test)
+
+    function(silenzio_add_test NAME)
+        add_executable(${NAME} ${ARGN})
+        target_include_directories(${NAME} PRIVATE "${ROOT}/CS2/Include")
+        if(MSVC)
+            target_compile_options(${NAME} PRIVATE /W4 /permissive- /utf-8)
+        else()
+            target_compile_options(${NAME} PRIVATE -Wall -Wextra)
+        endif()
+        if(WIN32)
+            target_link_libraries(${NAME} PRIVATE user32)
+        endif()
+        add_test(NAME ${NAME} COMMAND ${NAME})
+    endfunction()
+
+    silenzio_add_test(weapon_profiles_test "${ROOT}/CS2/Tests/weapon_profiles_test.cpp")
+    silenzio_add_test(trusted_mode_test "${ROOT}/CS2/Tests/trusted_mode_test.cpp")
+    silenzio_add_test(search_index_test "${ROOT}/CS2/Tests/search_index_test.cpp")
+    silenzio_add_test(bomb_timer_test "${ROOT}/CS2/Tests/bomb_timer_test.cpp")
+    silenzio_add_test(hud_layout_test "${ROOT}/CS2/Tests/hud_layout_test.cpp")
+    silenzio_add_test(config_codec_test "${ROOT}/CS2/Tests/config_codec_test.cpp"
+                      "${ROOT}/CS2/Include/Silenzio/Config/ConfigCodec.cpp")
+    silenzio_add_test(config_store_test "${ROOT}/CS2/Tests/config_store_test.cpp"
+                      "${ROOT}/CS2/Include/Silenzio/Config/ConfigCodec.cpp")
 endif()

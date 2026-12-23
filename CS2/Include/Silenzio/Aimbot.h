@@ -29,6 +29,10 @@
 #include "Combat/TeamFilter.h"
 #include "Combat/SmokeOcclusion.h"
 #include "Combat/RecoilTracker.h"
+#include "Combat/AimActivation.h"
+#include "Input/KeyBind.h"
+#include "Config/TrustedMode.h"
+#include "Config/WeaponProfiles.h"
 #include "Nn/Nn.h"
 #include "Nn/NnWeights.h"
 #include "Nn/Recorder.h"
@@ -62,6 +66,10 @@ inline int g_lastMouseY = 0;
 inline Silenzio::VisibilityGate::Gate g_gate;
 inline bool g_maskUnavailable = false;
 
+// OnAttack state: random 2..4 shot threshold drawn once per LMB press.
+inline Silenzio::AimAttackState g_attackState;
+inline std::mt19937 g_attackRng{ std::random_device{}() };
+
 inline void Reset() {
     g_errX = g_errY = 0.f;
     g_lastTarget = -1;
@@ -73,6 +81,8 @@ inline void Reset() {
     g_lastMouseX = g_lastMouseY = 0;
     g_gate.Reset();
     g_maskUnavailable = false;
+    ResetAimAttackState(g_attackState);
+    Silenzio::ResetKeyBindState(Silenzio::KeyBindStateFor(Silenzio::BindSlot::Aimbot));
 }
 
 inline bool MaskUnavailable() { return g_maskUnavailable; }
@@ -247,6 +257,7 @@ inline void Run(const Silenzio::EspSystem& esp,
                 float sensitivity,
                 float fovAdjust,
                 bool localFlashed,
+                bool cs2Foreground,
                 float dt)
 {
     using namespace Silenzio::AimMath;
@@ -254,14 +265,46 @@ inline void Run(const Silenzio::EspSystem& esp,
     if (screenW <= 0 || screenH <= 0) {
         g_rcsTracker.Reset();
         g_rcsPrevShots = 0;
+        ResetAimAttackState(g_attackState);
         return;
     }
 
-    const bool aimOn = cfg.aimbotEnabled &&
-                       (cfg.weaponSelected < 0 || cfg.weaponSelected >= Silenzio::OverlayConfig::kWeaponCount ||
-                        cfg.aimWeapons[cfg.weaponSelected]);
+    // Weapon profiles no longer gate the whole module: the edited profile only
+    // changes which settings the UI shows. Runtime resolves the held weapon.
+    const bool aimOn = cfg.aimbotEnabled;
 
-    const bool keyHeld = aimOn && (GetAsyncKeyState(cfg.aimbotKey) & 0x8000);
+    // Activation mode: Always / OnKey (unified KeyBind) / OnAttack (LMB in CS2).
+    bool keyHeld = false;
+    if (aimOn) {
+        switch (cfg.aimActivation) {
+        case Silenzio::AimActivation::Always:
+            ResetAimAttackState(g_attackState);
+            keyHeld = true;
+            break;
+        case Silenzio::AimActivation::OnKey:
+            ResetAimAttackState(g_attackState);
+            keyHeld = Silenzio::EvalKeyBind(Silenzio::BindSlot::Aimbot, cfg.aimBind);
+            break;
+        case Silenzio::AimActivation::OnAttack: {
+            const bool lmb = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
+            int shots = 0;
+            if (esp.LocalPawn())
+                shots = proc.Read<int>(esp.LocalPawn() + Silenzio::off::m_iShotsFired);
+            keyHeld = Silenzio::UpdateAimAttack(lmb, cs2Foreground, shots,
+                                                g_attackState, g_attackRng);
+            break;
+        }
+        default:
+            ResetAimAttackState(g_attackState);
+            break;
+        }
+    } else {
+        // Drop OnKey toggle state while the master switch is off so re-enabling
+        // does not inherit a stale active state.
+        Silenzio::ResetKeyBindState(Silenzio::KeyBindStateFor(Silenzio::BindSlot::Aimbot));
+        ResetAimAttackState(g_attackState);
+    }
+
     if (!keyHeld) { g_errX = g_errY = 0.f; g_lastTarget = -1; }
     // Flash is part of the hard gate: with the gate on, a flashed local player never aims.
     if (localFlashed && (cfg.gateVisibility || cfg.aimbotFlashCheck)) {
@@ -310,7 +353,7 @@ inline void Run(const Silenzio::EspSystem& esp,
     auto Allowed = [&](const Silenzio::Player& p) {
         const Silenzio::VisibilityGate::Sample s{ p.pawn, p.visible, p.boxH };
         if (vcfg.enabled) return g_gate.Allowed(s, nowMs, vcfg);
-        return !cfg.aimbotOnlyVisible || p.visible; // legacy opt-in filter
+        return !Silenzio::TrustedMode::EffectiveEspOnlyVisible(cfg.aimbotOnlyVisible, cfg.trustedMode) || p.visible;
     };
 
     const float cx = screenW * 0.5f;
@@ -568,15 +611,20 @@ inline void Run(const Silenzio::EspSystem& esp,
     const float degPerCount = (sens > 0.f) ? (sens * yaw * fovAdj) : 0.f;
 
     RecoilCfg rcs;
-    if (cfg.weaponSelected >= 0 && cfg.weaponSelected < Silenzio::OverlayConfig::kRcsWeaponCount) {
-        const auto& r = cfg.rcsWeapons[cfg.weaponSelected];
-        rcs.enabled     = r.enabled;
-        rcs.strengthX   = r.strengthX / 100.f;
-        rcs.strengthY   = r.strengthY / 100.f;
-        rcs.startBullet = r.startBullet > 0 ? r.startBullet : 1;
-        rcs.errorDeg    = r.errorDeg;
-        rcs.errorHz     = r.errorHz;
-        rcs.errorJitter = r.errorJitter;
+    if (cfg.rcsMaster && entityList && esp.LocalPawn()) {
+        // Recoil control follows the weapon actually held, never the UI selection.
+        const int def = Silenzio::GameState::ReadActiveWeaponDefIndex(proc, entityList, esp.LocalPawn());
+        const int pid = Silenzio::WeaponProfiles::ProfileForDefIndex(def);
+        if (pid >= 0) {
+            const auto& r = cfg.rcsWeapons[pid];
+            rcs.enabled     = true;
+            rcs.strengthX   = r.strengthX / 100.f;
+            rcs.strengthY   = r.strengthY / 100.f;
+            rcs.startBullet = r.startBullet > 0 ? r.startBullet : 1;
+            rcs.errorDeg    = r.errorDeg;
+            rcs.errorHz     = r.errorHz;
+            rcs.errorJitter = r.errorJitter;
+        }
     }
 
     // NN frame is only read when a module needs it: data recording or recoil correction.
@@ -610,7 +658,8 @@ inline void Run(const Silenzio::EspSystem& esp,
         // pitch + = up (mouse dy is screen-down, hence the sign flip on degY).
         const AimAngles aim = AnglesToPoint(&vm.m[0][0], targetW.x, targetW.y, targetW.z);
         if (aim.ok) {
-            const float alpha = SmoothAlpha(cfg.aimbotSmooth, ImGui::GetIO().DeltaTime);
+            const float effSmooth = Silenzio::TrustedMode::EffectiveAimSmooth(cfg.aimbotSmooth, cfg.trustedMode);
+            const float alpha = SmoothAlpha(effSmooth, ImGui::GetIO().DeltaTime);
             degX = aim.yawDeg * alpha;
             degY = -aim.pitchDeg * alpha;
         }

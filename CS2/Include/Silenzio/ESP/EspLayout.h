@@ -97,6 +97,12 @@ inline void ResetEspLayout(EspLayout& layout) {
     for (auto& e : layout.elem) e = {};
 }
 
+// Item 5: the enemy box frame is fixed at its default anchor. The element stays
+// in the layout array so older configs load, but its offset is always zeroed.
+inline void LockEspEnemyBox(EspLayout& layout) {
+    layout[EspElemBox] = {};
+}
+
 inline void ResetWeaponEspLayout(WeaponEspLayout& layout) {
     layout.box = {};
     layout.name = {};

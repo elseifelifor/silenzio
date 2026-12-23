@@ -7,6 +7,15 @@
 #include <cstring>
 
 #include "Silenzio/ESP/EspLayout.h"
+#include "Silenzio/Input/KeyBind.h"
+#include "Silenzio/Combat/AimActivation.h"
+#include "Silenzio/Config/WeaponProfiles.h"
+#include "Silenzio/Gui/HudLayout.h"
+#include "Silenzio/Gui/SearchIndex.h"
+#include "Silenzio/Config/ConfigManager.h"
+
+#include <string>
+#include <vector>
 
 struct ImFont;
 
@@ -29,6 +38,8 @@ namespace Silenzio {
 struct OverlayConfig {
     bool  showMenu      = true;
     bool  darkTheme     = true;
+    float guiScale      = 1.0f;   // menu/UI scale, 1.0 = 100% (presets 85/100/115/130%)
+    bool  trustedMode   = false;  // effective-value reductions, see Config/TrustedMode.h
 
     // ---- ESP enemies ----
     bool  espEnabled       = false;
@@ -65,8 +76,9 @@ struct OverlayConfig {
 
     // ---- Aimbot ----
     bool  aimbotEnabled = false;
-    int   aimbotKey = VK_XBUTTON2;
-    int   triggerKey = VK_XBUTTON1;
+    AimActivation aimActivation = AimActivation::OnKey; // Always / OnKey / OnAttack
+    KeyBind aimBind { VK_XBUTTON2, BindMode::Hold };
+    KeyBind triggerBind { VK_XBUTTON1, BindMode::Hold };
     bool  aimbotDrawFov = false;
     bool  aimbotDrawTarget = false;
     bool  aimbotFlashCheck = false;
@@ -102,19 +114,17 @@ struct OverlayConfig {
     bool  nnRanker          = false;
     float nnRankerThreshold = 0.45f; // below -> fallback to nearest candidate
 
-    // ---- Weapon profiles (ONE shared selection for aim / trigger / recoil) ----
-    static constexpr int kWeaponCount = 14;
-    // 0 pistols (rest) 1 ak 2 famas 3 galil 4 m249 5 m4a4 6 negev 7 m4a1s 8 awp
-    // 9 ssg 10 mp9 11 nova 12 deagle 13 r8 revolver
+    // ---- Weapon profiles (stable ids from Config/WeaponProfiles.h) ----
+    // The UI selection only chooses which profile is being edited; runtime
+    // Triggerbot / RCS resolve the profile from the actually held weapon.
+    static constexpr int kWeaponCount = WeaponProfiles::kProfileCount;
     struct TriggerWeaponCfg {
-        bool  enabled      = false;
         bool  useAim       = false;
         bool  sticky       = false;
         float delayBeforeMs= 0.f;
         float delayAfterMs = 50.f;
     };
     struct RcsCfg {
-        bool  enabled      = false;
         float strengthX    = 100.f;
         float strengthY    = 100.f;
         int   startBullet  = 1;
@@ -128,11 +138,9 @@ struct OverlayConfig {
 
     TriggerWeaponCfg triggerWeapons[kWeaponCount]{};
     RcsCfg           rcsWeapons[kWeaponCount]{};
-    bool             aimWeapons[kWeaponCount] = {
-        true, true, true, true, true, true, true, true, true, true, true, true, true, true
-    };
-    int   weaponSelected       = 1;
-    bool  triggerMaster        = false; // mirrors triggerWeapons[weaponSelected].enabled
+    int   weaponSelected       = WeaponProfiles::kAk47; // editing selection only
+    bool  triggerMaster        = false; // global triggerbot switch, independent of UI weapon
+    bool  rcsMaster            = false; // global recoil-control switch
     int   triggerHitboxMask    = 1;
     TriggerWeaponCfg triggerClipboard{};
     bool  triggerClipboardValid= false;
@@ -144,14 +152,15 @@ struct OverlayConfig {
     bool  noFlash       = false;
     bool  obsBypass     = false;
 
-    // ---- Per-module binds (0 = always on when feature enabled) ----
-    int   bindEsp       = 0;
-    int   bindChams     = 0;
-    int   bindBhop      = 0;
-    int   bindRadar     = 0;
-    int   bindNoFlash   = 0;
-    int   bindGrenadeTraj = 0;
-    int   bindSoundEsp  = 0;
+    // ---- Per-module binds (vk == 0 = unbound / always while enabled) ----
+    KeyBind bindMenu       { VK_DELETE, BindMode::Hold }; // global, works before attach
+    KeyBind bindEsp        {};
+    KeyBind bindChams      {};
+    KeyBind bindSoundEsp   {};
+    KeyBind bindBhop       {};
+    KeyBind bindRadar      {};
+    KeyBind bindNoFlash    {};
+    KeyBind bindGrenadeTraj{};
 
     // world visuals / weather
     bool  fxRain        = false;
@@ -187,14 +196,18 @@ struct OverlayConfig {
     bool  grenadeTrajectory = false;
 
     int   lang          = 0; // 0=RU 1=EN
-    int   activeTab     = 0; // 0=Aimbot 1=Visual 2=Recoil 3=Misc 4=Settings
+    int   activeTab     = 0; // 0=Aimbot 1=Visual 2=Recoil 3=Misc 4=Configs 5=Settings
     int   visualSubTab  = 0; // 0=enemies 1=chams 2=weapons 3=world 4=HUD
 
     bool  showWatermark = false;
     char  watermarkNick[32] = "silenzio";
+    bool  showBindsHud   = false;
+    bool  showBombTimer  = false;
+    bool  hudLiquidGlass = false; // HUD card glass style, off by default
+    HudLayout hudLayout  = DefaultHudLayout();
 
     int   colorPreset   = 1;
-    float accentColor[4] = { 0.90f, 0.18f, 0.18f, 1.f };
+    float accentColor[4] = { 0.10f, 0.78f, 0.74f, 1.f };
 };
 
 class Renderer {
@@ -227,6 +240,10 @@ public:
     bool SaveConfig(const char* path = nullptr);
     bool LoadConfig(const char* path = nullptr);
 
+    // True while a "press key" bind control is waiting for the next key.
+    // The menu toggle loop uses this so binding the menu key does not close the menu.
+    bool IsCapturingKey() const;
+
     ImFont* fontBody_  = nullptr;
     ImFont* fontBold_  = nullptr;
     ImFont* fontTitle_ = nullptr;
@@ -244,8 +261,10 @@ private:
     void DrawBrand();
     void DrawHeaderTabs(bool ru, float fillW);
     void DrawToolbar(bool ru);
-    void DrawSearchBar(bool ru);
-    void DrawWatermark();
+    void DrawSearchField(bool ru, float width);
+    void DrawSearchDropdown(bool ru);
+    void DrawTrustedModal(bool ru);
+    void DrawHudLayer();
     void DrawToasts();
     void DrawTabAimbot(bool ru);
     void DrawTabVisual(bool ru);
@@ -253,14 +272,27 @@ private:
     void DrawEspWeapons(bool ru);
     void DrawChamsPanel(bool ru);
     void DrawWorldPanel(bool ru);
+    void DrawWorldPreview(bool ru);
     void DrawHudPanel(bool ru);
     void DrawEspPreview(bool ru);
     void DrawTabRcs(bool ru);
     void DrawTabMisc(bool ru);
     void DrawTabSettings(bool ru);
-    bool PassSearch(const char* label) const;
+    void DrawTabConfigs(bool ru);
+    void SelectSearchResult(int resultIndex, bool ru);
+    void SearchAnchor(const char* id);
+    void ApplyLoadedConfig(const OverlayConfig& c);
+    void InitConfigLibrary();
+    void TickConfigAutosave(float dt);
+    void DrawWeaponSelector(const char* id, int* selected, bool ru, float width);
     bool CompactColorEdit(const char* label, float col[4]);
-    bool ToggleRow(const char* label, bool* v, float* color = nullptr);
+    bool ToggleRow(const char* label, bool* v, float* color = nullptr,
+                   KeyBind* bindCtx = nullptr, bool ru = false, bool compact = false);
+    bool MiniCheckbox(const char* label, bool* v);
+    bool MinimalSliderFloat(const char* label, float* value, float min, float max,
+                            const char* format = "%.3f");
+    bool MinimalSliderInt(const char* label, int* value, int min, int max,
+                          const char* format = "%d");
     // Shared weapon picker used by the aimbot, trigger and recoil tabs. `enabledFlags`
     // may be null; when present a dot marks weapons that already have a profile.
     void WeaponPicker(const char* id, int* selected, bool ru,
@@ -283,10 +315,51 @@ private:
 
     bool   themeApplied_ = false;
     bool   lastDark_     = true;
+    float  lastScale_    = 1.0f;
     bool   menuWasOpen_  = false;
+    bool   menuCentered_ = false;
+    bool   menuUserMoved_ = false;
+    float  menuCenterX_ = 0.f;
+    float  menuCenterY_ = 0.f;
 
-    bool  searchOpen_ = false;
-    char  searchBuf_[64] = {};
+    bool  searchActive_ = false;
+    char  searchBuf_[96] = {};
+    int   searchSel_ = 0;
+    float searchFocusAnim_ = 0.f;
+    float searchOpenAnim_ = 0.f;
+    float searchCaretBlink_ = 0.f;
+    std::vector<Search::Result> searchResults_;
+    std::string searchPulseId_;
+    float searchPulseTimer_ = 0.f;
+    bool  searchJumpPending_ = false;
+    struct PulseRect { float x0, y0, x1, y1; };
+    std::vector<PulseRect> searchPulseRects_;
+
+    // Trusted Mode confirmation modal: 0 none, 1 enable, 2 disable.
+    int   trustedPending_ = 0;
+    bool  trustedModalOpen_ = false;
+
+    // Configs manager + autosave state.
+    ConfigManager cfgMgr_;
+    std::string   cfgSelectedId_;
+    char          cfgNameBuf_[64] = "silenzio";
+    char          cfgImportBuf_[2048] = {};
+    char          cfgSearchBuf_[64] = {};
+    char          cfgStatusMsg_[160] = {};
+    float         cfgStatusFlash_ = 0.f;
+    bool          cfgDirty_ = false;
+    float         cfgDirtyTimer_ = 0.f;
+    float         cfgPollTimer_ = 0.f;
+    float         cfgSavedFlash_ = 0.f;
+    std::string   cfgBaselineText_;
+    bool          cfgInitialized_ = false;
+    bool          cfgRenameOpen_ = false;
+
+    // HUD drag / edit mode state.
+    int   hudDragElem_ = -1;
+    float hudDragOffX_ = 0.f;
+    float hudDragOffY_ = 0.f;
+    float menuRectX_ = -1.f, menuRectY_ = -1.f, menuRectW_ = 0.f, menuRectH_ = 0.f;
 
     static constexpr int kMaxToasts = 6;
     struct Toast {

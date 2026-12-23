@@ -189,13 +189,30 @@ constexpr uintptr_t dwSensitivity_sensitivity = 0x58; // float, [DUMP]
 constexpr uint8_t kObsModeInEye = 2; // [PL]
 constexpr uint8_t kObsModeChase = 3; // [PL]
 
-// ---- item definition indices ([MINE]: verify in game before relying on a profile) --
+// ---- item definition indices (verified against CS2 items_game / public lists) ------
 namespace defidx {
 constexpr int kDeagle = 1, kElite = 2, kFiveSeven = 3, kGlock = 4, kAwp = 9,
               kFamas = 10, kGalil = 13, kM249 = 14, kM4A4 = 16, kAk47 = 7,
-              kNegev = 28, kTec9 = 30, kP2000 = 32, kMp9 = 34, kNova = 35,
-              kP250 = 36, kSsg08 = 40, kM4A1S = 60, kUspS = 61, kCz75 = 63, kR8 = 64;
+              kMac10 = 17, kP90 = 19, kMp5sd = 23, kUmp45 = 24, kXm1014 = 25,
+              kBizon = 26, kMag7 = 27, kNegev = 28, kSawedOff = 29, kTec9 = 30,
+              kP2000 = 32, kMp7 = 33, kMp9 = 34, kNova = 35, kP250 = 36,
+              kScar20 = 38, kSg553 = 39, kSsg08 = 40, kM4A1S = 60, kUspS = 61,
+              kCz75 = 63, kR8 = 64, kAug = 8;
 } // namespace defidx
+
+// ---- planted C4 / bomb timer -------------------------------------------------------
+// No confirmed dump yet: every field stays kUnset and the layout guard is false,
+// so the bomb timer runtime read is disabled and the HUD shows "unavailable".
+// When a dump confirms the layout, fill the offsets and flip the guard.
+constexpr bool kPlantedC4LayoutVerified = false;
+constexpr uintptr_t C_PlantedC4_m_flC4Blow            = kUnset; // float absolute game time
+constexpr uintptr_t C_PlantedC4_m_flDefuseCountDown   = kUnset; // float absolute game time
+constexpr uintptr_t C_PlantedC4_m_flDefuseLength      = kUnset; // float duration (10 / 5)
+constexpr uintptr_t C_PlantedC4_m_bBeingDefused       = kUnset; // bool
+constexpr uintptr_t C_PlantedC4_m_bBombTicking        = kUnset; // bool
+constexpr uintptr_t C_PlantedC4_m_bBombDefused        = kUnset; // bool
+constexpr uintptr_t C_BasePlayerPawn_m_bHasDefuser    = kUnset; // bool (local player)
+constexpr uintptr_t dwGlobalVars_curtime              = kUnset; // float (global vars)
 
 } // namespace bo
 } // namespace Silenzio

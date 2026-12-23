@@ -10,6 +10,8 @@
 #include "Silenzio/Triggerbot.h"
 #include "Silenzio/Gameplay.h"
 #include "Silenzio/Misc/GameState.h"
+#include "Silenzio/Misc/BombReader.h"
+#include "Silenzio/Input/BindRegistry.h"
 #include "Silenzio/Nn/Recorder.h"
 
 #include <imgui.h>
@@ -313,6 +315,7 @@ void Shutdown() {
     g_esp.SetGlowTargets({});
     g_esp.StopGlowWriter();
     Triggerbot::Shutdown();
+    ResetBindStates();
     g_renderer.Destroy();
     g_proc.Close();
     Log("shutdown");
@@ -330,20 +333,23 @@ int main() {
     bool attached      = false;
     auto lastAttachTry = clock::now() - std::chrono::seconds(2);
     auto lastFrame     = clock::now();
-    bool delWasDown    = false;
 
     while (g_renderer.Pump()) {
         const auto now = clock::now();
         const float dt = std::chrono::duration<float>(now - lastFrame).count();
         lastFrame = now;
 
-        // DEL is global every frame — even while waiting for cs2.exe.
+        // Menu key is global every frame — even while waiting for cs2.exe.
+        // While a bind control is capturing a key, all bind evaluation is suppressed
+        // and the captured key cannot toggle the menu or trigger a feature.
         {
             Silenzio::OverlayConfig& rcEarly = g_renderer.cfg;
-            const bool delDown = (GetAsyncKeyState(VK_DELETE) & 0x8000) != 0;
-            if (delDown && !delWasDown)
+            Silenzio::g_keyBindCapture = g_renderer.IsCapturingKey();
+            Silenzio::KeyBind menuBind = rcEarly.bindMenu;
+            if (!Silenzio::KeyBindValidVk(menuBind.vk)) menuBind.vk = VK_DELETE;
+            // Menu is a press-edge toggle: it must not repeat while held.
+            if (Silenzio::EvalKeyBindPressed(Silenzio::BindSlot::Menu, menuBind))
                 rcEarly.showMenu = !rcEarly.showMenu;
-            delWasDown = delDown;
         }
 
         if (!attached) {
@@ -358,6 +364,8 @@ int main() {
         } else if (!g_proc.IsAttached()) {
             g_esp.SetGlowTargets({});
             g_esp.StopGlowWriter();
+            Triggerbot::Shutdown();
+            Silenzio::ResetBindStates();
             g_proc.Close(); g_clientBase = 0; g_clientSize = 0; attached = false; Log("cs2 lost");
             g_renderer.BeginFrame();
             g_renderer.EndFrame();
@@ -368,14 +376,19 @@ int main() {
         const bool overlayFg = IsOverlayForeground(g_renderer.Hwnd());
         Silenzio::OverlayConfig& rc = g_renderer.cfg;
 
+        // Focus loss clears every feature's toggle state (the menu edge tracker is kept).
+        {
+            static bool wasCs2Fg = false;
+            if (!cs2Fg && wasCs2Fg) Silenzio::ResetFeatureBindStates();
+            wasCs2Fg = cs2Fg;
+        }
+
         // Combat runs whenever CS2 or the overlay owns focus. It is NOT blocked while the
         // menu is open: toggling a feature in the menu must not disable aim/trigger/recoil.
         const bool combatOk = cs2Fg || overlayFg;
 
-        // Triggered weapon follows the profile selected in the UI (by design).
-        rc.triggerMaster = (rc.weaponSelected >= 0 &&
-                            rc.weaponSelected < Silenzio::OverlayConfig::kWeaponCount)
-                           ? rc.triggerWeapons[rc.weaponSelected].enabled : false;
+        // Triggerbot master is an independent global switch; the UI weapon
+        // selection only chooses which profile is being edited.
 
         // OBS bypass: exclude the overlay from capture APIs (OBS/Game Bar). Applied only
         // when the state actually changes so we never thrash the window styles.
@@ -442,7 +455,7 @@ int main() {
                 GameState::ReadEntityList(g_proc, g_clientBase, g_offs.dwEntityList);
             Aimbot::Run(g_esp, rc, g_proc, g_clientBase, entityList,
                         g_renderer.Width(), g_renderer.Height(),
-                        sens, fovAdj, flashed, dt);
+                        sens, fovAdj, flashed, cs2Fg, dt);
         } else {
             Aimbot::Reset();
         }
@@ -464,7 +477,7 @@ int main() {
                             64, 1.5f);
         }
         g_esp.Draw(draw, g_renderer.Width(), g_renderer.Height(), ecfg);
-        if (FeatOn(rc.grenadeTrajectory, rc.bindGrenadeTraj)) {
+        if (FeatOn(rc.grenadeTrajectory, BindSlot::GrenadeTraj, rc.bindGrenadeTraj)) {
             const auto& vm = g_esp.ViewMatrix();
             const Silenzio::Vec3 lo = g_esp.LocalOrigin();
             auto cfgNade = rc;
@@ -472,8 +485,6 @@ int main() {
             Silenzio::GrenadeHelper::Draw(draw, vm, lo.x, lo.y, lo.z,
                 g_renderer.Width(), g_renderer.Height(), cfgNade);
         }
-        if (rc.spectatorList)
-            Silenzio::Spectators::Draw(g_renderer.Width(), rc);
         if (combatOk) {
             DrawCustomCrosshair(draw, g_renderer.Width(), g_renderer.Height(), rc);
             DrawHitmarker(draw, g_renderer.Width(), g_renderer.Height(), dt, rc);

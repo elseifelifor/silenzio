@@ -1,6 +1,7 @@
 #include "Gui.h"
 
 #include <imgui.h>
+#include <imgui_internal.h>
 #include <imgui_impl_win32.h>
 #include <imgui_impl_dx11.h>
 #include <dxgi.h>
@@ -11,6 +12,11 @@
 #include <cctype>
 #include <cmath>
 #include <algorithm>
+#include <vector>
+#include <filesystem>
+#include <type_traits>
+#include <unordered_map>
+#include <cstdint>
 
 #include "Silenzio/Silenzio.h"
 #include "Silenzio/Gui/Preview3D.h"
@@ -82,18 +88,47 @@ static bool StrContainsI(const char* hay, const char* needle) {
     return false;
 }
 
-static const char* KeyName(int key) {
+static const char* KeyName(int key, bool ru = false) {
     static char name[32];
     if (key == VK_XBUTTON1) return "Mouse 4";
     if (key == VK_XBUTTON2) return "Mouse 5";
-    if (key == VK_LBUTTON) return "LMB";
-    if (key == VK_RBUTTON) return "RMB";
+    if (key == VK_LBUTTON) return ru ? "ЛКМ" : "LMB";
+    if (key == VK_RBUTTON) return ru ? "ПКМ" : "RMB";
+    if (key == VK_MBUTTON) return ru ? "СКМ" : "MMB";
     if (key >= 'A' && key <= 'Z') { snprintf(name, sizeof(name), "%c", key); return name; }
+    if (key >= '0' && key <= '9') { snprintf(name, sizeof(name), "%c", key); return name; }
     if (key >= VK_F1 && key <= VK_F24) { snprintf(name, sizeof(name), "F%d", key - VK_F1 + 1); return name; }
     if (key == VK_SPACE) return "Space";
-    if (key == VK_SHIFT) return "Shift";
-    if (key == VK_CONTROL) return "Ctrl";
-    if (key == VK_MENU) return "Alt";
+    if (key == VK_SHIFT ||
+        key == VK_LSHIFT || key == VK_RSHIFT) return "Shift";
+    if (key == VK_CONTROL || key == VK_LCONTROL || key == VK_RCONTROL) return "Ctrl";
+    if (key == VK_MENU || key == VK_LMENU || key == VK_RMENU) return "Alt";
+    if (key == VK_DELETE) return "DEL";
+    if (key == VK_INSERT) return "INS";
+    if (key == VK_HOME) return "HOME";
+    if (key == VK_END) return "END";
+    if (key == VK_PRIOR) return "PGUP";
+    if (key == VK_NEXT) return "PGDN";
+    if (key == VK_TAB) return "TAB";
+    if (key == VK_BACK) return "BKSP";
+    if (key == VK_RETURN) return "ENTER";
+    if (key == VK_CAPITAL) return "CAPS";
+    if (key == VK_OEM_3) return "`";
+    if (key == VK_OEM_MINUS) return "-";
+    if (key == VK_OEM_PLUS) return "=";
+    if (key == VK_OEM_4) return "[";
+    if (key == VK_OEM_6) return "]";
+    if (key == VK_OEM_5) return "\\";
+    if (key == VK_OEM_1) return ";";
+    if (key == VK_OEM_7) return "'";
+    if (key == VK_OEM_COMMA) return ",";
+    if (key == VK_OEM_PERIOD) return ".";
+    if (key == VK_OEM_2) return "/";
+    if (key == VK_NUMPAD0) return "NUM0";
+    if (key >= VK_NUMPAD1 && key <= VK_NUMPAD9) {
+        snprintf(name, sizeof(name), "NUM%d", key - VK_NUMPAD0);
+        return name;
+    }
     return "Unbound";
 }
 
@@ -134,48 +169,185 @@ static void FocusGameWindow() {
     if (fgTid && fgTid != gameTid) AttachThreadInput(fgTid, gameTid, FALSE);
 }
 
-// Feature is active when enabled AND (no bind assigned OR bind key is held).
-// key == 0 means "always on while enabled".
-inline bool FeatureActive(bool enabled, int key) {
-    if (!enabled) return false;
-    if (key == 0) return true;
-    return (GetAsyncKeyState(key) & 0x8000) != 0;
+// Set on every frame a bind control is waiting for a key (reset at the top of
+// DrawMenu). Read by the main loop so the captured key cannot toggle the menu
+// or fire a feature while it is being assigned.
+static bool g_keyCaptureActive = false;
+static KeyBind* g_captureTarget = nullptr;
+static bool g_captureWaitRelease = false;
+static bool g_captureDrawn = false;
+
+static void CancelBindCapture() {
+    g_captureTarget = nullptr;
+    g_captureWaitRelease = false;
+    g_captureDrawn = false;
+    g_keyCaptureActive = false;
 }
 
-static void DrawKeyBind(const char* id, int* key, bool* capture) {
-    ImGui::PushID(id);
-    // click only arms capture; actual LMB of the click is ignored until release
-    if (ImGui::Button(*capture ? "..." : KeyName(*key), ImVec2(76, 0))) {
-        *capture = true;
+static void StartBindCapture(KeyBind* bind) {
+    if (!bind) return;
+    g_captureTarget = bind;
+    g_captureWaitRelease = true;
+    g_captureDrawn = true;
+    g_keyCaptureActive = true;
+}
+
+// Chip text: `X2 · Hold`, `ЛКМ · Toggle`, or `—` when unbound.
+static void FormatBindChip(const KeyBind& bind, bool ru, char* out, size_t outSz) {
+    if (!out || outSz == 0) return;
+    if (!KeyBindValidVk(bind.vk)) {
+        std::snprintf(out, outSz, "%s", "—");
+        return;
     }
-    if (*capture) {
-        // wait until LMB is fully up so the activating click never binds
-        const bool lmbHeld = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
-        const bool rmbHeld = (GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0;
-        if (!lmbHeld && !rmbHeld) {
-            // keyboard + side mouse only — never ESC / LMB / RMB / MMB
-            for (int k = 1; k < 256; ++k) {
-                if (k == VK_ESCAPE || k == VK_LBUTTON || k == VK_RBUTTON || k == VK_MBUTTON)
-                    continue;
-                if (GetAsyncKeyState(k) & 1) {
-                    *key = k;
-                    *capture = false;
-                    break;
-                }
-            }
+    const char* key  = KeyName(bind.vk, ru);
+    const char* mode = (bind.mode == BindMode::Toggle) ? "Toggle" : "Hold";
+    std::snprintf(out, outSz, "%s · %s", key, mode);
+}
+
+static void BindContextMenuContents(KeyBind* bind, bool ru) {
+    if (!bind) return;
+    auto T = [ru](const char* a, const char* b) { return ru ? a : b; };
+    char cur[64];
+    FormatBindChip(*bind, ru, cur, sizeof(cur));
+    ImGui::TextDisabled("%s: %s", T("Текущая привязка", "Current bind"), cur);
+    ImGui::Separator();
+    if (ImGui::MenuItem(T("Назначить клавишу", "Assign key")))
+        StartBindCapture(bind);
+    if (ImGui::MenuItem(T("Удержание", "Hold"), nullptr, bind->mode == BindMode::Hold))
+        bind->mode = BindMode::Hold;
+    if (ImGui::MenuItem(T("Нажатие", "Toggle"), nullptr, bind->mode == BindMode::Toggle))
+        bind->mode = BindMode::Toggle;
+    ImGui::Separator();
+    if (ImGui::MenuItem(T("Очистить", "Clear")))
+        ClearKeyBind(*bind);
+}
+
+// Polls the keyboard once per frame while `bind` is the capture target.
+// Click-to-arm waits for LMB/RMB release; ESC cancels; Backspace/Delete clear;
+// LMB/RMB/MMB are never captured as a key.
+static void ProcessBindCapture(KeyBind* bind) {
+    if (!bind || g_captureTarget != bind) return;
+    if (GetAsyncKeyState(VK_ESCAPE) & 1) {
+        CancelBindCapture();
+        return;
+    }
+    if (g_captureWaitRelease) {
+        const bool lmb = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
+        const bool rmb = (GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0;
+        if (!lmb && !rmb) g_captureWaitRelease = false;
+        return;
+    }
+    if ((GetAsyncKeyState(VK_BACK) & 1) || (GetAsyncKeyState(VK_DELETE) & 1)) {
+        ClearKeyBind(*bind);
+        CancelBindCapture();
+        return;
+    }
+    for (int k = 1; k < 256; ++k) {
+        if (k == VK_ESCAPE || k == VK_LBUTTON || k == VK_RBUTTON || k == VK_MBUTTON)
+            continue;
+        if (GetAsyncKeyState(k) & 1) {
+            bind->vk = k;
+            CancelBindCapture();
+            break;
         }
-        // ESC cancels without binding
-        if (GetAsyncKeyState(VK_ESCAPE) & 1)
-            *capture = false;
-        ImGui::SameLine();
-        ImGui::TextDisabled("press key (not LMB/RMB/ESC)");
     }
+}
+
+// Compact bind chip with capture + right-click context menu.
+static bool DrawBindChip(const char* id, KeyBind* bind, bool ru, float width, float height) {
+    if (!bind) return false;
+    ImGui::PushID(id);
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    width  = std::max(1.f, width);
+    height = std::max(1.f, height);
+    ImGui::InvisibleButton("##chip", ImVec2(width, height));
+    const bool hovered = ImGui::IsItemHovered();
+    const bool held = ImGui::IsItemActive();
+    const bool disabled = (ImGui::GetItemFlags() & ImGuiItemFlags_Disabled) != 0;
+
+    if (ImGui::IsItemClicked(ImGuiMouseButton_Right) && !disabled)
+        ImGui::OpenPopup("##bind_ctx");
+    if (ImGui::BeginPopup("##bind_ctx")) {
+        BindContextMenuContents(bind, ru);
+        ImGui::EndPopup();
+    }
+    if (ImGui::IsItemClicked(ImGuiMouseButton_Left) && g_captureTarget != bind && !disabled)
+        StartBindCapture(bind);
+    if (g_captureTarget == bind) {
+        g_captureDrawn = true;
+        g_keyCaptureActive = true;
+        ProcessBindCapture(bind);
+    }
+
+    const bool capturing = (g_captureTarget == bind);
+    const float dim = disabled ? 0.45f : 1.f;
+    ImU32 bg = ImGui::GetColorU32(ImGuiCol_Button, dim);
+    if (capturing)      bg = ImGui::GetColorU32(ImGuiCol_CheckMark, 0.22f * dim);
+    else if (held)      bg = ImGui::GetColorU32(ImGuiCol_ButtonActive, dim);
+    else if (hovered)   bg = ImGui::GetColorU32(ImGuiCol_ButtonHovered, 0.30f * dim);
+    const ImU32 border = capturing ? ImGui::GetColorU32(ImGuiCol_CheckMark, dim)
+                       : hovered   ? ImGui::GetColorU32(ImGuiCol_CheckMark, 0.65f * dim)
+                                   : ImGui::GetColorU32(ImGuiCol_Border, dim);
+    const ImU32 fg = capturing ? ImGui::GetColorU32(ImGuiCol_CheckMark, dim)
+                               : ImGui::GetColorU32(ImGuiCol_Text, dim);
+    const float rounding = std::min(height * 0.5f, 5.f * std::clamp(ImGui::GetStyle().FontScaleMain, 0.75f, 1.5f));
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->AddRectFilled(p, ImVec2(p.x + width, p.y + height), bg, rounding);
+    dl->AddRect(p, ImVec2(p.x + width, p.y + height), border, rounding, 0, 1.f);
+
+    char chip[64];
+    FormatBindChip(*bind, ru, chip, sizeof(chip));
+    const char* txt = capturing ? (ru ? "Нажмите..." : "Press...") : chip;
+    const ImVec2 ts = ImGui::CalcTextSize(txt);
+    dl->PushClipRect(p, ImVec2(p.x + width - 3.f, p.y + height), true);
+    dl->AddText(ImVec2(p.x + (width - ts.x) * 0.5f, p.y + (height - ts.y) * 0.5f), fg, txt);
+    dl->PopClipRect();
+
     ImGui::PopID();
+    return hovered;
+}
+
+static bool DrawKeyBind(const char* id, KeyBind* bind, bool ru) {
+    if (!bind) return false;
+    ImGui::PushID(id);
+    const float gs = std::clamp(ImGui::GetStyle().FontScaleMain, 0.75f, 1.5f);
+    const bool hovered = DrawBindChip("chip", bind, ru, 112.f * gs, ImGui::GetFrameHeight());
+    ImGui::PopID();
+    return hovered;
+}
+
+// Label + bind field row; right-click on either opens the bind context menu.
+static bool DrawBindRow(const char* id, const char* label, KeyBind* bind, bool ru,
+                        const char* tip = nullptr) {
+    if (!bind) return false;
+    ImGui::PushID(id);
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(label);
+    if (ImGui::IsItemClicked(ImGuiMouseButton_Right))
+        ImGui::OpenPopup("##bind_ctx");
+    if (ImGui::BeginPopup("##bind_ctx")) {
+        BindContextMenuContents(bind, ru);
+        ImGui::EndPopup();
+    }
+    ImGui::SameLine(0.f, 8.f);
+    const bool hovered = DrawKeyBind("chip", bind, ru);
+    if (tip && hovered) ImGui::SetTooltip("%s", tip);
+    ImGui::PopID();
+    return hovered;
 }
 
 void StyleDarkBase() {
-    ImGui::StyleColorsDark();
+    // Rebuild from a pristine style so ScaleAllSizes() in ApplyTheme never
+    // compounds on repeated theme/scale switches.
     ImGuiStyle& s = ImGui::GetStyle();
+    const float fontScaleMain = s.FontScaleMain;
+    const float fontScaleDpi  = s.FontScaleDpi;
+    const float fontSizeBase  = s.FontSizeBase;
+    s = ImGuiStyle();
+    s.FontScaleMain = fontScaleMain;
+    s.FontScaleDpi  = fontScaleDpi;
+    s.FontSizeBase  = fontSizeBase;
+    ImGui::StyleColorsDark();
     s.WindowRounding    = 8.f;  s.FrameRounding     = 5.f;
     s.ScrollbarRounding = 5.f;  s.GrabRounding      = 5.f;
     s.ChildRounding     = 6.f;  s.PopupRounding     = 6.f;
@@ -197,6 +369,8 @@ void StyleDarkBase() {
     c[ImGuiCol_FrameBg]           = ImVec4(0.13f, 0.13f, 0.15f, 1.00f);
     c[ImGuiCol_FrameBgHovered]    = ImVec4(0.19f, 0.19f, 0.22f, 1.00f);
     c[ImGuiCol_FrameBgActive]     = ImVec4(0.24f, 0.24f, 0.28f, 1.00f);
+    c[ImGuiCol_SliderGrab]        = ImVec4(0.12f, 0.78f, 0.74f, 1.00f);
+    c[ImGuiCol_SliderGrabActive]  = ImVec4(0.32f, 0.94f, 0.88f, 1.00f);
     c[ImGuiCol_Button]            = ImVec4(0.15f, 0.15f, 0.17f, 1.00f);
     c[ImGuiCol_Header]            = ImVec4(0.18f, 0.18f, 0.20f, 1.00f);
     c[ImGuiCol_Separator]         = ImVec4(0.22f, 0.22f, 0.24f, 1.00f);
@@ -205,8 +379,15 @@ void StyleDarkBase() {
 }
 
 void StyleLightBase() {
-    ImGui::StyleColorsLight();
     ImGuiStyle& s = ImGui::GetStyle();
+    const float fontScaleMain = s.FontScaleMain;
+    const float fontScaleDpi  = s.FontScaleDpi;
+    const float fontSizeBase  = s.FontSizeBase;
+    s = ImGuiStyle();
+    s.FontScaleMain = fontScaleMain;
+    s.FontScaleDpi  = fontScaleDpi;
+    s.FontSizeBase  = fontSizeBase;
+    ImGui::StyleColorsLight();
     s.WindowRounding    = 8.f;  s.FrameRounding     = 5.f;
     s.ScrollbarRounding = 5.f;  s.GrabRounding      = 5.f;
     s.ChildRounding     = 6.f;  s.PopupRounding     = 6.f;
@@ -223,6 +404,8 @@ void StyleLightBase() {
     c[ImGuiCol_Text]         = ImVec4(0.10f, 0.10f, 0.13f, 1.00f);
     c[ImGuiCol_TextDisabled] = ImVec4(0.50f, 0.50f, 0.55f, 1.00f);
     c[ImGuiCol_FrameBg]      = ImVec4(0.90f, 0.90f, 0.92f, 1.00f);
+    c[ImGuiCol_SliderGrab]   = ImVec4(0.08f, 0.65f, 0.60f, 1.00f);
+    c[ImGuiCol_SliderGrabActive] = ImVec4(0.10f, 0.80f, 0.75f, 1.00f);
     c[ImGuiCol_Separator]    = ImVec4(0.80f, 0.80f, 0.84f, 1.00f);
     c[ImGuiCol_Button]       = ImVec4(0.88f, 0.88f, 0.90f, 1.00f);
 }
@@ -315,9 +498,10 @@ void Renderer::ApplyAccent() {
     c[ImGuiCol_TitleBgActive]     = a;
     c[ImGuiCol_TabHovered]        = ImVec4(a.x, a.y, a.z, 0.55f);
     c[ImGuiCol_TabSelected]       = aDim;
-    c[ImGuiCol_ResizeGrip]        = ImVec4(a.x, a.y, a.z, 0.45f);
-    c[ImGuiCol_ResizeGripHovered] = ImVec4(a.x, a.y, a.z, 0.75f);
-    c[ImGuiCol_ResizeGripActive]  = a;
+    // No visible lower-right resize triangle; edge/corner resizing still works.
+    c[ImGuiCol_ResizeGrip]        = ImVec4(0.f, 0.f, 0.f, 0.f);
+    c[ImGuiCol_ResizeGripHovered] = ImVec4(0.f, 0.f, 0.f, 0.f);
+    c[ImGuiCol_ResizeGripActive]  = ImVec4(0.f, 0.f, 0.f, 0.f);
 }
 
 void Renderer::ApplyColorPreset(int preset) {
@@ -326,6 +510,12 @@ void Renderer::ApplyColorPreset(int preset) {
         d[0] = r; d[1] = g; d[2] = b; d[3] = a;
     };
     switch (preset) {
+    case 0: // default teal
+        set4(cfg.accentColor, 0.10f, 0.78f, 0.74f, 1.f);
+        set4(cfg.espBoxColor, 0.10f, 0.78f, 0.74f, 1.f);
+        set4(cfg.chamsVisColor, 0.10f, 0.78f, 0.74f, 1.f);
+        set4(cfg.chamsOccColor, 0.05f, 0.48f, 0.46f, 1.f);
+        break;
     case 1: // blood
         set4(cfg.accentColor, 0.90f, 0.16f, 0.18f, 1.f);
         set4(cfg.espBoxColor, 0.95f, 0.20f, 0.22f, 1.f);
@@ -352,10 +542,22 @@ void Renderer::ApplyColorPreset(int preset) {
 }
 
 void Renderer::ApplyTheme(bool dark) {
+    const float gs = std::clamp(std::isfinite(cfg.guiScale) ? cfg.guiScale : 1.f, 0.75f, 1.5f);
+    cfg.guiScale = gs;
     if (dark) StyleDarkBase(); else StyleLightBase();
+    ImGuiStyle& s = ImGui::GetStyle();
+    s.FontScaleMain = gs;
+    s.FontScaleDpi  = 1.0f;
+    if (std::fabs(gs - 1.f) > 0.001f)
+        s.ScaleAllSizes(gs);
     ApplyAccent();
     lastDark_     = dark;
+    lastScale_    = gs;
     themeApplied_ = true;
+}
+
+bool Renderer::IsCapturingKey() const {
+    return g_keyCaptureActive;
 }
 
 void Renderer::PushToast(const char* msg, float seconds) {
@@ -397,7 +599,7 @@ bool Renderer::SaveConfig(const char* path) {
     FILE* f = fopen(file.c_str(), "wb");
     if (!f) return false;
     const OverlayConfig& c = cfg;
-    constexpr int kConfigVersion = 2;
+    constexpr int kConfigVersion = 3;
     fprintf(f, "cfgVersion %d\n", kConfigVersion);
 
     auto b = [&](const char* k, bool v) { fprintf(f, "%s %d\n", k, v ? 1 : 0); };
@@ -409,8 +611,16 @@ bool Renderer::SaveConfig(const char* path) {
     auto off = [&](const char* k, const EspElementOffset& o) {
         fprintf(f, "%s %.6g %.6g %.6g %.6g\n", k, o.nx, o.ny, o.px, o.py);
     };
+    auto kb = [&](const char* k, const KeyBind& bind) {
+        char key[64];
+        snprintf(key, sizeof(key), "%sVk", k);
+        i(key, bind.vk);
+        snprintf(key, sizeof(key), "%sMode", k);
+        i(key, static_cast<int>(bind.mode));
+    };
 
     b("darkTheme", c.darkTheme);
+    fl("guiScale", c.guiScale);
     i("lang", c.lang);
     i("colorPreset", c.colorPreset);
     col("accentColor", c.accentColor);
@@ -451,8 +661,9 @@ bool Renderer::SaveConfig(const char* path) {
     i("chamsOccStyle", c.chamsOccStyle);
 
     b("aimbotEnabled", c.aimbotEnabled);
-    i("aimbotKey", c.aimbotKey);
-    i("triggerKey", c.triggerKey);
+    i("aimActivation", static_cast<int>(c.aimActivation));
+    kb("aimBind", c.aimBind);
+    kb("triggerBind", c.triggerBind);
     b("aimbotDrawFov", c.aimbotDrawFov);
     b("aimbotDrawTarget", c.aimbotDrawTarget);
     b("aimbotFlashCheck", c.aimbotFlashCheck);
@@ -511,13 +722,14 @@ bool Renderer::SaveConfig(const char* path) {
     b("noFlash", c.noFlash);
     b("obsBypass", c.obsBypass);
 
-    i("bindEsp", c.bindEsp);
-    i("bindChams", c.bindChams);
-    i("bindBhop", c.bindBhop);
-    i("bindRadar", c.bindRadar);
-    i("bindNoFlash", c.bindNoFlash);
-    i("bindGrenadeTraj", c.bindGrenadeTraj);
-    i("bindSoundEsp", c.bindSoundEsp);
+    kb("bindMenu", c.bindMenu);
+    kb("bindEsp", c.bindEsp);
+    kb("bindChams", c.bindChams);
+    kb("bindBhop", c.bindBhop);
+    kb("bindRadar", c.bindRadar);
+    kb("bindNoFlash", c.bindNoFlash);
+    kb("bindGrenadeTraj", c.bindGrenadeTraj);
+    kb("bindSoundEsp", c.bindSoundEsp);
 
     b("fxRain", c.fxRain);
     b("fxSnow", c.fxSnow);
@@ -566,6 +778,21 @@ bool Renderer::LoadConfig(const char* path) {
     nc.darkTheme = cfg.darkTheme;
     int fileVersion = 1;
 
+    CancelBindCapture();
+
+    // v2 int binds are migrated to KeyBind { vk, mode = Hold }.
+    enum LegacyBindIdx {
+        LB_Menu = 0, LB_Esp, LB_Chams, LB_Bhop, LB_Radar,
+        LB_NoFlash, LB_Grenade, LB_SoundEsp, LB_Count
+    };
+    int  legacyAimKey = -1;
+    int  legacyTriggerKey = -1;
+    int  legacyBinds[LB_Count] = { -1, -1, -1, -1, -1, -1, -1, -1 };
+    bool sawAimActivation = false;
+    bool sawAimBindVk = false;
+    bool sawTriggerBindVk = false;
+    bool sawBindVk[LB_Count] = {};
+
     char line[512];
     while (fgets(line, sizeof(line), f)) {
         char key[64]{};
@@ -589,6 +816,7 @@ bool Renderer::LoadConfig(const char* path) {
 
         if (!strcmp(key, "cfgVersion")) i(fileVersion);
         else if (!strcmp(key, "darkTheme")) b(nc.darkTheme);
+        else if (!strcmp(key, "guiScale")) fl(nc.guiScale);
         else if (!strcmp(key, "lang")) i(nc.lang);
         else if (!strcmp(key, "colorPreset")) i(nc.colorPreset);
         else if (!strcmp(key, "accentColor")) col(nc.accentColor);
@@ -617,8 +845,23 @@ bool Renderer::LoadConfig(const char* path) {
         else if (!strcmp(key, "chamsVisStyle")) i(nc.chamsVisStyle);
         else if (!strcmp(key, "chamsOccStyle")) i(nc.chamsOccStyle);
         else if (!strcmp(key, "aimbotEnabled")) b(nc.aimbotEnabled);
-        else if (!strcmp(key, "aimbotKey")) i(nc.aimbotKey);
-        else if (!strcmp(key, "triggerKey")) i(nc.triggerKey);
+        else if (!strcmp(key, "aimActivation")) {
+            int v = 0; i(v);
+            nc.aimActivation = static_cast<AimActivation>(v);
+            sawAimActivation = true;
+        }
+        else if (!strcmp(key, "aimBindVk")) { i(nc.aimBind.vk); sawAimBindVk = true; }
+        else if (!strcmp(key, "aimBindMode")) {
+            int v = 0; i(v);
+            nc.aimBind.mode = (v == 1) ? BindMode::Toggle : BindMode::Hold;
+        }
+        else if (!strcmp(key, "triggerBindVk")) { i(nc.triggerBind.vk); sawTriggerBindVk = true; }
+        else if (!strcmp(key, "triggerBindMode")) {
+            int v = 0; i(v);
+            nc.triggerBind.mode = (v == 1) ? BindMode::Toggle : BindMode::Hold;
+        }
+        else if (!strcmp(key, "aimbotKey")) i(legacyAimKey);
+        else if (!strcmp(key, "triggerKey")) i(legacyTriggerKey);
         else if (!strcmp(key, "aimbotDrawFov")) b(nc.aimbotDrawFov);
         else if (!strcmp(key, "aimbotDrawTarget")) b(nc.aimbotDrawTarget);
         else if (!strcmp(key, "aimbotFlashCheck")) b(nc.aimbotFlashCheck);
@@ -661,13 +904,30 @@ bool Renderer::LoadConfig(const char* path) {
         else if (!strcmp(key, "radarHack")) b(nc.radarHack);
         else if (!strcmp(key, "noFlash")) b(nc.noFlash);
         else if (!strcmp(key, "obsBypass")) b(nc.obsBypass);
-        else if (!strcmp(key, "bindEsp")) i(nc.bindEsp);
-        else if (!strcmp(key, "bindChams")) i(nc.bindChams);
-        else if (!strcmp(key, "bindBhop")) i(nc.bindBhop);
-        else if (!strcmp(key, "bindRadar")) i(nc.bindRadar);
-        else if (!strcmp(key, "bindNoFlash")) i(nc.bindNoFlash);
-        else if (!strcmp(key, "bindGrenadeTraj")) i(nc.bindGrenadeTraj);
-        else if (!strcmp(key, "bindSoundEsp")) i(nc.bindSoundEsp);
+        else if (!strcmp(key, "bindMenuVk")) { i(nc.bindMenu.vk); sawBindVk[LB_Menu] = true; }
+        else if (!strcmp(key, "bindMenuMode")) { int v = 0; i(v); nc.bindMenu.mode = (v == 1) ? BindMode::Toggle : BindMode::Hold; }
+        else if (!strcmp(key, "bindEspVk")) { i(nc.bindEsp.vk); sawBindVk[LB_Esp] = true; }
+        else if (!strcmp(key, "bindEspMode")) { int v = 0; i(v); nc.bindEsp.mode = (v == 1) ? BindMode::Toggle : BindMode::Hold; }
+        else if (!strcmp(key, "bindChamsVk")) { i(nc.bindChams.vk); sawBindVk[LB_Chams] = true; }
+        else if (!strcmp(key, "bindChamsMode")) { int v = 0; i(v); nc.bindChams.mode = (v == 1) ? BindMode::Toggle : BindMode::Hold; }
+        else if (!strcmp(key, "bindBhopVk")) { i(nc.bindBhop.vk); sawBindVk[LB_Bhop] = true; }
+        else if (!strcmp(key, "bindBhopMode")) { int v = 0; i(v); nc.bindBhop.mode = (v == 1) ? BindMode::Toggle : BindMode::Hold; }
+        else if (!strcmp(key, "bindRadarVk")) { i(nc.bindRadar.vk); sawBindVk[LB_Radar] = true; }
+        else if (!strcmp(key, "bindRadarMode")) { int v = 0; i(v); nc.bindRadar.mode = (v == 1) ? BindMode::Toggle : BindMode::Hold; }
+        else if (!strcmp(key, "bindNoFlashVk")) { i(nc.bindNoFlash.vk); sawBindVk[LB_NoFlash] = true; }
+        else if (!strcmp(key, "bindNoFlashMode")) { int v = 0; i(v); nc.bindNoFlash.mode = (v == 1) ? BindMode::Toggle : BindMode::Hold; }
+        else if (!strcmp(key, "bindGrenadeTrajVk")) { i(nc.bindGrenadeTraj.vk); sawBindVk[LB_Grenade] = true; }
+        else if (!strcmp(key, "bindGrenadeTrajMode")) { int v = 0; i(v); nc.bindGrenadeTraj.mode = (v == 1) ? BindMode::Toggle : BindMode::Hold; }
+        else if (!strcmp(key, "bindSoundEspVk")) { i(nc.bindSoundEsp.vk); sawBindVk[LB_SoundEsp] = true; }
+        else if (!strcmp(key, "bindSoundEspMode")) { int v = 0; i(v); nc.bindSoundEsp.mode = (v == 1) ? BindMode::Toggle : BindMode::Hold; }
+        else if (!strcmp(key, "bindMenu")) i(legacyBinds[LB_Menu]);
+        else if (!strcmp(key, "bindEsp")) i(legacyBinds[LB_Esp]);
+        else if (!strcmp(key, "bindChams")) i(legacyBinds[LB_Chams]);
+        else if (!strcmp(key, "bindBhop")) i(legacyBinds[LB_Bhop]);
+        else if (!strcmp(key, "bindRadar")) i(legacyBinds[LB_Radar]);
+        else if (!strcmp(key, "bindNoFlash")) i(legacyBinds[LB_NoFlash]);
+        else if (!strcmp(key, "bindGrenadeTraj")) i(legacyBinds[LB_Grenade]);
+        else if (!strcmp(key, "bindSoundEsp")) i(legacyBinds[LB_SoundEsp]);
         else if (!strcmp(key, "fxRain")) b(nc.fxRain);
         else if (!strcmp(key, "fxSnow")) b(nc.fxSnow);
         else if (!strcmp(key, "fxSparks")) b(nc.fxSparks);
@@ -729,6 +989,43 @@ bool Renderer::LoadConfig(const char* path) {
         }
     }
     fclose(f);
+
+    // Legacy v2 int bind migration.
+    if (!sawAimBindVk && legacyAimKey >= 0) {
+        nc.aimBind.mode = BindMode::Hold;
+        if (KeyBindValidVk(legacyAimKey)) {
+            nc.aimBind.vk = legacyAimKey;
+            if (!sawAimActivation) nc.aimActivation = AimActivation::OnKey;
+        } else {
+            nc.aimBind.vk = 0;
+            if (!sawAimActivation) nc.aimActivation = AimActivation::Always;
+        }
+    }
+    if (!sawTriggerBindVk && legacyTriggerKey >= 0) {
+        nc.triggerBind.vk = KeyBindValidVk(legacyTriggerKey) ? legacyTriggerKey : 0;
+        nc.triggerBind.mode = BindMode::Hold;
+    }
+    {
+        struct BindRef { int idx; KeyBind* bind; bool isMenu; };
+        const BindRef refs[LB_Count] = {
+            { LB_Menu, &nc.bindMenu, true },
+            { LB_Esp, &nc.bindEsp, false },
+            { LB_Chams, &nc.bindChams, false },
+            { LB_Bhop, &nc.bindBhop, false },
+            { LB_Radar, &nc.bindRadar, false },
+            { LB_NoFlash, &nc.bindNoFlash, false },
+            { LB_Grenade, &nc.bindGrenadeTraj, false },
+            { LB_SoundEsp, &nc.bindSoundEsp, false },
+        };
+        for (const auto& r : refs) {
+            if (sawBindVk[r.idx] || legacyBinds[r.idx] < 0) continue;
+            const int v = legacyBinds[r.idx];
+            r.bind->mode = BindMode::Hold;
+            if (r.isMenu) r.bind->vk = KeyBindValidVk(v) ? v : VK_DELETE;
+            else r.bind->vk = KeyBindValidVk(v) ? v : 0;
+        }
+    }
+
     if (fileVersion < 2) {
         // v2: RCS now tracks the exact extrapolated PunchAt instead of the raw base
         // snapshot. Reset the stale half-strength / 50%-horizontal values (and the
@@ -756,8 +1053,34 @@ bool Renderer::LoadConfig(const char* path) {
     clampRadius(nc.hitLegsRadius);
     clampRadius(nc.hitArmsRadius);
     ClampEspLayout(nc.espLayout);
+    LockEspEnemyBox(nc.espLayout);
     ClampWeaponEspLayout(nc.espWeaponLayout);
-    if (nc.activeTab < 0 || nc.activeTab > 4) nc.activeTab = 0;
+    if (!std::isfinite(nc.guiScale)) nc.guiScale = 1.0f;
+    nc.guiScale = std::clamp(nc.guiScale, 0.75f, 1.5f);
+    {
+        const int act = static_cast<int>(nc.aimActivation);
+        if (act < static_cast<int>(AimActivation::Always) ||
+            act > static_cast<int>(AimActivation::OnAttack))
+            nc.aimActivation = AimActivation::OnKey;
+    }
+    auto sanitizeBind = [](KeyBind& bind, int fallbackVk) {
+        if (bind.vk < 0 || bind.vk >= 256) bind.vk = fallbackVk;
+        const int mode = static_cast<int>(bind.mode);
+        if (mode != static_cast<int>(BindMode::Hold) &&
+            mode != static_cast<int>(BindMode::Toggle))
+            bind.mode = BindMode::Hold;
+    };
+    sanitizeBind(nc.aimBind, 0);
+    sanitizeBind(nc.triggerBind, 0);
+    sanitizeBind(nc.bindMenu, VK_DELETE);
+    sanitizeBind(nc.bindEsp, 0);
+    sanitizeBind(nc.bindChams, 0);
+    sanitizeBind(nc.bindBhop, 0);
+    sanitizeBind(nc.bindRadar, 0);
+    sanitizeBind(nc.bindNoFlash, 0);
+    sanitizeBind(nc.bindGrenadeTraj, 0);
+    sanitizeBind(nc.bindSoundEsp, 0);
+    if (nc.activeTab < 0 || nc.activeTab > 5) nc.activeTab = 0;
     if (nc.visualSubTab < 0 || nc.visualSubTab > 4) nc.visualSubTab = 0;
     cfg = nc;
     ApplyTheme(cfg.darkTheme);
@@ -782,37 +1105,89 @@ bool Renderer::CompactColorEdit(const char* label, float col[4]) {
     return changed;
 }
 
-// toggle + optional small color square on the right of label (icon size == letter height)
-bool Renderer::ToggleRow(const char* label, bool* v, float* color) {
-    // hash label + color ptr so every row is unique even with same text
-    ImGui::PushID(label);
-    ImGui::PushID((void*)color);
-    ImGui::PushID((void*)v);
-    const float h  = ImGui::GetFrameHeight() * 0.90f;
-    const float sw = h * 1.80f;
-    const float colorSz = ImGui::GetTextLineHeight(); // match letter size
-    const ImVec4 acc(cfg.accentColor[0], cfg.accentColor[1], cfg.accentColor[2], 1.f);
+namespace {
 
-    const float rowStart = ImGui::GetCursorPosX();
-    const float rowW = ImGui::GetContentRegionAvail().x;
-    const float rowY = ImGui::GetCursorPosY();
+struct ToggleAnim {
+    float t = 0.f;
+    float hover = 0.f;
+    float press = 0.f;
+    bool  init = false;
+};
 
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted(label);
+inline float Approach(float cur, float target, float dt, float tau) {
+    if (dt <= 0.f) return cur;
+    const float k = 1.f - std::exp(-dt / tau);
+    cur += (target - cur) * k;
+    if (std::fabs(target - cur) < 0.0012f) cur = target;
+    return cur;
+}
 
+} // namespace
+
+// Animated switch row with optional small color swatch and optional bind chip.
+bool Renderer::ToggleRow(const char* label, bool* v, float* color,
+                         KeyBind* bindCtx, bool ru, bool compact) {
+    if (!v) return false;
+    ImGui::PushID(label ? label : "");
+    ImGui::PushID(static_cast<const void*>(v));
+    ImGui::PushID(static_cast<const void*>(bindCtx));
+
+    const float gs = std::clamp(cfg.guiScale, 0.75f, 1.5f);
+    const ImVec2 rowOrigin = ImGui::GetCursorScreenPos();
+    const float rowW = std::max(40.f, ImGui::GetContentRegionAvail().x);
+    const float textH = ImGui::GetTextLineHeight();
+    const float frameH = ImGui::GetFrameHeight();
+    const float h = compact ? frameH * 0.70f : frameH * 0.86f;
+    const float sw = h * 1.78f;
+    const float rowH = std::max(h, textH);
+    const float gap = 6.f * gs;
+    const float colorSz = textH * 0.95f;
+
+    // Reserve the full row in the layout, remember where the next line starts.
+    ImGui::Dummy(ImVec2(rowW, rowH));
+    const ImVec2 nextCursor = ImGui::GetCursorScreenPos();
+
+    const float chipW = bindCtx ? 112.f * gs : 0.f;
+    float rightReserve = sw + gap;
+    if (bindCtx) rightReserve += chipW + gap;
+    if (color)   rightReserve += colorSz + gap;
+    const float labelW = std::max(1.f, rowW - rightReserve);
+    const char* shown = label ? label : "";
+    const char* labelEnd = ImGui::FindRenderedTextEnd(shown);
+    const float labelTextW = std::min(labelW, ImGui::CalcTextSize(shown, labelEnd).x);
+    const float labelItemW = std::max(1.f, labelTextW);
+
+    // Label hit target (right-click opens the bind context menu).
+    ImGui::SetCursorScreenPos(rowOrigin);
+    ImGui::InvisibleButton("##row_label", ImVec2(labelItemW, rowH));
+    const bool labelDisabled = (ImGui::GetItemFlags() & ImGuiItemFlags_Disabled) != 0;
+    if (bindCtx) {
+        if (ImGui::IsItemClicked(ImGuiMouseButton_Right))
+            ImGui::OpenPopup("##bind_ctx");
+        if (ImGui::BeginPopup("##bind_ctx")) {
+            BindContextMenuContents(bindCtx, ru);
+            ImGui::EndPopup();
+        }
+    }
+
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const float textY = rowOrigin.y + (rowH - textH) * 0.5f;
+    const ImU32 textCol = labelDisabled ? ImGui::GetColorU32(ImGuiCol_TextDisabled)
+                                        : ImGui::GetColorU32(ImGuiCol_Text);
+    dl->PushClipRect(rowOrigin, ImVec2(rowOrigin.x + labelW, rowOrigin.y + rowH), true);
+    dl->AddText(ImVec2(rowOrigin.x, textY), textCol, shown, labelEnd);
+    dl->PopClipRect();
+
+    // Optional color swatch right after the label text.
     if (color) {
-        ImGui::SameLine(0.f, 6.f);
-        const float labelH = ImGui::GetItemRectSize().y;
-        const float yOff = (labelH - colorSz) * 0.5f;
-        ImGui::SetCursorPosY(ImGui::GetCursorPosY() + yOff);
-
+        const float swX = rowOrigin.x + labelTextW + gap;
+        const float swY = rowOrigin.y + (rowH - colorSz) * 0.5f;
+        ImGui::SetCursorScreenPos(ImVec2(swX, swY));
         ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 2.f);
-        // unique IDs per row — avoids "2 visible items with conflicting ID"
         if (ImGui::ColorButton("##swatch", ImVec4(color[0], color[1], color[2], color[3]),
                 ImGuiColorEditFlags_AlphaPreview | ImGuiColorEditFlags_NoTooltip,
-                ImVec2(colorSz, colorSz))) {
+                ImVec2(colorSz, colorSz)))
             ImGui::OpenPopup("##color_popup");
-        }
         if (ImGui::BeginPopup("##color_popup")) {
             ImGui::SetNextItemWidth(180.f);
             ImGui::ColorPicker4("##picker", color,
@@ -821,31 +1196,202 @@ bool Renderer::ToggleRow(const char* label, bool* v, float* color) {
             ImGui::EndPopup();
         }
         ImGui::PopStyleVar();
-        ImGui::SetCursorPosY(rowY);
     }
 
-    // switch at right edge
-    ImGui::SameLine(rowStart + rowW - sw);
-    ImGui::SetCursorPosY(rowY);
-    ImVec2 p = ImGui::GetCursorScreenPos();
-    ImDrawList* dl = ImGui::GetWindowDrawList();
+    // Optional bind chip left of the switch.
+    if (bindCtx) {
+        const float chipX = rowOrigin.x + rowW - sw - gap - chipW;
+        const float chipY = rowOrigin.y + (rowH - h) * 0.5f;
+        ImGui::SetCursorScreenPos(ImVec2(chipX, chipY));
+        DrawBindChip("bind", bindCtx, ru, chipW, h);
+    }
+
+    // Switch hit target.
+    const ImVec2 swPos(rowOrigin.x + rowW - sw, rowOrigin.y + (rowH - h) * 0.5f);
+    ImGui::SetCursorScreenPos(swPos);
+    const ImGuiID swId = ImGui::GetID("##sw");
     ImGui::InvisibleButton("##sw", ImVec2(sw, h));
-    if (ImGui::IsItemClicked())
+    const bool swHovered = ImGui::IsItemHovered();
+    const bool swHeld = ImGui::IsItemActive();
+    const bool swDisabled = ((ImGui::GetItemFlags() & ImGuiItemFlags_Disabled) != 0) || labelDisabled;
+    bool changed = false;
+    if (ImGui::IsItemClicked(ImGuiMouseButton_Left) && !swDisabled) {
         *v = !*v;
-    const bool hovered = ImGui::IsItemHovered();
-    const float rad = h * 0.5f;
-    ImU32 track = *v ? ImGui::ColorConvertFloat4ToU32(acc) : IM_COL32(55, 55, 62, 255);
-    if (hovered && !*v) track = IM_COL32(70, 70, 80, 255);
-    dl->AddRectFilled(p, ImVec2(p.x + sw, p.y + h), track, rad);
-    const float knob = h - 4.f;
-    const float kx = *v ? (p.x + sw - knob - 2.f) : (p.x + 2.f);
-    dl->AddCircleFilled(ImVec2(kx + knob * 0.5f, p.y + h * 0.5f), knob * 0.5f,
-        IM_COL32(245, 245, 248, 255));
+        changed = true;
+    }
+
+    static std::unordered_map<ImGuiID, ToggleAnim> s_toggleAnims;
+    ToggleAnim& an = s_toggleAnims[swId];
+    if (!an.init) {
+        an.init = true;
+        an.t = *v ? 1.f : 0.f;
+        an.hover = 0.f;
+        an.press = 0.f;
+    }
+    const float dt = std::clamp(ImGui::GetIO().DeltaTime, 0.f, 0.05f);
+    an.t     = Approach(an.t,     *v ? 1.f : 0.f,                    dt, 0.050f);
+    an.hover = Approach(an.hover, (swHovered && !swDisabled) ? 1.f : 0.f, dt, 0.055f);
+    an.press = Approach(an.press, (swHeld && !swDisabled) ? 1.f : 0.f,   dt, 0.035f);
+
+    const float dim = swDisabled ? 0.42f : 1.f;
+    const bool dark = cfg.darkTheme;
+    const ImVec4 acc(cfg.accentColor[0], cfg.accentColor[1], cfg.accentColor[2], 1.f);
+    const ImVec4 offV = dark ? ImVec4(0.20f, 0.22f, 0.26f, 1.f)
+                             : ImVec4(0.76f, 0.78f, 0.82f, 1.f);
+    ImVec4 trackV(offV.x + (acc.x - offV.x) * an.t,
+                  offV.y + (acc.y - offV.y) * an.t,
+                  offV.z + (acc.z - offV.z) * an.t, dim);
+    const float lift = 0.10f * an.hover + 0.06f * an.press;
+    if (dark)
+        trackV = ImVec4(trackV.x + (1.f - trackV.x) * lift,
+                        trackV.y + (1.f - trackV.y) * lift,
+                        trackV.z + (1.f - trackV.z) * lift, dim);
+    else
+        trackV = ImVec4(trackV.x * (1.f - lift * 0.6f),
+                        trackV.y * (1.f - lift * 0.6f),
+                        trackV.z * (1.f - lift * 0.6f), dim);
+
+    // Soft glow while on / hovered.
+    const float glowT = an.t;
+    if (glowT > 0.01f) {
+        const float ga = (0.16f * glowT + 0.10f * an.hover * glowT) * (swDisabled ? 0.4f : 1.f);
+        const float g = 2.5f * gs;
+        dl->AddRectFilled(ImVec2(swPos.x - g, swPos.y - g),
+                          ImVec2(swPos.x + sw + g, swPos.y + h + g),
+                          ImGui::ColorConvertFloat4ToU32(ImVec4(acc.x, acc.y, acc.z, ga)),
+                          h * 0.5f + g);
+    }
+    dl->AddRectFilled(swPos, ImVec2(swPos.x + sw, swPos.y + h),
+                      ImGui::ColorConvertFloat4ToU32(trackV), h * 0.5f);
+
+    // Knob: eases between ends, grows slightly on hover and compresses on press.
+    const float eased = an.t * an.t * (3.f - 2.f * an.t);
+    const float inset = std::max(2.2f, h * 0.12f);
+    const float krBase = h * 0.5f - inset;
+    const float kr = krBase * (1.f + 0.09f * an.hover - 0.08f * an.press);
+    const float kx = swPos.x + h * 0.5f + (sw - h) * eased;
+    const float ky = swPos.y + h * 0.5f;
+    dl->AddCircleFilled(ImVec2(kx, ky + 0.8f), kr + 0.4f,
+                        IM_COL32(0, 0, 0, swDisabled ? 18 : 55), 24);
+    const ImVec4 knobV = dark ? ImVec4(0.96f, 0.97f, 0.985f, dim)
+                              : ImVec4(1.f, 1.f, 1.f, dim);
+    dl->AddCircleFilled(ImVec2(kx, ky), kr, ImGui::ColorConvertFloat4ToU32(knobV), 24);
+    if (an.t > 0.05f) {
+        dl->AddCircleFilled(ImVec2(kx, ky), kr * 0.34f * an.t,
+            ImGui::ColorConvertFloat4ToU32(ImVec4(acc.x, acc.y, acc.z, (swDisabled ? 0.45f : 1.f) * an.t)), 16);
+    }
+
+    // Restore the next row's cursor. ImGui's boundary checker requires a real
+    // item after a SetCursorScreenPos() that moves past the previous content
+    // bounds, so submit a zero-size dummy first and then re-anchor the cursor.
+    ImGui::SetCursorScreenPos(nextCursor);
+    ImGui::Dummy(ImVec2(0.f, 0.f));
+    ImGui::SetCursorScreenPos(nextCursor);
+    ImGui::PopID(); // bindCtx
+    ImGui::PopID(); // v
+    ImGui::PopID(); // label
+    return changed;
+}
+
+namespace {
+struct MiniCheckAnim { float t = 0.f; float hover = 0.f; bool init = false; };
+}
+
+bool Renderer::MiniCheckbox(const char* label, bool* v) {
+    if (!v) return false;
+    ImGui::PushID(label ? label : "");
+    ImGui::PushID(static_cast<const void*>(v));
+    const float gs = std::clamp(cfg.guiScale, 0.75f, 1.5f);
+    const float textH = ImGui::GetTextLineHeight();
+    const char* shown = label ? label : "";
+    const char* labelEnd = ImGui::FindRenderedTextEnd(shown);
+    const float textW = ImGui::CalcTextSize(shown, labelEnd).x;
+    const float boxSz = 14.f * gs;
+    const float hit = 22.f * gs;
+    const float gap = 3.f * gs;
+    const float rowH = std::max(hit, textH);
+    const ImVec2 origin = ImGui::GetCursorScreenPos();
+    const ImGuiID id = ImGui::GetID("##mini");
+
+    ImGui::InvisibleButton("##mini", ImVec2(hit + gap + textW, rowH));
+    const bool disabled = (ImGui::GetItemFlags() & ImGuiItemFlags_Disabled) != 0;
+    bool changed = false;
+    if (ImGui::IsItemClicked(ImGuiMouseButton_Left) && !disabled) {
+        *v = !*v;
+        changed = true;
+    }
+
+    static std::unordered_map<ImGuiID, MiniCheckAnim> s_miniAnims;
+    MiniCheckAnim& an = s_miniAnims[id];
+    if (!an.init) {
+        an.init = true;
+        an.t = *v ? 1.f : 0.f;
+    }
+    const float dt = std::clamp(ImGui::GetIO().DeltaTime, 0.f, 0.05f);
+    an.t = Approach(an.t, *v ? 1.f : 0.f, dt, 0.045f);
+    an.hover = Approach(an.hover, (ImGui::IsItemHovered() && !disabled) ? 1.f : 0.f, dt, 0.055f);
+
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const bool dark = cfg.darkTheme;
+    const float bx = origin.x + (hit - boxSz) * 0.5f;
+    const float by = origin.y + (rowH - boxSz) * 0.5f;
+    const ImVec2 b0(bx, by), b1(bx + boxSz, by + boxSz);
+    const float rounding = 3.f * gs;
+    const float dim = disabled ? 0.42f : 1.f;
+    const ImVec4 acc(cfg.accentColor[0], cfg.accentColor[1], cfg.accentColor[2], 1.f);
+    const ImVec4 offFill = dark ? ImVec4(0.12f, 0.13f, 0.16f, 1.f)
+                                : ImVec4(0.94f, 0.95f, 0.97f, 1.f);
+    const ImVec4 fillV(offFill.x + (acc.x - offFill.x) * an.t,
+                       offFill.y + (acc.y - offFill.y) * an.t,
+                       offFill.z + (acc.z - offFill.z) * an.t, dim);
+    dl->AddRectFilled(b0, b1, ImGui::ColorConvertFloat4ToU32(fillV), rounding);
+
+    const ImVec4 borderOff = dark ? ImVec4(0.40f, 0.43f, 0.48f, 1.f)
+                                  : ImVec4(0.56f, 0.59f, 0.64f, 1.f);
+    const float bm = std::clamp(std::max(an.t, an.hover * 0.6f), 0.f, 1.f);
+    ImVec4 borderV(borderOff.x + (acc.x - borderOff.x) * bm,
+                   borderOff.y + (acc.y - borderOff.y) * bm,
+                   borderOff.z + (acc.z - borderOff.z) * bm, dim);
+    if (an.hover > 0.f && an.t < 0.5f) {
+        borderV.x = std::min(1.f, borderV.x + 0.14f * an.hover);
+        borderV.y = std::min(1.f, borderV.y + 0.14f * an.hover);
+        borderV.z = std::min(1.f, borderV.z + 0.14f * an.hover);
+    }
+    dl->AddRect(b0, b1, ImGui::ColorConvertFloat4ToU32(borderV), rounding, 0, 1.1f * gs);
+
+    // Animated check stroke: short down-stroke then longer up-stroke, with a
+    // rounded joint so the tick reads clearly at 14 px instead of a slash.
+    if (an.t > 0.02f) {
+        const float cp = std::clamp((an.t - 0.15f) / 0.85f, 0.f, 1.f);
+        const ImVec2 p0(b0.x + boxSz * 0.19f, b0.y + boxSz * 0.51f);
+        const ImVec2 p1(b0.x + boxSz * 0.42f, b0.y + boxSz * 0.76f);
+        const ImVec2 p2(b0.x + boxSz * 0.83f, b0.y + boxSz * 0.23f);
+        const ImU32 checkCol = IM_COL32(255, 255, 255, static_cast<int>(255.f * dim));
+        const float thick = 2.0f * gs;
+        if (cp > 0.01f) {
+            if (cp <= 0.40f) {
+                const float u = cp / 0.40f;
+                dl->AddLine(p0, ImVec2(p0.x + (p1.x - p0.x) * u, p0.y + (p1.y - p0.y) * u),
+                            checkCol, thick);
+            } else {
+                const float u = (cp - 0.40f) / 0.60f;
+                const ImVec2 end(p1.x + (p2.x - p1.x) * u, p1.y + (p2.y - p1.y) * u);
+                dl->AddLine(p0, p1, checkCol, thick);
+                dl->AddLine(p1, end, checkCol, thick);
+                dl->AddCircleFilled(p1, thick * 0.5f, checkCol, 10);
+            }
+        }
+    }
+
+    const float textX = origin.x + hit + gap;
+    const float textY = origin.y + (rowH - textH) * 0.5f;
+    const ImU32 textCol = disabled ? ImGui::GetColorU32(ImGuiCol_TextDisabled)
+                                   : ImGui::GetColorU32(ImGuiCol_Text);
+    dl->AddText(ImVec2(textX, textY), textCol, shown, labelEnd);
 
     ImGui::PopID(); // v
-    ImGui::PopID(); // color
     ImGui::PopID(); // label
-    return false;
+    return changed;
 }
 
 
@@ -978,7 +1524,7 @@ bool Renderer::Create(const wchar_t* title) {
     ImGui_ImplWin32_Init(hwnd_);
     ImGui_ImplDX11_Init(device_, ctx_);
     running_.store(true);
-    Log("renderer up — DEL toggles menu");
+    Log("renderer up — menu key toggles the overlay");
     return true;
 }
 
@@ -1050,7 +1596,7 @@ bool Renderer::Pump() {
         DispatchMessageW(&msg);
         if (msg.message == WM_QUIT) { running_.store(false); return false; }
     }
-    // DEL is handled once, in WndProc (overlay window) and edge-detected in the frame loop.
+    // Menu key is handled once per frame in main.cpp (edge-detected, global).
     return running_.load();
 }
 
@@ -1069,6 +1615,23 @@ void Renderer::DrawBrand() {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     ImVec2 pos = ImGui::GetCursorScreenPos();
     const float sz = ImGui::GetFontSize();
+    const float k  = sz / 26.f; // title font is 26px at 100% GUI scale
+    const ImU32 logoCol = ImGui::ColorConvertFloat4ToU32(red);
+    const ImVec2 lc(pos.x + 10.f * k, pos.y + sz * .5f);
+    ImVec2 ring[6] = {
+        { lc.x, lc.y - 10.f * k }, { lc.x + 9.f * k, lc.y - 5.f * k }, { lc.x + 9.f * k, lc.y + 5.f * k },
+        { lc.x, lc.y + 10.f * k }, { lc.x - 9.f * k, lc.y + 5.f * k }, { lc.x - 9.f * k, lc.y - 5.f * k }
+    };
+    dl->AddConvexPolyFilled(ring, 6, (logoCol & 0x00FFFFFFu) | (36u << 24));
+    dl->AddPolyline(ring, 6, logoCol, ImDrawFlags_Closed, std::max(1.2f, 1.8f * k));
+    // Stylised S monogram inside the hexagon.
+    auto P = [&](float x, float y) { return ImVec2(lc.x + x * k, lc.y + y * k); };
+    dl->PathLineTo(P(3.4f, -4.8f));
+    dl->PathBezierCubicCurveTo(P(0.6f, -6.2f), P(-3.8f, -5.4f), P(-3.4f, -2.2f));
+    dl->PathBezierCubicCurveTo(P(-3.1f, 0.4f), P(3.6f, -0.2f), P(3.4f, 2.8f));
+    dl->PathBezierCubicCurveTo(P(3.2f, 5.4f), P(-1.0f, 6.2f), P(-3.4f, 4.8f));
+    dl->PathStroke(logoCol, 0, std::max(1.2f, 2.f * k));
+    pos.x += 28.f * k;
 
     const char* part1 = "SILEN";
     const char* part2 = "ZIO";
@@ -1079,7 +1642,7 @@ void Renderer::DrawBrand() {
     dl->AddText(ImVec2(pos.x + s1.x, pos.y),
                 ImGui::ColorConvertFloat4ToU32(white), part2);
 
-    ImGui::Dummy(ImVec2(s1.x + s2.x + 4.f, sz));
+    ImGui::Dummy(ImVec2(s1.x + s2.x + 32.f * k, sz));
     ImGui::PopFont();
 }
 
@@ -1093,54 +1656,245 @@ void Renderer::DrawHeaderTabs(bool ru, float fillW) {
         { ICON_FA_EYE,       "Визуал",         "Visual"    },
         { ICON_FA_SLIDERS,   "Отдача",         "Recoil"    },
         { ICON_FA_BOLT,      "Разное",         "Misc"      },
+        { ICON_FA_FOLDER,    "Конфиги",        "Configs"   },
         { ICON_FA_GEAR,      "Настройки",      "Settings"  },
     };
-    constexpr int kTabCount = 5;
-    const float gap = 4.f;
-    // weighted widths so "Отдача"/"Recoil" and "Инвентарь" fit
-    static const float kWeight[kTabCount] = { 1.05f, 1.05f, 1.15f, 1.00f, 1.20f };
-    float wSum = 0.f; for (float w : kWeight) wSum += w;
-    const float unit = (fillW > 0.f)
-        ? (fillW - gap * (kTabCount - 1)) / wSum
-        : 0.f;
-
+    (void)fillW;
+    constexpr int kTabCount = 6;
+    const float gs = cfg.guiScale;
+    const float gap = 6.f * gs;
+    const float height = 42.f * gs;
+    const float baseW = 48.f * gs;
+    const float padX = 8.f * gs;
+    const float padY = 6.f * gs;
+    const float iconX = 14.f * gs;
+    const float labelX = 40.f * gs;
     const ImVec4 a(cfg.accentColor[0], cfg.accentColor[1], cfg.accentColor[2], 1.f);
+    static float widths[kTabCount] = { 48.f, 48.f, 48.f, 48.f, 48.f, 48.f };
+    const float dt = std::clamp(ImGui::GetIO().DeltaTime, 0.f, 0.05f);
+    const float speed = 1.f - std::exp(-dt * 14.f);
 
     ImGui::PushFont(fontBold_);
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(8, 6));
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,  ImVec2(gap, 0));
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 5.f);
-
+    float totalW = (float)kTabCount * baseW + (float)(kTabCount - 1) * gap;
+    for (int i = 0; i < kTabCount; ++i) totalW += widths[i] - baseW;
+    ImGui::SetCursorPosX((ImGui::GetWindowWidth() - totalW - 16.f * gs) * .5f);
+    const ImVec2 capsulePos = ImGui::GetCursorScreenPos();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImVec2 capsuleEnd(capsulePos.x + totalW + 16.f * gs, capsulePos.y + height + 12.f * gs);
+    dl->AddRectFilled(capsulePos, capsuleEnd,
+                      cfg.darkTheme ? IM_COL32(18, 20, 23, 245) : IM_COL32(235, 238, 240, 245), 28.f * gs);
+    dl->AddRect(capsulePos, capsuleEnd,
+                cfg.darkTheme ? IM_COL32(48, 55, 60, 255) : IM_COL32(205, 211, 215, 255), 28.f * gs, 0, 1.f);
+    ImGui::SetCursorScreenPos(ImVec2(capsulePos.x + padX, capsulePos.y + padY));
     for (int i = 0; i < kTabCount; ++i) {
-        const bool active = (cfg.activeTab == i);
-        const char* name  = ru ? tabs[i].nameRU : tabs[i].nameEN;
-        std::string label = std::string(tabs[i].icon) + "  " + name;
+        const bool active = cfg.activeTab == i;
+        const char* name = ru ? tabs[i].nameRU : tabs[i].nameEN;
+        const float target = active ? (baseW + ImGui::CalcTextSize(name).x + 12.f * gs) : baseW;
+        widths[i] += (target - widths[i]) * speed;
+        if (i) ImGui::SameLine(0.f, gap);
 
-        if (active) {
-            ImGui::PushStyleColor(ImGuiCol_Button,        a);
-            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(a.x*1.1f, a.y*1.1f, a.z*1.1f, 1.f));
-            ImGui::PushStyleColor(ImGuiCol_ButtonActive,  ImVec4(a.x*0.85f, a.y*0.85f, a.z*0.85f, 1.f));
-            ImGui::PushStyleColor(ImGuiCol_Text,          ImVec4(1.f, 1.f, 1.f, 1.f));
-        } else {
-            ImGui::PushStyleColor(ImGuiCol_Button,        ImVec4(0.f, 0.f, 0.f, 0.f));
-            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(a.x, a.y, a.z, 0.35f));
-            ImGui::PushStyleColor(ImGuiCol_ButtonActive,  ImVec4(a.x, a.y, a.z, 0.55f));
-            ImGui::PushStyleColor(ImGuiCol_Text,          ImVec4(0.72f, 0.72f, 0.76f, 1.f));
+        ImGui::PushID(i);
+        const ImVec2 p = ImGui::GetCursorScreenPos();
+        ImGui::InvisibleButton("##nav", ImVec2(widths[i], height));
+        if (ImGui::IsItemClicked()) cfg.activeTab = i;
+        if (active || ImGui::IsItemHovered()) {
+            const ImU32 fill = active
+                ? ImGui::ColorConvertFloat4ToU32(ImVec4(a.x, a.y, a.z, .24f))
+                : IM_COL32(255,255,255,14);
+            dl->AddRectFilled(p, ImVec2(p.x + widths[i], p.y + height), fill, height * .5f);
         }
-
-        char id[64];
-        snprintf(id, sizeof(id), "%s##ht%d", label.c_str(), i);
-        const float tabW = unit * kWeight[i];
-        if (ImGui::Button(id, ImVec2(tabW > 8.f ? tabW : 0.f, 0)))
-            cfg.activeTab = i;
-        ImGui::PopStyleColor(4);
-
-        if (i + 1 < kTabCount)
-            ImGui::SameLine(0.f, gap);
+        const ImU32 textCol = active
+            ? (cfg.darkTheme ? IM_COL32(235, 255, 252, 255) : IM_COL32(8, 96, 92, 255))
+            : (cfg.darkTheme ? IM_COL32(145, 153, 160, 255) : IM_COL32(96, 104, 110, 255));
+        const float textY = p.y + (height - ImGui::GetTextLineHeight()) * .5f;
+        dl->AddText(ImVec2(p.x + iconX, textY), textCol, tabs[i].icon);
+        if (active) dl->AddText(ImVec2(p.x + labelX, textY), textCol, name);
+        ImGui::PopID();
     }
-
-    ImGui::PopStyleVar(3);
+    ImGui::Dummy(ImVec2(totalW, height + 12.f * gs));
     ImGui::PopFont();
+}
+
+namespace {
+
+struct SliderAnim {
+    float t = 0.f;
+    float hover = 0.f;
+    float active = 0.f;
+    bool  init = false;
+};
+
+bool DrawMinimalSlider(const OverlayConfig& cfg, const char* label, ImGuiDataType type,
+                       void* p_data, const void* p_min, const void* p_max, const char* format) {
+    ImGuiWindow* window = ImGui::GetCurrentWindow();
+    if (!window || window->SkipItems) return false;
+    ImGuiContext& g = *ImGui::GetCurrentContext();
+    const ImGuiStyle& style = g.Style;
+    const ImGuiID id = window->GetID(label ? label : "");
+    const bool isFloat = (type == ImGuiDataType_Float || type == ImGuiDataType_Double);
+    if (!format) format = isFloat ? "%.3f" : "%d";
+    const float gs = std::clamp(cfg.guiScale, 0.75f, 1.5f);
+    const float w = std::max(24.f, ImGui::CalcItemWidth());
+    const float textH = ImGui::GetTextLineHeight();
+    const float trackZoneH = 12.f * gs;
+    const float totalH = textH + 1.f * gs + trackZoneH;
+    const ImVec2 start = ImGui::GetCursorScreenPos();
+    const ImRect totalBB(start, ImVec2(start.x + w, start.y + totalH));
+    const float inputW = std::min(w, 104.f * gs);
+    const ImRect valueBB(ImVec2(start.x + w - inputW, start.y),
+                         ImVec2(start.x + w, start.y + style.FramePadding.y * 2.f + textH));
+    const ImRect trackBB(ImVec2(start.x, start.y + textH + 1.f * gs),
+                         ImVec2(start.x + w, start.y + totalH));
+
+    ImGui::ItemSize(totalBB, 0.f);
+    if (!ImGui::ItemAdd(totalBB, id, &totalBB, ImGuiItemFlags_Inputable))
+        return false;
+
+    const bool disabled = (ImGui::GetItemFlags() & ImGuiItemFlags_Disabled) != 0;
+    const bool hovered = !disabled && ImGui::ItemHoverable(totalBB, id, g.LastItemData.ItemFlags);
+    bool temp_input_is_active = ImGui::TempInputIsActive(id);
+    if (!temp_input_is_active) {
+        const bool clicked = hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left, ImGuiInputFlags_None, id);
+        const bool make_active = !disabled && (clicked || g.NavActivateId == id);
+        if (make_active && clicked)
+            ImGui::SetKeyOwner(ImGuiKey_MouseLeft, id);
+        if (make_active)
+            if ((clicked && g.IO.KeyCtrl) ||
+                (g.NavActivateId == id && (g.NavActivateFlags & ImGuiActivateFlags_PreferInput)))
+                temp_input_is_active = true;
+        if (make_active)
+            std::memcpy(&g.ActiveIdValueOnActivation, p_data, ImGui::DataTypeGetInfo(type)->Size);
+        if (make_active && !temp_input_is_active) {
+            ImGui::SetActiveID(id, window);
+            ImGui::SetFocusID(id, window);
+            ImGui::FocusWindow(window);
+            g.ActiveIdUsingNavDirMask |= (1 << ImGuiDir_Left) | (1 << ImGuiDir_Right);
+        }
+    }
+    if (temp_input_is_active)
+        return ImGui::TempInputScalar(valueBB, id, label ? label : "##slider", type, p_data, format, p_min, p_max);
+
+    ImRect grabBB;
+    bool changed = ImGui::SliderBehavior(trackBB, id, type, p_data, p_min, p_max, format,
+                                         ImGuiSliderFlags_None, &grabBB);
+    if (changed && !g.IO.KeyAlt) {
+        if (type == ImGuiDataType_Float) {
+            float* fv = static_cast<float*>(p_data);
+            const float fmin = *static_cast<const float*>(p_min);
+            const float fmax = *static_cast<const float*>(p_max);
+            if (std::isfinite(*fv)) {
+                const float range = fmax - fmin;
+                const float step = (range >= 10.f) ? 5.f : ((range >= 1.f) ? 0.1f : 0.05f);
+                const float snapped = std::round(*fv / step) * step;
+                const float radius = std::max(range * 0.018f, step * 0.25f);
+                if (std::fabs(*fv - snapped) <= radius) *fv = std::clamp(snapped, fmin, fmax);
+            }
+        } else if (type == ImGuiDataType_S32) {
+            int* iv = static_cast<int*>(p_data);
+            const int imin = *static_cast<const int*>(p_min);
+            const int imax = *static_cast<const int*>(p_max);
+            const int snapped = ((*iv + 2) / 5) * 5;
+            if (std::abs(*iv - snapped) <= 2) *iv = std::clamp(snapped, imin, imax);
+        }
+    }
+    if (changed) ImGui::MarkItemEdited(id);
+
+    double v = 0.0, vmin = 0.0, vmax = 0.0;
+    if (type == ImGuiDataType_Float) {
+        v = *static_cast<const float*>(p_data);
+        vmin = *static_cast<const float*>(p_min);
+        vmax = *static_cast<const float*>(p_max);
+    } else {
+        v = *static_cast<const int*>(p_data);
+        vmin = *static_cast<const int*>(p_min);
+        vmax = *static_cast<const int*>(p_max);
+    }
+    const float ratio = (vmax > vmin) ? std::clamp(static_cast<float>((v - vmin) / (vmax - vmin)), 0.f, 1.f) : 0.f;
+
+    static std::unordered_map<ImGuiID, SliderAnim> s_sliderAnims;
+    SliderAnim& an = s_sliderAnims[id];
+    if (!an.init) {
+        an.init = true;
+        an.t = ratio;
+        an.hover = 0.f;
+        an.active = 0.f;
+    }
+    const float dt = std::clamp(g.IO.DeltaTime, 0.f, 0.05f);
+    const bool nowActive = (g.ActiveId == id);
+    an.t      = Approach(an.t, ratio, dt, 0.045f);
+    an.hover  = Approach(an.hover, (hovered || nowActive) ? 1.f : 0.f, dt, 0.055f);
+    an.active = Approach(an.active, nowActive ? 1.f : 0.f, dt, 0.040f);
+
+    ImDrawList* dl = window->DrawList;
+    const float dim = disabled ? 0.42f : 1.f;
+    const bool dark = cfg.darkTheme;
+    const ImVec4 acc(cfg.accentColor[0], cfg.accentColor[1], cfg.accentColor[2], 1.f);
+    const ImU32 textCol = ImGui::GetColorU32(disabled ? ImGuiCol_TextDisabled : ImGuiCol_Text);
+
+    char valueBuf[64];
+    ImGui::DataTypeFormatString(valueBuf, IM_ARRAYSIZE(valueBuf), type, p_data, format);
+    const ImVec2 valueSz = ImGui::CalcTextSize(valueBuf);
+    const float valueX = totalBB.Max.x - valueSz.x;
+    const float labelMaxX = std::max(totalBB.Min.x, valueX - 8.f * gs);
+
+    const char* shown = label ? label : "";
+    const char* labelEnd = ImGui::FindRenderedTextEnd(shown);
+    dl->PushClipRect(ImVec2(totalBB.Min.x, totalBB.Min.y),
+                     ImVec2(labelMaxX, totalBB.Min.y + textH), true);
+    dl->AddText(ImVec2(totalBB.Min.x, totalBB.Min.y), textCol, shown, labelEnd);
+    dl->PopClipRect();
+
+    const ImVec4 valueV(an.active > 0.4f ? acc.x : (dark ? 0.86f : 0.24f),
+                        an.active > 0.4f ? acc.y : (dark ? 0.87f : 0.25f),
+                        an.active > 0.4f ? acc.z : (dark ? 0.90f : 0.28f), dim);
+    dl->AddText(ImVec2(valueX, totalBB.Min.y), ImGui::ColorConvertFloat4ToU32(valueV), valueBuf);
+
+    // Track geometry matches SliderBehavior(bb) so clicking under the cursor does
+    // not jump: usable knob range sits GrabMinSize/2 inside the track.
+    const float bbW = trackBB.Max.x - trackBB.Min.x;
+    const float sliderSz = std::max(0.f, bbW - 4.f);
+    const float grabSz = std::min(style.GrabMinSize, sliderSz);
+    const float usableSz = std::max(0.f, sliderSz - grabSz);
+    const float usableMinX = trackBB.Min.x + 2.f + grabSz * 0.5f;
+    const float cy = trackBB.Min.y + trackZoneH * 0.5f;
+    const float x0 = trackBB.Min.x + 2.f * gs;
+    const float x1 = trackBB.Max.x - 2.f * gs;
+    const float thick = 2.4f * gs;
+    const float knobX = std::clamp(usableMinX + usableSz * an.t, x0, x1);
+
+    const float kr = (3.2f + 1.3f * an.hover + 0.7f * an.active) * gs;
+    if (an.hover > 0.01f || an.active > 0.01f) {
+        const float ga = (0.16f * an.hover + 0.14f * an.active) * dim;
+        dl->AddCircleFilled(ImVec2(knobX, cy), kr + 3.2f * gs,
+                            ImGui::ColorConvertFloat4ToU32(ImVec4(acc.x, acc.y, acc.z, ga)), 24);
+    }
+    const ImU32 bgCol = dark ? IM_COL32(58, 62, 70, static_cast<int>(255.f * dim))
+                             : IM_COL32(205, 209, 216, static_cast<int>(255.f * dim));
+    dl->AddRectFilled(ImVec2(x0, cy - thick * 0.5f), ImVec2(x1, cy + thick * 0.5f), bgCol, thick * 0.5f);
+    if (knobX > x0 + 0.5f) {
+        dl->AddRectFilled(ImVec2(x0, cy - thick * 0.5f), ImVec2(knobX, cy + thick * 0.5f),
+                          ImGui::ColorConvertFloat4ToU32(ImVec4(acc.x, acc.y, acc.z, dim)), thick * 0.5f);
+    }
+    const ImVec4 knobV(acc.x + (1.f - acc.x) * 0.28f,
+                       acc.y + (1.f - acc.y) * 0.28f,
+                       acc.z + (1.f - acc.z) * 0.28f, dim);
+    dl->AddCircleFilled(ImVec2(knobX, cy), kr, ImGui::ColorConvertFloat4ToU32(knobV), 24);
+
+    return changed;
+}
+
+} // namespace
+
+bool Renderer::MinimalSliderFloat(const char* label, float* value, float min, float max,
+                                  const char* format) {
+    if (!value) return false;
+    return DrawMinimalSlider(cfg, label, ImGuiDataType_Float, value, &min, &max, format);
+}
+
+bool Renderer::MinimalSliderInt(const char* label, int* value, int min, int max,
+                                const char* format) {
+    if (!value) return false;
+    return DrawMinimalSlider(cfg, label, ImGuiDataType_S32, value, &min, &max, format);
 }
 
 // -----------------------------------------------------------------------
@@ -1168,22 +1922,6 @@ void Renderer::DrawToolbar(bool ru) {
         ImGui::SetTooltip("%s (%s)", T("Язык", "Language"), ru ? "EN" : "RU");
     ImGui::SameLine();
 
-    if (ImGui::Button(ICON_FA_FLOPPY, ImVec2(btnW, 0))) {
-        const bool ok = SaveConfig();
-        PushToast(ok ? T("Конфиг сохранён", "Config saved")
-                     : T("Не удалось сохранить", "Save failed"), 2.f);
-    }
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", T("Сохранить", "Save"));
-    ImGui::SameLine();
-
-    if (ImGui::Button(ICON_FA_FOLDER, ImVec2(btnW, 0))) {
-        const bool ok = LoadConfig();
-        PushToast(ok ? T("Конфиг загружен", "Config loaded")
-                     : T("Не удалось загрузить", "Load failed"), 2.f);
-    }
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", T("Загрузить", "Load"));
-    ImGui::SameLine();
-
     {
         const bool on = searchOpen_;
         if (on) {
@@ -1200,7 +1938,7 @@ void Renderer::DrawToolbar(bool ru) {
     ImGui::SameLine();
 
     if (ImGui::Button(ICON_FA_GEAR, ImVec2(btnW, 0)))
-        cfg.activeTab = 4;
+        cfg.activeTab = 5;
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", T("Настройки", "Settings"));
     ImGui::SameLine();
 
@@ -1417,8 +2155,6 @@ void Renderer::WeaponPicker(const char* id, int* selected, bool ru,
 }
 
 void Renderer::DrawTabAimbot(bool ru) {
-    static bool captureAimKey = false;
-    static bool captureTriggerKey = false;
     auto T = [ru](const char* a, const char* b) { return ru ? a : b; };
 
     const float avail = ImGui::GetContentRegionAvail().x;
@@ -1430,18 +2166,42 @@ void Renderer::DrawTabAimbot(bool ru) {
     ImGui::BeginChild("##aim_c0", ImVec2(c0, 0), true);
     SectionHeader(T("Аимбот", "Aimbot"));
     ToggleRow(T("Включить", "Enable"), &cfg.aimbotEnabled);
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted(T("Клавиша", "Key"));
-    ImGui::SameLine();
-    DrawKeyBind("aim_key", &cfg.aimbotKey, &captureAimKey);
+    {
+        bool keyOn = (cfg.aimActivation == AimActivation::OnKey);
+        if (ToggleRow(T("Аим по кнопке", "Aim on key"), &keyOn)) {
+            if (keyOn) cfg.aimActivation = AimActivation::OnKey;
+            else if (cfg.aimActivation == AimActivation::OnKey) cfg.aimActivation = AimActivation::Always;
+        }
+        bool atkOn = (cfg.aimActivation == AimActivation::OnAttack);
+        if (ToggleRow(T("Аим при атаке", "Aim on attack"), &atkOn)) {
+            if (atkOn) cfg.aimActivation = AimActivation::OnAttack;
+            else if (cfg.aimActivation == AimActivation::OnAttack) cfg.aimActivation = AimActivation::Always;
+        }
+        if (cfg.aimActivation == AimActivation::OnAttack) {
+            ImGui::PushStyleColor(ImGuiCol_Text,
+                ImVec4(cfg.accentColor[0], cfg.accentColor[1], cfg.accentColor[2], 1.f));
+            ImGui::TextWrapped("%s", T("При атаке · случайно со 2–4 пули", "On attack · random 2–4 bullets"));
+            ImGui::PopStyleColor();
+            ImGui::TextDisabled("%s", T("Порог берётся заново на каждое нажатие ЛКМ.",
+                                        "Threshold is re-rolled on every LMB press."));
+        } else if (cfg.aimActivation == AimActivation::OnKey) {
+            ImGui::TextDisabled("%s", T("Режим: По кнопке", "Mode: On key"));
+        } else {
+            ImGui::TextDisabled("%s", T("Режим: Всегда", "Mode: Always"));
+        }
+    }
+    if (cfg.aimActivation == AimActivation::OnKey) {
+        DrawBindRow("aim_bind", T("Клавиша", "Key"), &cfg.aimBind, ru,
+                    T("Пусто = всегда при включённом аиме", "Unbound = always while enabled"));
+    }
 
     ImGui::Spacing();
     ImGui::TextUnformatted(T("Плавность", "Smooth"));
     ImGui::SetNextItemWidth(-1.f);
-    ImGui::SliderFloat("##smooth", &cfg.aimbotSmooth, 1.f, 30.f, "%.2f");
+    MinimalSliderFloat("##smooth", &cfg.aimbotSmooth, 1.f, 30.f, "%.2f");
     ImGui::TextUnformatted("FOV");
     ImGui::SetNextItemWidth(-1.f);
-    ImGui::SliderFloat("##fov", &cfg.aimbotFov, 0.5f, 30.f, "%.2f");
+    MinimalSliderFloat("##fov", &cfg.aimbotFov, 0.5f, 30.f, "%.2f");
     ToggleRow(T("Показать FOV", "Show FOV"), &cfg.aimbotDrawFov, cfg.accentColor);
     ToggleRow(T("Показать цель", "Show target"), &cfg.aimbotDrawTarget, cfg.accentColor);
     ToggleRow(T("Проверка ослепления", "Flash check"), &cfg.aimbotFlashCheck);
@@ -1455,32 +2215,32 @@ void Renderer::DrawTabAimbot(bool ru) {
         bool hLegs = (cfg.aimbotHitboxMask & 4) != 0;
         bool hArms = (cfg.aimbotHitboxMask & 8) != 0;
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(6, 4));
-        if (ImGui::Checkbox(ru ? "Голова##aim" : "Head##aim", &hHead))
+        if (MiniCheckbox(ru ? "Голова##aim" : "Head##aim", &hHead))
             cfg.aimbotHitboxMask = hHead ? (cfg.aimbotHitboxMask | 1) : (cfg.aimbotHitboxMask & ~1);
         ImGui::SameLine();
-        if (ImGui::Checkbox(ru ? "Тело##aim" : "Body##aim", &hBody))
+        if (MiniCheckbox(ru ? "Тело##aim" : "Body##aim", &hBody))
             cfg.aimbotHitboxMask = hBody ? (cfg.aimbotHitboxMask | 2) : (cfg.aimbotHitboxMask & ~2);
-        if (ImGui::Checkbox(ru ? "Ноги##aim" : "Legs##aim", &hLegs))
+        if (MiniCheckbox(ru ? "Ноги##aim" : "Legs##aim", &hLegs))
             cfg.aimbotHitboxMask = hLegs ? (cfg.aimbotHitboxMask | 4) : (cfg.aimbotHitboxMask & ~4);
         ImGui::SameLine();
-        if (ImGui::Checkbox(ru ? "Руки##aim" : "Arms##aim", &hArms))
+        if (MiniCheckbox(ru ? "Руки##aim" : "Arms##aim", &hArms))
             cfg.aimbotHitboxMask = hArms ? (cfg.aimbotHitboxMask | 8) : (cfg.aimbotHitboxMask & ~8);
         ImGui::PopStyleVar();
     }
     ImGui::TextUnformatted(T("Радиусы (юниты)", "Radii (units)"));
     ImGui::SetNextItemWidth(-1.f);
-    ImGui::SliderFloat(ru ? "Голова##hr" : "Head##hr", &cfg.hitHeadRadius, 1.f, 16.f, "%.1f");
+    MinimalSliderFloat(ru ? "Голова##hr" : "Head##hr", &cfg.hitHeadRadius, 1.f, 16.f, "%.1f");
     ImGui::SetNextItemWidth(-1.f);
-    ImGui::SliderFloat(ru ? "Тело##br" : "Body##br", &cfg.hitBodyRadius, 2.f, 30.f, "%.1f");
+    MinimalSliderFloat(ru ? "Тело##br" : "Body##br", &cfg.hitBodyRadius, 2.f, 30.f, "%.1f");
     ImGui::SetNextItemWidth(-1.f);
-    ImGui::SliderFloat(ru ? "Ноги##lr" : "Legs##lr", &cfg.hitLegsRadius, 1.f, 20.f, "%.1f");
+    MinimalSliderFloat(ru ? "Ноги##lr" : "Legs##lr", &cfg.hitLegsRadius, 1.f, 20.f, "%.1f");
     ImGui::SetNextItemWidth(-1.f);
-    ImGui::SliderFloat(ru ? "Руки##ar" : "Arms##ar", &cfg.hitArmsRadius, 1.f, 16.f, "%.1f");
+    MinimalSliderFloat(ru ? "Руки##ar" : "Arms##ar", &cfg.hitArmsRadius, 1.f, 16.f, "%.1f");
 
     ImGui::Spacing();
     ImGui::TextUnformatted(T("Смена цели", "Target switch"));
     ImGui::SetNextItemWidth(-1.f);
-    ImGui::SliderFloat("##tsw", &cfg.aimbotTargetSwitchDelay, 0.f, 500.f, "%.0fms");
+    MinimalSliderFloat("##tsw", &cfg.aimbotTargetSwitchDelay, 0.f, 500.f, "%.0fms");
 
     ImGui::Spacing();
     SectionHeader(T("Гейт видимости", "Visibility gate"));
@@ -1488,11 +2248,11 @@ void Renderer::DrawTabAimbot(bool ru) {
     ImGui::BeginDisabled(!cfg.gateVisibility);
     ImGui::TextUnformatted(T("Память (мс)", "Memory (ms)"));
     ImGui::SetNextItemWidth(-1.f);
-    ImGui::SliderInt("##gatemem", &cfg.gateMemoryMs, 0, 1000, "%d ms");
+    MinimalSliderInt("##gatemem", &cfg.gateMemoryMs, 0, 1000, "%d ms");
     ToggleRow(T("Дым", "Smoke"), &cfg.gateSmoke);
     ImGui::TextUnformatted(T("Радиус дыма", "Smoke radius"));
     ImGui::SetNextItemWidth(-1.f);
-    ImGui::SliderFloat("##smoker", &cfg.smokeRadius, 40.f, 300.f, "%.0f");
+    MinimalSliderFloat("##smoker", &cfg.smokeRadius, 40.f, 300.f, "%.0f");
     ToggleRow(T("Fail-open", "Fail-open"), &cfg.gateFailOpen);
     ImGui::EndDisabled();
     if (Aimbot::MaskUnavailable()) {
@@ -1506,7 +2266,7 @@ void Renderer::DrawTabAimbot(bool ru) {
     ImGui::BeginDisabled(!cfg.nnRanker);
     ImGui::TextUnformatted(T("Порог уверенности", "Confidence"));
     ImGui::SetNextItemWidth(-1.f);
-    ImGui::SliderFloat("##nnrank", &cfg.nnRankerThreshold, 0.25f, 1.f, "%.2f");
+    MinimalSliderFloat("##nnrank", &cfg.nnRankerThreshold, 0.25f, 1.f, "%.2f");
     ImGui::EndDisabled();
 
     ImGui::Spacing();
@@ -1521,10 +2281,8 @@ void Renderer::DrawTabAimbot(bool ru) {
     auto& tw = cfg.triggerWeapons[cfg.weaponSelected];
     ToggleRow(T("Включить", "Enable"), &tw.enabled);
     cfg.triggerMaster = tw.enabled;
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted(T("Клавиша", "Key"));
-    ImGui::SameLine();
-    DrawKeyBind("trigger_key", &cfg.triggerKey, &captureTriggerKey);
+    DrawBindRow("trigger_bind", T("Клавиша", "Key"), &cfg.triggerBind, ru,
+                T("Пусто = всегда при включённом триггере", "Unbound = always while enabled"));
 
     ToggleRow(T("Использовать хитбокс аима", "Use aim hitbox"), &tw.useAim);
     ToggleRow(T("Липкий режим", "Sticky"), &tw.sticky);
@@ -1538,15 +2296,15 @@ void Renderer::DrawTabAimbot(bool ru) {
         bool tLegs = (cfg.triggerHitboxMask & 4) != 0;
         bool tArms = (cfg.triggerHitboxMask & 8) != 0;
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(6, 4));
-        if (ImGui::Checkbox(ru ? "Голова##trig" : "Head##trig", &tHead))
+        if (MiniCheckbox(ru ? "Голова##trig" : "Head##trig", &tHead))
             cfg.triggerHitboxMask = tHead ? (cfg.triggerHitboxMask | 1) : (cfg.triggerHitboxMask & ~1);
         ImGui::SameLine();
-        if (ImGui::Checkbox(ru ? "Тело##trig" : "Body##trig", &tBody))
+        if (MiniCheckbox(ru ? "Тело##trig" : "Body##trig", &tBody))
             cfg.triggerHitboxMask = tBody ? (cfg.triggerHitboxMask | 2) : (cfg.triggerHitboxMask & ~2);
-        if (ImGui::Checkbox(ru ? "Ноги##trig" : "Legs##trig", &tLegs))
+        if (MiniCheckbox(ru ? "Ноги##trig" : "Legs##trig", &tLegs))
             cfg.triggerHitboxMask = tLegs ? (cfg.triggerHitboxMask | 4) : (cfg.triggerHitboxMask & ~4);
         ImGui::SameLine();
-        if (ImGui::Checkbox(ru ? "Руки##trig" : "Arms##trig", &tArms))
+        if (MiniCheckbox(ru ? "Руки##trig" : "Arms##trig", &tArms))
             cfg.triggerHitboxMask = tArms ? (cfg.triggerHitboxMask | 8) : (cfg.triggerHitboxMask & ~8);
         ImGui::PopStyleVar();
     }
@@ -1554,10 +2312,10 @@ void Renderer::DrawTabAimbot(bool ru) {
     ImGui::Spacing();
     ImGui::TextUnformatted(T("Задержка перед", "Delay before"));
     ImGui::SetNextItemWidth(-1.f);
-    ImGui::SliderFloat("##tdb", &tw.delayBeforeMs, 0.f, 200.f, "%.0fms");
+    MinimalSliderFloat("##tdb", &tw.delayBeforeMs, 0.f, 200.f, "%.0fms");
     ImGui::TextUnformatted(T("Задержка после", "Delay after"));
     ImGui::SetNextItemWidth(-1.f);
-    ImGui::SliderFloat("##tda", &tw.delayAfterMs, 0.f, 300.f, "%.0fms");
+    MinimalSliderFloat("##tda", &tw.delayAfterMs, 0.f, 300.f, "%.0fms");
 
     ImGui::Spacing();
     const float halfW = (ImGui::GetContentRegionAvail().x - 6.f) * 0.5f;
@@ -1597,6 +2355,8 @@ void Renderer::DrawTabAimbot(bool ru) {
 void Renderer::DrawEspPreview(bool ru) {
     auto T = [ru](const char* a, const char* b) { return ru ? a : b; };
     const bool weaponTab = (cfg.visualSubTab == 2);
+    // Enemy box frame is fixed: layout slot is locked at load and on every draw.
+    LockEspEnemyBox(cfg.espLayout);
 
     static p3d::CharacterPreview playerPreview;
     static p3d::D3D11PreviewTexture playerTexture;
@@ -1674,12 +2434,11 @@ void Renderer::DrawEspPreview(bool ru) {
 
     const bool breaksPinning = weaponTab
         ? !EspOffsetIsZero(cfg.espWeaponLayout.box)
-        : (!EspOffsetIsZero(cfg.espLayout[EspElemBox]) ||
-           !EspOffsetIsZero(cfg.espLayout[EspElemSkeleton]));
+        : !EspOffsetIsZero(cfg.espLayout[EspElemSkeleton]);
     if (breaksPinning) {
         ImGui::TextColored(ImVec4(1.f, 0.65f, 0.2f, 1.f), "%s",
-            T("Ручной сдвиг бокса/скелета ломает привязку к модели",
-              "Manual box/skeleton shift breaks model pinning"));
+            T("Ручной сдвиг скелета ломает привязку к модели",
+              "Manual skeleton shift breaks model pinning"));
     }
 
     ImVec2 avail = ImGui::GetContentRegionAvail();
@@ -1769,7 +2528,7 @@ void Renderer::DrawEspPreview(bool ru) {
             if (cfg.espWeaponDist) add(2, EspDraw::WeaponCenter(wv, 2, cfg.espWeaponLayout));
         } else {
             if (!cfg.espEnabled) return 0;
-            if (cfg.espBox) add(EspElemBox, EspDraw::ElementCenter(pv, EspElemBox, cfg.espLayout));
+            // EspElemBox is intentionally not a draggable marker (fixed frame).
             if (cfg.espSkeleton) add(EspElemSkeleton, EspDraw::ElementCenter(pv, EspElemSkeleton, cfg.espLayout));
             if (cfg.espHead) add(EspElemHead, EspDraw::ElementCenter(pv, EspElemHead, cfg.espLayout));
             if (cfg.espHealth) add(EspElemHealth, EspDraw::ElementCenter(pv, EspElemHealth, cfg.espLayout));
@@ -1791,6 +2550,8 @@ void Renderer::DrawEspPreview(bool ru) {
     static bool s_dragWeapon = false;
     if (s_dragElem >= 0 && (s_dragWeapon != weaponTab || !ImGui::IsMouseDown(ImGuiMouseButton_Left)))
         s_dragElem = -1;
+    if (!weaponTab && s_dragElem == EspElemBox) s_dragElem = -1;
+    if (!weaponTab && s_dragElem >= EspElemCount) s_dragElem = -1;
 
     ImGuiIO& io = ImGui::GetIO();
     const ImVec2 canvasEnd(panelMin.x + avail.x, panelMin.y + avail.y);
@@ -1813,7 +2574,8 @@ void Renderer::DrawEspPreview(bool ru) {
         }
     }
 
-    if (frameOk && s_dragElem >= 0 && s_dragWeapon == weaponTab && !dragFresh) {
+    if (frameOk && s_dragElem >= 0 && s_dragWeapon == weaponTab && !dragFresh &&
+        (weaponTab || s_dragElem != EspElemBox)) {
         const float dx = io.MouseDelta.x, dy = io.MouseDelta.y;
         if (dx != 0.f || dy != 0.f) {
             const float bw = weaponTab ? wvBefore.boxW : pvBefore.boxW;
@@ -1902,16 +2664,7 @@ void Renderer::DrawEspEnemies(bool ru) {
     auto T = [ru](const char* a, const char* b) { return ru ? a : b; };
 
     SectionHeader(T("ESP", "ESP"));
-    ToggleRow(T("Включить ESP", "Enable ESP"), &cfg.espEnabled);
-    ImGui::SameLine();
-    {
-        static bool capEsp = false;
-        ImGui::TextUnformatted(T("Бинд", "Bind"));
-        ImGui::SameLine();
-        DrawKeyBind("bind_esp", &cfg.bindEsp, &capEsp);
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("%s", T("0 / Unbound = всегда при включении", "Unbound = always on while enabled"));
-    }
+    ToggleRow(T("Включить ESP", "Enable ESP"), &cfg.espEnabled, nullptr, &cfg.bindEsp, ru);
     ToggleRow(T("Только видимые", "Only visible"), &cfg.espOnlyVisible);
 
     ImGui::Spacing();
@@ -1930,7 +2683,7 @@ void Renderer::DrawEspEnemies(bool ru) {
 
     ImGui::Spacing();
     SectionHeader(T("Sound ESP", "Sound ESP"));
-    ToggleRow(T("Sound ESP", "Sound ESP"), &cfg.soundEsp, cfg.soundEspColor);
+    ToggleRow(T("Sound ESP", "Sound ESP"), &cfg.soundEsp, cfg.soundEspColor, &cfg.bindSoundEsp, ru);
     if (cfg.soundEsp) {
         ToggleRow(T("Чамсы на шаг", "Chams on step"), &cfg.soundEspChamsBurst);
         if (ImGui::IsItemHovered())
@@ -1938,17 +2691,17 @@ void Renderer::DrawEspEnemies(bool ru) {
                 "Пока враг топает — чамсы вспыхивают (даже only-visible)",
                 "While enemy steps — chams flash (even only-visible)"));
         ImGui::SetNextItemWidth(160.f);
-        ImGui::SliderFloat(T("Дистанция##snd", "Distance##snd"), &cfg.soundEspMaxDist, 200.f, 2500.f, "%.0f");
+        MinimalSliderFloat(T("Дистанция##snd", "Distance##snd"), &cfg.soundEspMaxDist, 200.f, 2500.f, "%.0f");
         ImGui::SetNextItemWidth(160.f);
-        ImGui::SliderFloat(T("Мин. скорость", "Min speed"), &cfg.soundEspMinSpeed, 10.f, 200.f, "%.0f");
+        MinimalSliderFloat(T("Мин. скорость", "Min speed"), &cfg.soundEspMinSpeed, 10.f, 200.f, "%.0f");
         ImGui::SetNextItemWidth(160.f);
-        ImGui::SliderFloat(T("Радиус кольца", "Ring radius"), &cfg.soundEspRadius, 6.f, 90.f, "%.0f");
+        MinimalSliderFloat(T("Радиус кольца", "Ring radius"), &cfg.soundEspRadius, 6.f, 90.f, "%.0f");
         ImGui::SetNextItemWidth(160.f);
-        ImGui::SliderFloat(T("Время жизни", "Lifetime"), &cfg.soundEspDuration, 0.25f, 2.5f, "%.2f s");
+        MinimalSliderFloat(T("Время жизни", "Lifetime"), &cfg.soundEspDuration, 0.25f, 2.5f, "%.2f s");
         ImGui::SetNextItemWidth(160.f);
-        ImGui::SliderFloat(T("Толщина", "Thickness"), &cfg.soundEspThickness, 0.8f, 6.f, "%.1f px");
+        MinimalSliderFloat(T("Толщина", "Thickness"), &cfg.soundEspThickness, 0.8f, 6.f, "%.1f px");
         ImGui::SetNextItemWidth(160.f);
-        ImGui::SliderInt(T("Колец", "Rings"), &cfg.soundEspRingCount, 1, 3);
+        MinimalSliderInt(T("Колец", "Rings"), &cfg.soundEspRingCount, 1, 3);
         ToggleRow(T("Заливка", "Fill"), &cfg.soundEspFill, cfg.soundEspColor);
     }
 }
@@ -2006,19 +2759,11 @@ void Renderer::DrawChamsPanel(bool ru) {
     };
 
     // left controls + right 3D model (same layout as ESP enemies tab)
-    const float previewW = 260.f;
+    const float chAvail = ImGui::GetContentRegionAvail().x;
+    const float previewW = std::clamp(chAvail * 0.30f, 170.f * cfg.guiScale, 260.f * cfg.guiScale);
     ImGui::BeginChild("##chams_left", ImVec2(-previewW - 8.f, 0), false);
 
-    ToggleRow(T("Включить Chams", "Enable Chams"), &cfg.chamsEnabled);
-    ImGui::SameLine();
-    {
-        static bool capChams = false;
-        ImGui::TextUnformatted(T("Бинд", "Bind"));
-        ImGui::SameLine();
-        DrawKeyBind("bind_chams", &cfg.bindChams, &capChams);
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("%s", T("Unbound = всегда при вкл", "Unbound = always while on"));
-    }
+    ToggleRow(T("Включить Chams", "Enable Chams"), &cfg.chamsEnabled, nullptr, &cfg.bindChams, ru);
 
     auto StyleChips = [&](const char* id, int* style) {
         ImGui::PushID(id);
@@ -2034,7 +2779,7 @@ void Renderer::DrawChamsPanel(bool ru) {
                 ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.14f, 0.14f, 0.16f, 1.f));
                 ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.78f, 0.78f, 0.82f, 1.f));
             }
-            if (ImGui::Button(ru ? stylesRU[i] : stylesEN[i], ImVec2(w, 28.f)))
+            if (ImGui::Button(ru ? stylesRU[i] : stylesEN[i], ImVec2(w, 28.f * cfg.guiScale)))
                 *style = i;
             if (on) ImGui::PopStyleColor(2);
             else ImGui::PopStyleColor(2);
@@ -2203,9 +2948,8 @@ void Renderer::DrawWorldPanel(bool ru) {
     auto T = [ru](const char* a, const char* b) { return ru ? a : b; };
 
     SectionHeader(T("Объекты", "Objects"));
-    ToggleRow(T("Траектории гранат", "Grenade trajectory"), &cfg.grenadeTrajectory);
-    ImGui::SameLine();
-    { static bool c = false; DrawKeyBind("bind_nade", &cfg.bindGrenadeTraj, &c); }
+    ToggleRow(T("Траектории гранат", "Grenade trajectory"), &cfg.grenadeTrajectory,
+              nullptr, &cfg.bindGrenadeTraj, ru);
 
     ImGui::Spacing();
     SectionHeader(T("Погода", "Weather"));
@@ -2214,7 +2958,7 @@ void Renderer::DrawWorldPanel(bool ru) {
     ToggleRow(T("Искры / пыль", "Sparks / dust"), &cfg.fxSparks, cfg.fxSparksColor);
     ToggleRow(T("Анимация убийства", "Kill animation"), &cfg.fxKillAnim, cfg.fxKillColor);
     ImGui::SetNextItemWidth(180.f);
-    ImGui::SliderFloat(T("Сила FX", "FX strength"), &cfg.fxIntensity, 0.1f, 1.f, "%.2f");
+    MinimalSliderFloat(T("Сила FX", "FX strength"), &cfg.fxIntensity, 0.1f, 1.f, "%.2f");
     ImGui::TextDisabled(T("цвет по умолчанию = натуральный", "default color = natural look"));
 }
 
@@ -2223,8 +2967,8 @@ void Renderer::DrawHudPanel(bool ru) {
 
     const float avail = ImGui::GetContentRegionAvail().x;
     const float gap   = 6.f;
-    const float previewW = 260.f;
-    const float c0 = (std::max)(220.f, avail - previewW - gap);
+    const float previewW = std::clamp(avail * 0.30f, 170.f * cfg.guiScale, 260.f * cfg.guiScale);
+    const float c0 = (std::max)(170.f * cfg.guiScale, avail - previewW - gap);
 
     // ---- left: settings ----
     ImGui::BeginChild("##hud_left_col", ImVec2(c0, 0), true);
@@ -2232,7 +2976,11 @@ void Renderer::DrawHudPanel(bool ru) {
     ToggleRow(T("Watermark", "Watermark"), &cfg.showWatermark);
     ImGui::SetNextItemWidth(-1.f);
     ImGui::InputText(T("Ник##hud_wm", "Nick##hud_wm"), cfg.watermarkNick, sizeof(cfg.watermarkNick));
-    ImGui::TextDisabled("%s", T("Открыть/закрыть меню: DEL", "Toggle menu: DEL"));
+    {
+        char menuChip[64];
+        FormatBindChip(cfg.bindMenu, ru, menuChip, sizeof(menuChip));
+        ImGui::TextDisabled("%s: %s", T("Открыть/закрыть меню", "Toggle menu"), menuChip);
+    }
 
     ImGui::Spacing();
     SectionHeader(T("Прицел", "Crosshair"));
@@ -2240,13 +2988,13 @@ void Renderer::DrawHudPanel(bool ru) {
     ImGui::BeginDisabled(!cfg.crosshairCustom);
     ImGui::TextUnformatted(T("Размер", "Size"));
     ImGui::SetNextItemWidth(-1.f);
-    ImGui::SliderFloat("##xh_size", &cfg.crosshairSize, 2.f, 20.f, "%.1f");
+    MinimalSliderFloat("##xh_size", &cfg.crosshairSize, 2.f, 20.f, "%.1f");
     ImGui::TextUnformatted(T("Зазор", "Gap"));
     ImGui::SetNextItemWidth(-1.f);
-    ImGui::SliderFloat("##xh_gap", &cfg.crosshairGap, 0.f, 12.f, "%.1f");
+    MinimalSliderFloat("##xh_gap", &cfg.crosshairGap, 0.f, 12.f, "%.1f");
     ImGui::TextUnformatted(T("Толщина", "Thickness"));
     ImGui::SetNextItemWidth(-1.f);
-    ImGui::SliderFloat("##xh_thick", &cfg.crosshairThick, 0.5f, 4.f, "%.1f");
+    MinimalSliderFloat("##xh_thick", &cfg.crosshairThick, 0.5f, 4.f, "%.1f");
     ImGui::EndDisabled();
 
     ImGui::Spacing();
@@ -2337,7 +3085,7 @@ void Renderer::DrawTabVisual(bool ru) {
             ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.12f, 0.12f, 0.14f, 1.f));
             ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.75f, 0.75f, 0.78f, 1.f));
         }
-        if (ImGui::Button(ru ? subsRU[i] : subsEN[i], ImVec2(100, 0)))
+        if (ImGui::Button(ru ? subsRU[i] : subsEN[i], ImVec2(100.f * cfg.guiScale, 0)))
             cfg.visualSubTab = i;
         if (on) {
             ImVec2 mn = ImGui::GetItemRectMin();
@@ -2379,7 +3127,8 @@ void Renderer::DrawTabVisual(bool ru) {
         ImGui::EndChild();
     } else {
         // enemies (0) or weapons (2) — left controls + right 3D preview
-        const float previewW = 260.f;
+        const float visAvail = ImGui::GetContentRegionAvail().x;
+        const float previewW = std::clamp(visAvail * 0.30f, 170.f * cfg.guiScale, 260.f * cfg.guiScale);
         ImGui::BeginChild("##vis_left", ImVec2(-previewW - 8.f, 0), false);
         if (cfg.visualSubTab == 0)
             DrawEspEnemies(ru);
@@ -2405,13 +3154,8 @@ void Renderer::DrawTabMisc(bool ru) {
     // ---- Col 0: movement ----
     ImGui::BeginChild("##misc_c0", ImVec2(c0, 0), true);
     if (PassSearch(T("Движение", "Movement")) || PassSearch("bhop") || PassSearch("strafe")) {
-        static bool capBhop = false;
         SectionHeader(T("Движение", "Movement"));
-        ToggleRow(T("Банихоп", "Bunny hop"), &cfg.bhop);
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextUnformatted(T("Клавиша банихопа", "Bhop key"));
-        ImGui::SameLine();
-        DrawKeyBind("bind_bhop", &cfg.bindBhop, &capBhop);
+        ToggleRow(T("Банихоп", "Bunny hop"), &cfg.bhop, nullptr, &cfg.bindBhop, ru);
         ToggleRow(T("Автострейф", "Auto-strafe"), &cfg.autoStrafe);
         ToggleRow(T("Автостоп", "Auto-stop"), &cfg.autoStop);
         if (ImGui::IsItemHovered())
@@ -2426,19 +3170,9 @@ void Renderer::DrawTabMisc(bool ru) {
     ImGui::BeginChild("##misc_c1", ImVec2(0, 0), true);
     if (PassSearch(T("Помощь", "Assists")) || PassSearch("flash") || PassSearch("radar") ||
         PassSearch("obs")) {
-        static bool capFlash = false;
-        static bool capRadar = false;
         SectionHeader(T("Помощь", "Assists"));
-        ToggleRow(T("Без ослепления", "No flash"), &cfg.noFlash);
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextUnformatted(T("Клавиша", "Key"));
-        ImGui::SameLine();
-        DrawKeyBind("bind_noflash", &cfg.bindNoFlash, &capFlash);
-        ToggleRow(T("Радар", "Radar"), &cfg.radarHack);
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextUnformatted(T("Клавиша", "Key"));
-        ImGui::SameLine();
-        DrawKeyBind("bind_radar", &cfg.bindRadar, &capRadar);
+        ToggleRow(T("Без ослепления", "No flash"), &cfg.noFlash, nullptr, &cfg.bindNoFlash, ru);
+        ToggleRow(T("Радар", "Radar"), &cfg.radarHack, nullptr, &cfg.bindRadar, ru);
         ToggleRow(T("Список наблюдателей", "Spectator list"), &cfg.spectatorList);
         ImGui::TextDisabled("%s", T("Бинд Unbound = работает без клавиши",
                                     "Unbound bind = works without key"));
@@ -2458,8 +3192,9 @@ void Renderer::DrawTabRcs(bool ru) {
     auto T = [ru](const char* a, const char* b) { return ru ? a : b; };
 
     const float gap   = 6.f;
-    const float cWeap = 270.f;
-    const float cCtrl = 240.f;
+    const float avail = ImGui::GetContentRegionAvail().x;
+    const float cWeap = std::clamp(avail * 0.30f, 200.f * cfg.guiScale, 270.f * cfg.guiScale);
+    const float cCtrl = std::clamp(avail * 0.27f, 190.f * cfg.guiScale, 250.f * cfg.guiScale);
 
     // ---- Col 0: shared weapon selection ----
     ImGui::BeginChild("##rcs_weap", ImVec2(cWeap, 0), true);
@@ -2487,28 +3222,28 @@ void Renderer::DrawTabRcs(bool ru) {
     ImGui::BeginDisabled(!rc.enabled);
     ImGui::TextUnformatted(T("Вертикаль", "Vertical"));
     ImGui::SetNextItemWidth(-1.f);
-    ImGui::SliderFloat("##rcsy", &rc.strengthY, 0.f, 100.f, "%.0f%%");
+    MinimalSliderFloat("##rcsy", &rc.strengthY, 0.f, 100.f, "%.0f%%");
     ImGui::TextUnformatted(T("Горизонталь", "Horizontal"));
     ImGui::SetNextItemWidth(-1.f);
-    ImGui::SliderFloat("##rcsx", &rc.strengthX, 0.f, 100.f, "%.0f%%");
+    MinimalSliderFloat("##rcsx", &rc.strengthX, 0.f, 100.f, "%.0f%%");
     ImGui::TextUnformatted(T("С какой пули", "Start bullet"));
     ImGui::SetNextItemWidth(-1.f);
-    ImGui::SliderInt("##rcsb", &rc.startBullet, 1, 10);
+    MinimalSliderInt("##rcsb", &rc.startBullet, 1, 10);
 
     ImGui::Spacing();
     SectionHeader(T("Погрешность", "Error"));
     ImGui::TextUnformatted(T("Амплитуда, °", "Amplitude, deg"));
     ImGui::SetNextItemWidth(-1.f);
-    ImGui::SliderFloat("##rcserrdeg", &rc.errorDeg, 0.f, 2.f, "%.2f°");
+    MinimalSliderFloat("##rcserrdeg", &rc.errorDeg, 0.f, 2.f, "%.2f°");
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("%s", T("Плавное отклонение контроля отдачи (0 = идеально).",
                                    "Smooth recoil-control wander (0 = perfect)."));
     ImGui::TextUnformatted(T("Частота, Гц", "Frequency, Hz"));
     ImGui::SetNextItemWidth(-1.f);
-    ImGui::SliderFloat("##rcserrhz", &rc.errorHz, 0.1f, 10.f, "%.1f Hz");
+    MinimalSliderFloat("##rcserrhz", &rc.errorHz, 0.1f, 10.f, "%.1f Hz");
     ImGui::TextUnformatted(T("Случайный джиттер, °", "Random jitter, deg"));
     ImGui::SetNextItemWidth(-1.f);
-    ImGui::SliderFloat("##rcserrjit", &rc.errorJitter, 0.f, 0.5f, "%.3f°");
+    MinimalSliderFloat("##rcserrjit", &rc.errorJitter, 0.f, 0.5f, "%.3f°");
     ImGui::TextDisabled("%s", T("Погрешность меняется каждый спрей.",
                                 "Error is re-seeded on every spray."));
 
@@ -2523,7 +3258,7 @@ void Renderer::DrawTabRcs(bool ru) {
     ImGui::BeginDisabled(!cfg.nnRecoil);
     ImGui::TextUnformatted(T("Смешивание NN (0 = анализ, 1 = NN)", "NN blend (0 = analytic, 1 = NN)"));
     ImGui::SetNextItemWidth(-1.f);
-    ImGui::SliderFloat("##nnstr", &cfg.nnRecoilStrength, 0.f, 1.f, "%.2f");
+    MinimalSliderFloat("##nnstr", &cfg.nnRecoilStrength, 0.f, 1.f, "%.2f");
     ImGui::TextDisabled("%s", T("Веса обучены; при 0 поведение как у аналитики.",
                                 "Weights trained; 0 reproduces analytic RCS."));
     ImGui::EndDisabled();
@@ -2610,7 +3345,7 @@ void Renderer::DrawTabRcs(bool ru) {
 
 void Renderer::DrawTabSettings(bool ru) {
     auto T = [ru](const char* a, const char* b) { return ru ? a : b; };
-
+    const float gs    = cfg.guiScale;
     const float avail = ImGui::GetContentRegionAvail().x;
     const float gap   = 6.f;
     const float c0 = (avail - gap * 2.f) * 0.34f;
@@ -2630,7 +3365,7 @@ void Renderer::DrawTabSettings(bool ru) {
                     ImVec4(cfg.accentColor[0], cfg.accentColor[1], cfg.accentColor[2], 1.f));
                 ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 1, 1, 1));
             }
-            if (ImGui::Button(label, ImVec2(bw, 30)) && !on) {
+            if (ImGui::Button(label, ImVec2(bw, 30.f * gs)) && !on) {
                 cfg.darkTheme = dark;
                 ApplyTheme(dark);
             }
@@ -2649,7 +3384,7 @@ void Renderer::DrawTabSettings(bool ru) {
             const bool on = (cfg.colorPreset == id);
             ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(r, g, b, on ? 1.f : 0.35f));
             ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 1, 1, 1));
-            if (ImGui::Button(name, ImVec2(pw, 30))) {
+            if (ImGui::Button(name, ImVec2(pw, 30.f * gs))) {
                 ApplyColorPreset(id);
                 PushToast(name, 1.5f);
             }
@@ -2691,7 +3426,7 @@ void Renderer::DrawTabSettings(bool ru) {
                     ImVec4(cfg.accentColor[0], cfg.accentColor[1], cfg.accentColor[2], 1.f));
                 ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 1, 1, 1));
             }
-            if (ImGui::Button(label, ImVec2(bw, 30))) cfg.lang = lang;
+            if (ImGui::Button(label, ImVec2(bw, 30.f * gs))) cfg.lang = lang;
             if (on) ImGui::PopStyleColor(2);
         };
         langBtn("Русский", 0);
@@ -2700,44 +3435,172 @@ void Renderer::DrawTabSettings(bool ru) {
     }
 
     ImGui::Spacing();
-    ImGui::TextUnformatted(T("Меню", "Menu"));
-    ImGui::TextDisabled("%s", T("Открыть / закрыть: DEL", "Toggle menu: DEL"));
-
-    ImGui::Spacing();
-    ImGui::TextUnformatted(T("Watermark", "Watermark"));
-    ToggleRow(T("Показывать", "Show"), &cfg.showWatermark);
-    ImGui::SetNextItemWidth(-1.f);
-    ImGui::InputText(T("Ник##set_wm", "Nick##set_wm"),
-                     cfg.watermarkNick, sizeof(cfg.watermarkNick));
+    ImGui::TextUnformatted(T("Размер GUI", "GUI scale"));
+    {
+        static const float kScales[] = { 0.85f, 1.00f, 1.15f, 1.30f };
+        const float bgap = 6.f;
+        const float bw = (ImGui::GetContentRegionAvail().x - bgap * 3.f) / 4.f;
+        for (int i = 0; i < 4; ++i) {
+            char label[16];
+            std::snprintf(label, sizeof(label), "%d%%", (int)std::lround(kScales[i] * 100.f));
+            const bool on = std::fabs(cfg.guiScale - kScales[i]) < 0.001f;
+            if (on) {
+                ImGui::PushStyleColor(ImGuiCol_Button,
+                    ImVec4(cfg.accentColor[0], cfg.accentColor[1], cfg.accentColor[2], 1.f));
+                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 1, 1, 1));
+            }
+            if (ImGui::Button(label, ImVec2(bw, 30.f * gs))) {
+                if (!on) {
+                    cfg.guiScale = kScales[i];
+                    ApplyTheme(cfg.darkTheme);
+                    PushToast(label, 1.2f);
+                }
+            }
+            if (on) ImGui::PopStyleColor(2);
+            if (i < 3) ImGui::SameLine(0.f, bgap);
+        }
+    }
+    ImGui::TextDisabled("%s", T("По умолчанию 100%", "100% by default"));
     ImGui::EndChild();
     ImGui::SameLine(0.f, gap);
 
-    // ---- Col 2: config ----
+    // ---- Col 2: menu keybind ----
     ImGui::BeginChild("##set_c2", ImVec2(0, 0), true);
-    SectionHeader(T("Конфиг", "Config"));
+    SectionHeader(T("Меню", "Menu"));
+    DrawBindRow("bind_menu", T("Клавиша меню", "Menu key"), &cfg.bindMenu, ru,
+                T("Нажмите, затем нажмите новую клавишу", "Click, then press a new key"));
+    ImGui::Spacing();
+    ImGui::TextWrapped("%s", T(
+        "По умолчанию DEL. Нажмите на клавишу и затем на любую другую — бинд изменится на нажатую.",
+        "DEL by default. Click the key and press another one to rebind."));
+    ImGui::Spacing();
+    ImGui::TextDisabled("%s", T("Открывает и закрывает меню, работает и вне CS2.",
+                                "Opens and closes the menu, works outside CS2 too."));
+    ImGui::Spacing();
+    ImGui::TextDisabled("%s", T("Конфиги — во вкладке «Конфиги».", "Configs live in the Configs tab."));
+    ImGui::TextDisabled("%s", T("Watermark — Визуал → Худ.", "Watermark — Visual → HUD."));
+    ImGui::EndChild();
+}
 
-    if (ImGui::Button(T(ICON_FA_FLOPPY "  Сохранить", ICON_FA_FLOPPY "  Save"),
-                      ImVec2(-1.f, 32))) {
-        const bool ok = SaveConfig();
-        PushToast(ok ? T("Конфиг сохранён", "Config saved")
-                     : T("Не удалось сохранить", "Save failed"), 2.f);
+void Renderer::DrawTabConfigs(bool ru) {
+    auto T = [ru](const char* a, const char* b) { return ru ? a : b; };
+    const float avail = ImGui::GetContentRegionAvail().x;
+    const float gap = 8.f;
+    const float gs = cfg.guiScale;
+    const float leftW = std::clamp(avail * .42f, 250.f * gs, 380.f * gs);
+
+    ImGui::BeginChild("##cfg_list", ImVec2(leftW, 0), true);
+    SectionHeader(T("Конфиги", "Configs"));
+    ImGui::TextDisabled("%s", T("Папка рядом с exe", "Folder next to the exe"));
+    std::vector<std::string> configs;
+    char exePath[MAX_PATH]{};
+    BuildExeRelative(exePath, sizeof(exePath), ".");
+    std::string folder(exePath);
+    const std::size_t slash = folder.find_last_of("\\/");
+    if (slash != std::string::npos) folder.resize(slash);
+    try {
+        for (const auto& entry : std::filesystem::directory_iterator(folder))
+            if (entry.is_regular_file() && entry.path().extension() == ".cfg")
+                configs.push_back(entry.path().filename().string());
+    } catch (...) {}
+    std::sort(configs.begin(), configs.end());
+
+    // Keep generated config files inside the exe folder even if the text field
+    // contains separators or otherwise invalid filename characters.
+    auto currentFileName = [&]() {
+        std::string name(configName_);
+        const std::size_t sep = name.find_last_of("\\/");
+        if (sep != std::string::npos) name.erase(0, sep + 1);
+        std::string clean;
+        for (char ch : name) {
+            const unsigned char u = static_cast<unsigned char>(ch);
+            if (u >= 32 && ch != '<' && ch != '>' && ch != ':' && ch != '"' &&
+                ch != '|' && ch != '?' && ch != '*')
+                clean.push_back(ch);
+        }
+        while (!clean.empty() && (clean.back() == ' ' || clean.back() == '.')) clean.pop_back();
+        if (clean.empty()) clean = "silenzio";
+        if (clean.size() < 4 || clean.substr(clean.size() - 4) != ".cfg") clean += ".cfg";
+        return clean;
+    };
+
+    const float listH = std::clamp(ImGui::GetContentRegionAvail().y * 0.38f, 90.f * gs, 170.f * gs);
+    ImGui::BeginChild("##cfg_files", ImVec2(0, listH), true);
+    for (int i = 0; i < static_cast<int>(configs.size()); ++i) {
+        const bool selected = selectedConfig_ == i;
+        if (selected) ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(cfg.accentColor[0], cfg.accentColor[1], cfg.accentColor[2], .45f));
+        if (ImGui::Selectable(configs[i].c_str(), selected)) {
+            selectedConfig_ = i;
+            std::snprintf(configName_, sizeof(configName_), "%s", configs[i].c_str());
+        }
+        if (selected) ImGui::PopStyleColor();
+    }
+    if (configs.empty()) ImGui::TextDisabled("%s", T("Файлы .cfg не найдены", "No .cfg files found"));
+    ImGui::EndChild();
+    ImGui::SetNextItemWidth(-1.f);
+    ImGui::InputTextWithHint("##cfg_name", T("Имя нового конфига", "New config name"),
+                             configName_, sizeof(configName_));
+    if (ImGui::Button(T("Создать копию", "Create copy"), ImVec2(-1.f, 32.f * gs))) {
+        const std::string name = currentFileName();
+        char path[MAX_PATH]{};
+        BuildExeRelative(path, sizeof(path), name.c_str());
+        PushToast(SaveConfig(path) ? T("Конфиг создан", "Config created")
+                                   : T("Ошибка создания", "Create failed"), 2.f);
     }
     ImGui::Spacing();
-    if (ImGui::Button(T(ICON_FA_FOLDER "  Загрузить", ICON_FA_FOLDER "  Load"),
-                      ImVec2(-1.f, 32))) {
+    if (ImGui::Button(T("Обновить имя", "Normalize name"), ImVec2(-1.f, 32.f * gs))) {
+        std::snprintf(configName_, sizeof(configName_), "%s", currentFileName().c_str());
+        selectedConfig_ = -1;
+    }
+    ImGui::Spacing();
+    if (ImGui::Button(T(ICON_FA_FLOPPY "  Сохранить текущий", ICON_FA_FLOPPY "  Save current"), ImVec2(-1.f, 32.f * gs))) {
+        const std::string name = currentFileName();
+        char path[MAX_PATH]{};
+        BuildExeRelative(path, sizeof(path), name.c_str());
+        PushToast(SaveConfig(path) ? T("Сохранено", "Saved") : T("Ошибка сохранения", "Save failed"), 2.f);
+    }
+    ImGui::EndChild();
+    ImGui::SameLine(0.f, gap);
+
+    ImGui::BeginChild("##cfg_actions", ImVec2(0, 0), true);
+    SectionHeader(T("Действия", "Actions"));
+    if (ImGui::Button(T(ICON_FA_FOLDER "  Загрузить выбранный", ICON_FA_FOLDER "  Load selected"), ImVec2(-1.f, 34.f * gs))) {
+        const std::string name = currentFileName();
+        char path[MAX_PATH]{};
+        BuildExeRelative(path, sizeof(path), name.c_str());
+        PushToast(LoadConfig(path) ? T("Загружено", "Loaded") : T("Ошибка загрузки", "Load failed"), 2.f);
+    }
+    ImGui::Spacing();
+    if (ImGui::Button(ICON_FA_FLOPPY "  Сохранить как выбранный", ImVec2(-1.f, 34.f * gs))) {
+        const std::string name = currentFileName();
+        char path[MAX_PATH]{};
+        BuildExeRelative(path, sizeof(path), name.c_str());
+        PushToast(SaveConfig(path) ? T("Сохранено", "Saved") : T("Ошибка сохранения", "Save failed"), 2.f);
+    }
+    ImGui::Spacing();
+    ImGui::BeginDisabled(selectedConfig_ < 0 ||
+                         selectedConfig_ >= static_cast<int>(configs.size()) ||
+                         configs[selectedConfig_] == "silenzio.cfg");
+    if (ImGui::Button(T("Удалить выбранный", "Delete selected"), ImVec2(-1.f, 34.f * gs))) {
+        if (selectedConfig_ >= 0 && selectedConfig_ < static_cast<int>(configs.size())) {
+            char path[MAX_PATH]{};
+            BuildExeRelative(path, sizeof(path), configs[selectedConfig_].c_str());
+            std::error_code ec;
+            const bool ok = std::filesystem::remove(path, ec) && !ec;
+            PushToast(ok ? T("Конфиг удалён", "Config deleted") : T("Ошибка удаления", "Delete failed"), 2.f);
+            selectedConfig_ = -1;
+        }
+    }
+    ImGui::EndDisabled();
+    ImGui::Spacing();
+    if (ImGui::Button(T("Сбросить изменения", "Reset changes"), ImVec2(-1.f, 34.f * gs))) {
         const bool ok = LoadConfig();
-        PushToast(ok ? T("Конфиг загружен", "Config loaded")
-                     : T("Не удалось загрузить", "Load failed"), 2.f);
+        PushToast(ok ? T("Изменения сброшены", "Changes reset")
+                     : T("silenzio.cfg не найден", "silenzio.cfg not found"), 1.8f);
     }
     ImGui::Spacing();
-    ImGui::TextDisabled("%s", T("Файл: silenzio.cfg рядом с exe",
-                                "File: silenzio.cfg next to the exe"));
-
-    ImGui::Spacing();
-    SectionHeader(T("Сборка", "Build"));
-    ImGui::TextDisabled("Silenzio %s", SILENZIO_VERSION);
-    ImGui::TextDisabled("%s", T("Оффсеты: дамп 2026-12-08",
-                                "Offsets: 2026-12-08 dump"));
+    ImGui::TextDisabled("%s", T("Файл по умолчанию: silenzio.cfg", "Default file: silenzio.cfg"));
+    ImGui::TextDisabled("%s", T("Все .cfg лежат рядом с exe.", "All .cfg files live next to the exe."));
     ImGui::EndChild();
 }
 
@@ -2746,37 +3609,91 @@ void Renderer::DrawTabSettings(bool ru) {
 // -----------------------------------------------------------------------
 void Renderer::DrawMenu() {
     const bool ru = (cfg.lang == 0);
+    // Capture stays armed across frames while its control is visible; controls
+    // mark g_captureDrawn each frame they render. If the target disappears (tab
+    // switch, search change, menu close) the capture is cancelled below.
+    g_keyCaptureActive = false;
+    g_captureDrawn = false;
 
-    if (!themeApplied_ || lastDark_ != cfg.darkTheme)
+    if (!themeApplied_ || lastDark_ != cfg.darkTheme || lastScale_ != cfg.guiScale)
         ApplyTheme(cfg.darkTheme);
 
-    ImGui::SetNextWindowSize(ImVec2(980, 540), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowPos(ImVec2(40, 40),    ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowSizeConstraints(ImVec2(760, 400), ImVec2(1400, 900));
+    const float gs = cfg.guiScale;
+    const float navH = 68.f * gs;
+    const ImVec2 disp = ImGui::GetIO().DisplaySize;
+    const float defW = std::min(900.f * gs, std::max(560.f, disp.x - 40.f));
+    const float defH = std::min(560.f * gs, std::max(360.f, disp.y - 40.f));
+
+    ImGui::SetNextWindowSize(ImVec2(defW, defH), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSizeConstraints(ImVec2(700.f * gs, 420.f * gs),
+                                        ImVec2(1400.f * gs, 900.f * gs));
 
     ImGui::Begin("##sil_main", nullptr,
-        ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoTitleBar);
+        ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoTitleBar |
+        ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollbar |
+        ImGuiWindowFlags_NoScrollWithMouse);
 
-    const float gapMid = 14.f;
-    const float btnW   = ImGui::GetFrameHeight() + 8.f;
-    const float icoGap = 4.f;
-    const float iconRowW = btnW * 7 + icoGap * 6; // +power
+    // One-time centering inside the monitor work area, computed after the real
+    // window size is known. Never repositioned on reopen or after the user drags.
+    if (!menuCentered_) {
+        RECT wr{};
+        if (hwnd_ && GetWindowRect(hwnd_, &wr)) {
+            HMONITOR mon = MonitorFromWindow(hwnd_, MONITOR_DEFAULTTONEAREST);
+            MONITORINFO mi{};
+            mi.cbSize = sizeof(mi);
+            RECT work{};
+            if (mon && GetMonitorInfoW(mon, &mi)) {
+                work = mi.rcWork;
+            } else {
+                work = RECT{ 0, 0, width_, height_ };
+            }
+            const ImVec2 sz = ImGui::GetWindowSize();
+            const float ox = static_cast<float>(wr.left);
+            const float oy = static_cast<float>(wr.top);
+            const float wx = static_cast<float>(work.left) - ox;
+            const float wy = static_cast<float>(work.top) - oy;
+            const float ww = static_cast<float>(work.right - work.left);
+            const float wh = static_cast<float>(work.bottom - work.top);
+            menuCenterX_ = wx + std::max(0.f, (ww - sz.x) * 0.5f);
+            menuCenterY_ = wy + std::max(0.f, (wh - sz.y) * 0.5f);
+            ImGui::SetWindowPos(ImVec2(menuCenterX_, menuCenterY_), ImGuiCond_Always);
+            menuCentered_ = true;
+        }
+    }
+    {
+        const ImVec2 wp = ImGui::GetWindowPos();
+        if (menuCentered_ && !menuUserMoved_ &&
+            (std::fabs(wp.x - menuCenterX_) > 0.5f || std::fabs(wp.y - menuCenterY_) > 0.5f)) {
+            menuUserMoved_ = true;
+        }
+        // Track the resting position so drag detection only compares real moves.
+        if (menuCentered_) {
+            menuCenterX_ = wp.x;
+            menuCenterY_ = wp.y;
+        }
+    }
+
+    const ImVec2 mainPos = ImGui::GetWindowPos();
+    const ImVec2 mainSize = ImGui::GetWindowSize();
+    const float contentH = std::max(120.f, mainSize.y - navH);
+    ImDrawList* mainDraw = ImGui::GetWindowDrawList();
+    const ImU32 mainBg = cfg.darkTheme ? IM_COL32(15,16,19,250) : IM_COL32(246,247,248,250);
+    const ImU32 mainBorder = cfg.darkTheme ? IM_COL32(45,50,56,255) : IM_COL32(205,211,215,255);
+    mainDraw->AddRectFilled(mainPos, ImVec2(mainPos.x + mainSize.x, mainPos.y + contentH), mainBg, 10.f * gs);
+    mainDraw->AddRect(mainPos, ImVec2(mainPos.x + mainSize.x, mainPos.y + contentH), mainBorder, 10.f * gs, 0, 1.f);
 
     const float brandStart = ImGui::GetCursorPosX();
     DrawBrand();
     const float brandW = ImGui::GetItemRectSize().x;
 
+    const float btnW = ImGui::GetFrameHeight() + 8.f;
+    const float icoGap = 4.f;
+    const float iconRowW = btnW * 5.f + icoGap * 4.f; // theme, lang, search, settings, power
     const float contentMaxX = ImGui::GetWindowContentRegionMax().x;
-    const float tabsStartX  = brandStart + brandW + gapMid;
-    const float tabsEndX    = contentMaxX - iconRowW - gapMid;
-    float fillW = tabsEndX - tabsStartX;
-    if (fillW < 200.f) fillW = 200.f;
-
-    ImGui::SameLine(tabsStartX);
-    DrawHeaderTabs(ru, fillW);
-
     ImGui::SameLine(contentMaxX - iconRowW);
     DrawToolbar(ru);
+    (void)brandStart;
+    (void)brandW;
 
     if (searchOpen_) {
         ImGui::Spacing();
@@ -2787,10 +3704,16 @@ void Renderer::DrawMenu() {
     ImGui::Separator();
     ImGui::Spacing();
 
-    if (cfg.activeTab < 0 || cfg.activeTab > 4)
+    if (cfg.activeTab < 0 || cfg.activeTab > 5)
         cfg.activeTab = 0;
-    // tab mapping: 0=Aimbot 1=Visual 2=Recoil 3=Misc 4=Inventory
+    // tab mapping: 0=Aimbot 1=Visual 2=Recoil 3=Misc 4=Configs 5=Settings
 
+    // Content child stops above the bottom strip reserved for the capsule
+    // navigation, which is drawn below inside this same window. Keeping both in
+    // one window preserves input/z-order after the window has been dragged.
+    const float contentChildH = std::max(80.f, contentH - (ImGui::GetCursorScreenPos().y - mainPos.y) - 10.f * gs);
+    ImGui::BeginChild("##menu_content", ImVec2(0, contentChildH), false,
+                      ImGuiWindowFlags_NoBackground);
     ImGui::PushFont(fontBody_);
     // global search: render matching sections from all tabs
     if (searchOpen_ && searchBuf_[0]) {
@@ -2809,11 +3732,21 @@ void Renderer::DrawMenu() {
         case 1: DrawTabVisual(ru);    break;
         case 2: DrawTabRcs(ru);       break;
         case 3: DrawTabMisc(ru);      break;
-        case 4: DrawTabSettings(ru);  break;
+        case 4: DrawTabConfigs(ru);   break;
+        case 5: DrawTabSettings(ru);  break;
         default: break;
         }
     }
     ImGui::PopFont();
+    ImGui::EndChild();
+
+    // Navigation capsule: same window, own background only (main bg ends at contentH).
+    ImGui::SetCursorScreenPos(ImVec2(mainPos.x, mainPos.y + contentH + 7.f * gs));
+    DrawHeaderTabs(ru, 0.f);
+
+    // A capture whose control was not rendered this frame is no longer valid.
+    if (g_captureTarget && !g_captureDrawn)
+        CancelBindCapture();
 
     ImGui::End();
 }
@@ -2863,6 +3796,7 @@ void Renderer::BeginFrame() {
         DrawMenu();
     } else {
         // Hard rule: no menu -> cursor hidden. Apply every frame so CS2 cannot leave it showing.
+        CancelBindCapture();
         ForceCursorHidden();
         if (menuWasOpen_) {
             LONG_PTR ex = GetWindowLongPtrW(hwnd_, GWL_EXSTYLE);
@@ -2929,8 +3863,8 @@ LRESULT CALLBACK Renderer::WndProc(HWND hwnd, UINT msg,
         }
         return 0;
     case WM_KEYDOWN:
-        // DEL is owned by the frame loop edge detector in main.cpp so it never toggles
-        // twice per press and only reacts while CS2 is foreground.
+        // The menu toggle key is owned by the frame loop edge detector in main.cpp so it
+        // never toggles twice per press and works globally (including before CS2 attach).
         return 0;
     case WM_DESTROY:
         if (self) self->running_.store(false);

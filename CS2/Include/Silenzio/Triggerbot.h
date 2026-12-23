@@ -22,6 +22,8 @@
 #include "Gui/Gui.h"
 #include "AimMath.h"
 #include "Misc/GameState.h"
+#include "Config/TrustedMode.h"
+#include "Config/WeaponProfiles.h"
 #include "Combat/TeamFilter.h"
 #include "Combat/SmokeOcclusion.h"
 
@@ -193,12 +195,13 @@ inline void Update(const Silenzio::OverlayConfig& cfg,
     g_enabled = cfg.triggerMaster;
 
     if (!cfg.triggerMaster) {
+        Silenzio::ResetKeyBindState(Silenzio::KeyBindStateFor(Silenzio::BindSlot::Triggerbot));
         if (g_state.firing) { Fire(false); g_state.firing = false; }
         g_state.delayTimer = g_state.cooldown = g_state.stickyLeft = 0.f;
         return;
     }
 
-    if (!(GetAsyncKeyState(cfg.triggerKey) & 0x8000)) {
+    if (!Silenzio::EvalKeyBind(Silenzio::BindSlot::Triggerbot, cfg.triggerBind)) {
         if (g_state.firing) { Fire(false); g_state.firing = false; }
         g_state.delayTimer = g_state.stickyLeft = 0.f;
         return;
@@ -239,7 +242,8 @@ inline void Update(const Silenzio::OverlayConfig& cfg,
             const Silenzio::VisibilityGate::Sample s{ p.pawn, p.visible, p.boxH };
             return s_gate.Allowed(s, nowMs, vcfg);
         }
-        return !cfg.triggerOnlyVisible || p.visible; // legacy opt-in filter
+        const bool onlyVisible = Silenzio::TrustedMode::EffectiveEspOnlyVisible(cfg.triggerOnlyVisible, cfg.trustedMode);
+        return !onlyVisible || p.visible;
     };
 
     uintptr_t entityList = 0;
@@ -262,14 +266,27 @@ inline void Update(const Silenzio::OverlayConfig& cfg,
     float delayAfter  = 50.f;
     bool  useAim      = false;
     bool  sticky      = false;
-    if (cfg.weaponSelected >= 0 && cfg.weaponSelected < Silenzio::OverlayConfig::kTrigWeaponCount) {
-        const auto& w = cfg.triggerWeapons[cfg.weaponSelected];
-        if (w.delayBeforeMs > 0.f) delayBefore = w.delayBeforeMs;
-        if (w.delayAfterMs > 0.f) delayAfter = w.delayAfterMs;
-        useAim = w.useAim;
-        sticky = w.sticky;
+    {
+        // Triggerbot parameters follow the weapon actually held in game.
+        int def = 0;
+        if (entityList && esp.LocalPawn())
+            def = Silenzio::GameState::ReadActiveWeaponDefIndex(proc, entityList, esp.LocalPawn());
+        const int pid = Silenzio::WeaponProfiles::ProfileForDefIndex(def);
+        if (pid >= 0) {
+            const auto& w = cfg.triggerWeapons[pid];
+            if (w.delayBeforeMs > 0.f) delayBefore = w.delayBeforeMs;
+            if (w.delayAfterMs > 0.f) delayAfter = w.delayAfterMs;
+            useAim = w.useAim;
+            sticky = w.sticky;
+        }
     }
     if (delayAfter < 40.f) delayAfter = 40.f;
+    // Trusted Mode adds fixed margins on top of the user values without editing them.
+    {
+        const auto td = Silenzio::TrustedMode::EffectiveTriggerDelays(delayBefore, delayAfter, cfg.trustedMode);
+        delayBefore = td.beforeMs;
+        delayAfter = td.afterMs;
+    }
 
     const int mask = useAim ? cfg.aimbotHitboxMask : cfg.triggerHitboxMask;
     const Silenzio::AimMath::Radii hitRadii{
@@ -339,6 +356,7 @@ inline void Update(const Silenzio::OverlayConfig& cfg,
 inline void Shutdown() {
     if (g_state.firing) Fire(false);
     g_state = {};
+    Silenzio::ResetKeyBindState(Silenzio::KeyBindStateFor(Silenzio::BindSlot::Triggerbot));
 }
 
 } // namespace Triggerbot

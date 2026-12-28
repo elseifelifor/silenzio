@@ -169,4 +169,89 @@ inline void ClampEspOffsetToRect(EspElementOffset& o, float baseX, float baseY,
     ClampEspOffset(o);
 }
 
+enum EspHealthPlacement : int {
+    EspHealthLeft = 0,
+    EspHealthRight,
+    EspHealthAbove,
+    EspHealthBelow
+};
+
+enum EspHealthStyle : int {
+    EspHealthBar = 0,
+    EspHealthTextPlaque
+};
+
+struct EspRect {
+    float x = 0.f, y = 0.f, w = 0.f, h = 0.f;
+};
+
+inline int SanitizeHealthPlacement(int v) {
+    return (v >= EspHealthLeft && v <= EspHealthBelow) ? v : EspHealthLeft;
+}
+inline int SanitizeHealthStyle(int v) {
+    return (v == EspHealthBar || v == EspHealthTextPlaque) ? v : EspHealthBar;
+}
+
+// Bar rectangle anchored to the chosen box side, with the drag offset applied.
+inline EspRect HealthBarRect(int placement, float hx, float hy, float boxW, float boxH,
+                             const EspElementOffset& off, float thickness = 3.f) {
+    const float ox = EspOffsetX(off, boxW), oy = EspOffsetY(off, boxH);
+    const float left = hx - boxW * 0.5f;
+    const float right = hx + boxW * 0.5f;
+    EspRect r{};
+    switch (SanitizeHealthPlacement(placement)) {
+    case EspHealthRight:
+        r = { right + 6.f + ox, hy + oy, thickness, boxH };
+        break;
+    case EspHealthAbove:
+        r = { left + ox, hy - 7.f + oy, boxW, thickness };
+        break;
+    case EspHealthBelow:
+        r = { left + ox, hy + boxH + 4.f + oy, boxW, thickness };
+        break;
+    case EspHealthLeft:
+    default:
+        r = { left - 6.f - thickness + ox, hy + oy, thickness, boxH };
+        break;
+    }
+    return r;
+}
+
+// Text plaque rectangle (only the health number, no bar).
+inline EspRect HealthPlaqueRect(int placement, float hx, float hy, float boxW, float boxH,
+                                float textW, float textH, const EspElementOffset& off,
+                                float padX = 2.f, float padY = 1.f) {
+    const float ox = EspOffsetX(off, boxW), oy = EspOffsetY(off, boxH);
+    const float w = textW + padX * 2.f;
+    const float h = textH + padY * 2.f;
+    const float left = hx - boxW * 0.5f;
+    const float right = hx + boxW * 0.5f;
+    EspRect r{};
+    switch (SanitizeHealthPlacement(placement)) {
+    case EspHealthRight:
+        r = { right + 3.f + ox, hy + boxH * 0.5f - h * 0.5f + oy, w, h };
+        break;
+    case EspHealthAbove:
+        r = { hx - w * 0.5f + ox, hy - 2.f - h + oy, w, h };
+        break;
+    case EspHealthBelow:
+        r = { hx - w * 0.5f + ox, hy + boxH + 2.f + oy, w, h };
+        break;
+    case EspHealthLeft:
+    default:
+        r = { left - 3.f - w + ox, hy + boxH * 0.5f - h * 0.5f + oy, w, h };
+        break;
+    }
+    return r;
+}
+
+// Center of the health element for the preview drag marker (no offset applied).
+inline void HealthBaseCenter(int placement, float hx, float hy, float boxW, float boxH,
+                             float& cx, float& cy) {
+    const EspElementOffset zero{};
+    const EspRect r = HealthBarRect(placement, hx, hy, boxW, boxH, zero);
+    cx = r.x + r.w * 0.5f;
+    cy = r.y + r.h * 0.5f;
+}
+
 } // namespace Silenzio

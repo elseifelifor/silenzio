@@ -119,6 +119,30 @@ int main() {
     CHECK(StatusLabel(State::Defusing, false)[0] != '\0');
     CHECK(StatusLabel(State::Absent, true)[0] == '\0');
 
+    // Bomb site (plant) propagation + sanitization + labels.
+    {
+        Input in{}; in.planted = true; in.curtime = 100.0; in.blowTime = 130.0;
+        in.bombSite = 0;
+        Status a = Evaluate(in);
+        CHECK(a.bombSite == 0);
+        in.bombSite = 1;
+        Status b = Evaluate(in);
+        CHECK(b.bombSite == 1);
+        in.bombSite = 7; // invalid -> unknown, never draws garbage
+        Status x = Evaluate(in);
+        CHECK(x.bombSite == -1);
+        in.bombSite = -5;
+        CHECK(Evaluate(in).bombSite == -1);
+        CHECK(std::strcmp(SiteLabel(0, true), "ПЛЕНТ A") == 0);
+        CHECK(std::strcmp(SiteLabel(1, false), "PLANT B") == 0);
+        CHECK(SiteLabel(-1, true)[0] == '\0');
+        // Also works in defusing/defused states.
+        Input d{}; d.planted = true; d.curtime = 100.0; d.blowTime = 140.0;
+        d.beingDefused = true; d.hasDefuser = true; d.defuseLength = 5.0;
+        d.defuseCountDown = 103.0; d.bombSite = 1;
+        CHECK(Evaluate(d).bombSite == 1);
+    }
+
     std::printf(g_fail ? "bomb_timer_test: %d FAILED\n" : "bomb_timer_test: all passed\n", g_fail);
     return g_fail ? 1 : 0;
 }

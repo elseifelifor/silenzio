@@ -26,19 +26,25 @@
 #include "Config/WeaponProfiles.h"
 #include "Combat/TeamFilter.h"
 #include "Combat/SmokeOcclusion.h"
+#include "Combat/CombatVisibility.h"
+#include "Combat/HitChance.h"
+#include "Combat/TriggerMachine.h"
+#include "Combat/AiSafety.h"
+#include "Combat/MeleeBot.h"
+#include "Nn/PolicyRuntime.h"
 
 namespace Triggerbot {
 
+using Silenzio::TriggerMachine::Machine;
+using Silenzio::TriggerMachine::MachineCfg;
+using Silenzio::TriggerMachine::MachineState;
+
 inline bool g_enabled = false;
-
-struct State {
-    bool  firing     = false;
-    float delayTimer = 0.f;
-    float cooldown   = 0.f;
-    float stickyLeft = 0.f;
-};
-
-inline State g_state;
+inline Machine g_machine;
+inline float g_lastChance = 0.f;
+inline bool  g_chanceKnown = false;
+inline uintptr_t g_lastTarget = 0;
+inline Silenzio::Nn::CachedPolicy g_aiTrigger;
 
 inline std::mt19937& Rng() {
     static std::mt19937 gen{ std::random_device{}() };
@@ -98,7 +104,8 @@ inline bool CrosshairOnTarget(const Silenzio::EspSystem& esp,
                               int W, int H,
                               AllowedFn&& allowed,
                               SmokePointFn&& smokeBlocked,
-                              const Silenzio::AimMath::Radii& radii = Silenzio::AimMath::Radii{}) {
+                              const Silenzio::AimMath::Radii& radii = Silenzio::AimMath::Radii{},
+                              uintptr_t* outPawn = nullptr) {
     using namespace Silenzio::AimMath;
     const float cx = W * 0.5f;
     const float cy = H * 0.5f;
@@ -118,7 +125,7 @@ inline bool CrosshairOnTarget(const Silenzio::EspSystem& esp,
         if (hit.hit) {
             // Smoke is checked on the exact segment/bone that produced the hit.
             const Silenzio::Vec3 wp = HitWorldPoint(p, hit);
-            if (!smokeBlocked(wp)) return true;
+            if (!smokeBlocked(wp)) { if (outPawn) *outPawn = p.pawn; return true; }
         }
 
         // head-dot fallback when bones are unavailable
@@ -127,7 +134,10 @@ inline bool CrosshairOnTarget(const Silenzio::EspSystem& esp,
             if (!hp.ok) continue;
             const float dx = hp.x - cx;
             const float dy = hp.y - cy;
-            if (dx * dx + dy * dy <= 12.f * 12.f && !smokeBlocked(p.head)) return true;
+            if (dx * dx + dy * dy <= 12.f * 12.f && !smokeBlocked(p.head)) {
+                if (outPawn) *outPawn = p.pawn;
+                return true;
+            }
         }
     }
     return false;
@@ -159,7 +169,8 @@ inline bool GameTargetValid(const Silenzio::Memory::Process& proc,
                             uintptr_t localPawn,
                             int localTeam,
                             AllowedFn&& allowed,
-                            SmokePlayerFn&& smokeBlocked) {
+                            SmokePlayerFn&& smokeBlocked,
+                            uintptr_t* outPawn = nullptr) {
     if constexpr (!Silenzio::bo::IsSet(Silenzio::bo::m_iIDEntIndex)) {
         (void)proc; (void)esp; (void)entityList; (void)localPawn; (void)localTeam;
         (void)allowed; (void)smokeBlocked;
@@ -179,73 +190,99 @@ inline bool GameTargetValid(const Silenzio::Memory::Process& proc,
         if (!Silenzio::IsEnemyTeam(localTeam, static_cast<int>(team))) return false;
 
         for (const auto& p : esp.Players()) {
-            if (p.pawn == target)
-                return p.valid && p.health > 0 && allowed(p) && !smokeBlocked(p);
+            if (p.pawn == target) {
+                if (p.valid && p.health > 0 && allowed(p) && !smokeBlocked(p)) {
+                    if (outPawn) *outPawn = p.pawn;
+                    return true;
+                }
+                return false;
+            }
         }
         return false;
     }
+}
+
+// 100% hit-chance mode: finds the visible target/bone with the highest chance
+// and reports whether the whole spread cone is guaranteed inside the hitbox.
+template <typename AllowedFn, typename SmokePointFn>
+inline bool BestHitChanceTarget(const Silenzio::EspSystem& esp, int hitboxMask,
+                                int W, int H, AllowedFn&& allowed, SmokePointFn&& smokePoint,
+                                const Silenzio::Combat::WeaponStats& stats,
+                                const Silenzio::AimMath::Radii& radii,
+                                uintptr_t& outPawn, float& outChance) {
+    using namespace Silenzio::AimMath;
+    outPawn = 0;
+    outChance = 0.f;
+    if (!stats.valid) return false;
+    const Silenzio::Matrix4x4& vm = esp.ViewMatrix();
+    const float focal = FocalPx(&vm.m[0][0], W);
+    if (focal <= 0.f) return false;
+    const float cx = W * 0.5f, cy = H * 0.5f;
+    bool any = false;
+    for (const auto& p : esp.Players()) {
+        if (!p.valid || p.health <= 0 || !allowed(p)) continue;
+        BoneSample bones[kBones];
+        FillBoneSamples(p, vm, bones);
+        const float speed = p.speed;
+        const float spread = stats.baseSpreadDeg + (speed > 50.f ? stats.moveSpreadDeg : 0.f);
+        for (int s = 0; s < kBones; ++s) {
+            if (!bones[s].ok) continue;
+            // Respect the selected hitbox zones.
+            if (s == Head && !(hitboxMask & ZHead)) continue;
+            if ((s == Spine2 || s == Spine || s == Pelvis) && !(hitboxMask & ZBody)) continue;
+            if ((s == LThigh || s == LCalf || s == RThigh || s == RCalf) && !(hitboxMask & ZLegs)) continue;
+            if ((s == LUpper || s == LFore || s == RUpper || s == RFore) && !(hitboxMask & ZArms)) continue;
+            const float distPx = std::hypot(bones[s].sx - cx, bones[s].sy - cy);
+            const float angDist = std::atan2(distPx, focal) * 180.f / 3.14159265f;
+            float radiusW = radii.body;
+            if (s == Head) radiusW = radii.head;
+            else if (s == LThigh || s == LCalf || s == RThigh || s == RCalf) radiusW = radii.legs;
+            else if (s == LUpper || s == LFore || s == RUpper || s == RFore) radiusW = radii.arms;
+            const float depth = std::max(0.1f, bones[s].w);
+            const float hitRad = std::atan2(radiusW, depth) * 180.f / 3.14159265f;
+            if (smokePoint(p.boneW[s])) continue;
+            Silenzio::Combat::HitChanceInput in{};
+            in.angularDistDeg = angDist;
+            in.hitRadiusDeg = hitRad;
+            in.spreadDeg = spread;
+            in.pellets = stats.pellets;
+            const float ch = Silenzio::Combat::HitChance(in);
+            if (!any || ch > outChance) {
+                any = true;
+                outChance = ch;
+                outPawn = p.pawn;
+            }
+        }
+    }
+    return any;
 }
 
 inline void Update(const Silenzio::OverlayConfig& cfg,
                    const Silenzio::EspSystem& esp,
                    const Silenzio::Memory::Process& proc,
                    uintptr_t clientBase,
-                   int W, int H, float dt)
+                   int W, int H, float dt, bool activeCs2 = true)
 {
+    auto fireCb = [](bool down) { Fire(down); };
     g_enabled = cfg.triggerMaster;
 
     if (!cfg.triggerMaster) {
         Silenzio::ResetKeyBindState(Silenzio::KeyBindStateFor(Silenzio::BindSlot::Triggerbot));
-        if (g_state.firing) { Fire(false); g_state.firing = false; }
-        g_state.delayTimer = g_state.cooldown = g_state.stickyLeft = 0.f;
+        g_machine.Shutdown(fireCb);
+        g_lastChance = 0.f;
+        g_chanceKnown = false;
+        g_lastTarget = 0;
         return;
     }
 
     if (!Silenzio::EvalKeyBind(Silenzio::BindSlot::Triggerbot, cfg.triggerBind)) {
-        if (g_state.firing) { Fire(false); g_state.firing = false; }
-        g_state.delayTimer = g_state.stickyLeft = 0.f;
+        g_machine.Shutdown(fireCb);
+        g_lastChance = 0.f;
+        g_chanceKnown = false;
         return;
     }
 
-    g_state.cooldown = (std::max)(0.f, g_state.cooldown - dt);
-    if (g_state.cooldown > 0.f) {
-        if (g_state.firing) { Fire(false); g_state.firing = false; }
-        return;
-    }
-
-    // --- hard gate state for this frame ---------------------------------------------
     const double nowMs = Silenzio::VisibilityGate::SteadyMs();
-    Silenzio::VisibilityGate::Cfg vcfg;
-    vcfg.enabled  = cfg.gateVisibility;
-    vcfg.memoryMs = cfg.gateMemoryMs;
-    vcfg.failOpen = cfg.gateFailOpen;
-
-    static Silenzio::VisibilityGate::Gate s_gate;
-    Silenzio::VisibilityGate::Sample gs[Silenzio::VisibilityGate::Gate::kMaxEntries];
-    int gn = 0;
-    for (const auto& p : esp.Players()) {
-        if (!p.valid || p.health <= 0 || !p.pawn) continue;
-        if (gn >= Silenzio::VisibilityGate::Gate::kMaxEntries) break;
-        gs[gn++] = { p.pawn, p.visible, p.boxH };
-    }
-    s_gate.Observe(gs, gn, nowMs, vcfg);
-
-    // Flash: the gate silences the trigger while the local player is flashed.
-    if (cfg.gateVisibility && Silenzio::GameState::ReadLocalFlashed(proc, esp.LocalPawn())) {
-        if (g_state.firing) { Fire(false); g_state.firing = false; }
-        g_state.delayTimer = 0.f;
-        return;
-    }
-
-    auto allowed = [&](const Silenzio::Player& p) {
-        if (vcfg.enabled) {
-            const Silenzio::VisibilityGate::Sample s{ p.pawn, p.visible, p.boxH };
-            return s_gate.Allowed(s, nowMs, vcfg);
-        }
-        const bool onlyVisible = Silenzio::TrustedMode::EffectiveEspOnlyVisible(cfg.triggerOnlyVisible, cfg.trustedMode);
-        return !onlyVisible || p.visible;
-    };
-
     uintptr_t entityList = 0;
     if (clientBase && Silenzio::bo::IsSet(Silenzio::bo::dwEntityList))
         entityList = proc.Read<uintptr_t>(clientBase + Silenzio::bo::dwEntityList);
@@ -255,107 +292,156 @@ inline void Update(const Silenzio::OverlayConfig& cfg,
     Silenzio::SmokeOcclusion::UpdateCached(proc, entityList, cfg.smokeRadius,
                                            nowMs, s_smokeLastMs, smokes);
     const Silenzio::Vec3 lo = esp.LocalOrigin();
-    const Silenzio::SmokeOcclusion::Vec3f eye{ lo.x, lo.y, lo.z + 64.f }; // [MINE] eye height
-
+    const Silenzio::SmokeOcclusion::Vec3f eye{ lo.x, lo.y, lo.z + 64.f };
     auto smokePoint = [&](const Silenzio::Vec3& tp) {
         if (!cfg.gateSmoke || smokes.count <= 0) return false;
         return Silenzio::SmokeOcclusion::Occluded(eye, { tp.x, tp.y, tp.z }, smokes);
     };
 
+    const bool flashed = Silenzio::GameState::ReadLocalFlashed(proc, esp.LocalPawn());
+
+    // Per-weapon profile from the actually held weapon.
     float delayBefore = 30.f;
     float delayAfter  = 50.f;
+    float sprayHoldMs = 400.f;
     bool  useAim      = false;
-    bool  sticky      = false;
-    {
-        // Triggerbot parameters follow the weapon actually held in game.
-        int def = 0;
-        if (entityList && esp.LocalPawn())
-            def = Silenzio::GameState::ReadActiveWeaponDefIndex(proc, entityList, esp.LocalPawn());
-        const int pid = Silenzio::WeaponProfiles::ProfileForDefIndex(def);
-        if (pid >= 0) {
-            const auto& w = cfg.triggerWeapons[pid];
-            if (w.delayBeforeMs > 0.f) delayBefore = w.delayBeforeMs;
-            if (w.delayAfterMs > 0.f) delayAfter = w.delayAfterMs;
-            useAim = w.useAim;
-            sticky = w.sticky;
-        }
+    int   aimMask     = cfg.aimbotHitboxMask;
+    int   def = 0;
+    if (entityList && esp.LocalPawn())
+        def = Silenzio::GameState::ReadActiveWeaponDefIndex(proc, entityList, esp.LocalPawn());
+    const bool meleeClaim =
+        (cfg.knifeBot && Silenzio::Melee::IsKnifeDef(def)) ||
+        (cfg.zeusBot && Silenzio::Melee::IsZeusDef(def));
+    const int pid = Silenzio::WeaponProfiles::ProfileForDefIndex(def);
+    if (pid >= 0) {
+        const auto& w = cfg.triggerWeapons[pid];
+        delayBefore = w.delayBeforeMs;
+        if (w.delayAfterMs > 0.f) delayAfter = w.delayAfterMs;
+        sprayHoldMs = w.sprayHoldMs;
+        useAim = w.useAim;
+        aimMask = cfg.aimWeapons[pid].hitboxMask;
     }
     if (delayAfter < 40.f) delayAfter = 40.f;
-    // Trusted Mode adds fixed margins on top of the user values without editing them.
     {
         const auto td = Silenzio::TrustedMode::EffectiveTriggerDelays(delayBefore, delayAfter, cfg.trustedMode);
         delayBefore = td.beforeMs;
         delayAfter = td.afterMs;
     }
-
-    const int mask = useAim ? cfg.aimbotHitboxMask : cfg.triggerHitboxMask;
+    const Silenzio::Combat::WeaponStats stats = Silenzio::Combat::StatsForDefIndex(def);
+    const int mask = useAim ? aimMask : cfg.triggerHitboxMask;
     const Silenzio::AimMath::Radii hitRadii{
         cfg.hitHeadRadius, cfg.hitBodyRadius, cfg.hitLegsRadius, cfg.hitArmsRadius
+    };
+
+    auto allowed = [&](const Silenzio::Player& p) {
+        return Silenzio::CombatVisibility::CanTarget(
+            p.valid && p.health > 0, p.visible, p.visibleDataOk,
+            flashed, false, cfg.aimbotFlashCheck, false);
     };
     auto smokeOnPlayer = [&](const Silenzio::Player& p) {
         Silenzio::Vec3 pt{};
         if (!CrosshairWorldPoint(p, mask, W, H, esp.ViewMatrix(), hitRadii, pt))
-            return cfg.gateSmoke; // fail closed if smoke is enabled and exact geometry is unavailable
+            return cfg.gateSmoke;
         return smokePoint(pt);
     };
 
-    // If the player is already holding LMB the weapon is firing; injecting our own
-    // LEFTUP would cut the spray short. Only pulse when we are not the ones holding.
-    if (!g_state.firing && (GetAsyncKeyState(VK_LBUTTON) & 0x8000)) {
-        g_state.delayTimer = 0.f;
-        g_state.stickyLeft = 0.f;
+    // Never interfere when the user is holding LMB themselves.
+    if (!g_machine.mouseDown && (GetAsyncKeyState(VK_LBUTTON) & 0x8000)) {
+        g_machine.Reset();
+        g_machine.clock = g_machine.clock; // keep clock monotonic
         return;
     }
 
-    // Engine crosshair target first, geometry as fallback.
-    bool onTarget = false;
-    if (entityList && esp.LocalPawn())
-        onTarget = GameTargetValid(proc, esp, entityList, esp.LocalPawn(),
-                                   esp.LocalTeam(), allowed, smokeOnPlayer);
-    if (!onTarget)
-        onTarget = CrosshairOnTarget(esp, mask, W, H, allowed, smokePoint, hitRadii);
-
-    // Sticky keeps the last confirmed target alive briefly so micro-jitter under the
-    // crosshair does not break a spray.
-    if (onTarget) g_state.stickyLeft = sticky ? 0.09f : 0.f;
-    else if (g_state.stickyLeft > 0.f) {
-        g_state.stickyLeft = (std::max)(0.f, g_state.stickyLeft - dt);
-        if (g_state.stickyLeft > 0.f) onTarget = true;
+    static int s_lastFireMode = -1;
+    if (s_lastFireMode != cfg.triggerFireMode) {
+        s_lastFireMode = cfg.triggerFireMode;
+        g_machine.Shutdown(fireCb);
     }
 
-    if (onTarget) {
-        if (!g_state.firing) {
-            if (g_state.delayTimer <= 0.f)
-                g_state.delayTimer = delayBefore / 1000.f;
-            g_state.delayTimer -= dt;
-            if (g_state.delayTimer > 0.f) return;
+    const int mode = (cfg.triggerFireMode == 1) ? 1 : 0;
+    bool valid = false;
+    uintptr_t targetPawn = 0;
+    bool chanceOk = (mode == 0);
+    g_chanceKnown = false;
+    g_lastChance = 0.f;
 
-            Fire(true);
-            g_state.firing = true;
-            std::uniform_int_distribution<int> spread(18, 42);
-            g_state.delayTimer = spread(Rng()) * 0.001f;
-        } else {
-            g_state.delayTimer -= dt;
-            if (g_state.delayTimer <= 0.f) {
-                Fire(false);
-                g_state.firing = false;
-                g_state.cooldown = delayAfter / 1000.f;
-            }
-        }
+    if (mode == 0) {
+        if (entityList && esp.LocalPawn())
+            valid = GameTargetValid(proc, esp, entityList, esp.LocalPawn(), esp.LocalTeam(),
+                                    allowed, smokeOnPlayer, &targetPawn);
+        if (!valid)
+            valid = CrosshairOnTarget(esp, mask, W, H, allowed, smokePoint, hitRadii, &targetPawn);
     } else {
-        if (g_state.firing) {
-            Fire(false);
-            g_state.firing = false;
-            // Do not re-fire the instant the target comes back under the crosshair.
-            g_state.cooldown = delayAfter / 1000.f;
-        }
-        g_state.delayTimer = 0.f;
+        float chance = 0.f;
+        const bool any = BestHitChanceTarget(esp, mask, W, H, allowed, smokePoint,
+                                             stats, hitRadii, targetPawn, chance);
+        g_chanceKnown = stats.valid && any;
+        g_lastChance = chance;
+        chanceOk = any && Silenzio::Combat::GuaranteedHit(chance);
+        valid = g_chanceKnown && chanceOk;
     }
+    if (meleeClaim) {
+        // Knife bot / zeus bot own the mouse pulse for melee/taser weapons;
+        // Triggerbot must release and stay out of the way.
+        valid = false;
+        targetPawn = 0;
+        g_chanceKnown = false;
+    }
+    g_lastTarget = valid ? targetPawn : 0;
+
+    // ---- neural trigger policy (section 10) -------------------------------------
+    // The head only modulates the existing decision; it can never bypass the
+    // visibility/flash/smoke gates above or the TriggerMachine delays/hold/cooldown
+    // below. Invalid/missing/uncalibrated models fall back to the analytic trigger;
+    // shadow mode computes a candidate without sending any input and without
+    // changing the analytic trigger decision.
+    if (cfg.aiTriggerEnabled) {
+        const bool loaded = g_aiTrigger.Ensure(cfg.aiTriggerModelId, cfg.aiTriggerModelHash);
+        if (!cfg.aiCalibrated) {
+            Silenzio::Nn::LastMessage() = Silenzio::Nn::PolicyModelStatusMessage(
+                cfg.aiTriggerModelId, cfg.aiTriggerModelHash, loaded, g_aiTrigger.message, false);
+        }
+        if (loaded) {
+            Silenzio::Nn::PolicyInput pin{};
+            pin.targetVisible = valid ? 1.f : 0.f;
+            pin.crosshairOnTarget = valid ? 1.f : 0.f;
+            pin.shots = static_cast<float>(g_machine.fireCount);
+            pin.dt = std::isfinite(dt) ? std::clamp(dt, 0.001f, 0.1f) : 0.016f;
+            Silenzio::Nn::PolicyLimits lim{};
+            lim.gameActive = activeCs2;
+            lim.calibrated = cfg.aiCalibrated;
+            lim.shadowMode = cfg.aiShadowMode;
+            lim.dt = pin.dt;
+            lim.triggerThreshold = cfg.aiTriggerThreshold;
+            const Silenzio::Nn::PolicyOutput out =
+                g_aiTrigger.runtime.Evaluate(pin, lim, cfg.aiStyleId);
+            if (out.fallback) {
+                Silenzio::Nn::LastMessage() =
+                    "Модель ИИ-триггера недоступна — используется аналитика";
+            } else if (out.valid && out.applied && cfg.aiCalibrated && !cfg.aiShadowMode) {
+                const bool nnFire = Silenzio::AiSafety::NnTriggerMayFire(
+                    activeCs2, valid, out.valid, cfg.aiCalibrated, cfg.aiShadowMode,
+                    out.triggerProb, cfg.aiTriggerThreshold);
+                valid = valid && nnFire;
+            }
+        } else if (!g_aiTrigger.message.empty()) {
+            Silenzio::Nn::LastMessage() = g_aiTrigger.message;
+        }
+    }
+
+    MachineCfg mc{};
+    mc.delayBeforeMs = delayBefore;
+    mc.delayAfterMs = delayAfter;
+    mc.sprayHoldMs = sprayHoldMs;
+    mc.automatic = stats.valid && Silenzio::Combat::IsAutomaticClass(stats.fireClass);
+    g_machine.Tick(dt, valid, static_cast<uint64_t>(targetPawn), chanceOk, mc, fireCb);
 }
 
 inline void Shutdown() {
-    if (g_state.firing) Fire(false);
-    g_state = {};
+    g_machine.Shutdown([](bool down) { Fire(down); });
+    g_lastChance = 0.f;
+    g_chanceKnown = false;
+    g_lastTarget = 0;
     Silenzio::ResetKeyBindState(Silenzio::KeyBindStateFor(Silenzio::BindSlot::Triggerbot));
 }
 

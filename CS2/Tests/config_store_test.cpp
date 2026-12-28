@@ -27,6 +27,7 @@ int main() {
         a.aimbotEnabled = true;
         a.aimbotSmooth = 4.5f;
         a.trustedMode = true;
+        a.hudLayout[0] = { 0.33f, 0.44f };
         std::string id1;
         CHECK(m.Create("Main", a, &id1, &err));
         CHECK(!id1.empty());
@@ -50,6 +51,7 @@ int main() {
         CHECK(!loaded.aimbotEnabled);
         CHECK(loaded.aimbotSmooth == 9.f);
         CHECK(loaded.trustedMode);
+        CHECK(loaded.hudLayout[0].nx == 0.33f && loaded.hudLayout[0].ny == 0.44f);
 
         // SaveAsNew with identical settings yields the same share code (name/id excluded).
         std::string id2;
@@ -94,7 +96,24 @@ int main() {
         CHECK(!m.ImportCode("XXXX-1234", "Bad", impOut, nullptr, &errPrefix));
         CHECK(!errPrefix.empty());
         CHECK(!m.ImportCode("", "Empty", impOut, nullptr, &errPrefix));
+        CHECK(!m.ImportCode("XXXXXXXX", "Empty", impOut, nullptr, &errPrefix));
         CHECK(m.Entries().size() == 4);
+
+        // 8-character deterministic code: same for identical settings, different
+        // after a change, and accepted by ImportCode on this library.
+        CHECK(m.ShortCodeFor(id1).size() == 8);
+        CHECK(m.ShortCodeFor(id1) == m.ShortCodeFor(id2));
+        {
+            const std::string shortImp = m.ShortCodeFor(id4);
+            CHECK(shortImp.size() == 8);
+            std::string id5;
+            OverlayConfig shortOut;
+            CHECK(m.ImportCode(shortImp, "Short import", shortOut, &id5, &err));
+            CHECK(id5 != id4);
+            CHECK(shortOut.aimbotSmooth == 12.25f && shortOut.espBox);
+            CHECK(m.ShortCodeFor(id5) == shortImp);
+            CHECK(m.Entries().size() == 5);
+        }
 
         // Apply with corrupted stored text fails cleanly; code fallback or error.
         CHECK(m.CreateFromText("Broken", "not a config", nullptr, &err));
@@ -117,12 +136,22 @@ int main() {
     {
         ConfigManager m;
         CHECK(m.Init(root.string()));
-        CHECK(m.Entries().size() == 4);
+        CHECK(m.Entries().size() == 5);
         const std::string active = m.ActiveId();
         CHECK(!active.empty());
         CHECK(m.Find(active) != nullptr);
         OverlayConfig out;
         CHECK(m.Apply(active, out, &err));
+        // HUD layout persists across a full manager restart.
+        {
+            std::string mainId;
+            for (const auto& e : m.Entries())
+                if (e.name == "Main") mainId = e.id;
+            CHECK(!mainId.empty());
+            OverlayConfig mainOut;
+            CHECK(m.Apply(mainId, mainOut, &err));
+            CHECK(mainOut.hudLayout[0].nx == 0.33f && mainOut.hudLayout[0].ny == 0.44f);
+        }
         // Stored code is refreshed and valid for every entry.
         for (const auto& e : m.Entries()) {
             if (e.name == "Broken") continue;

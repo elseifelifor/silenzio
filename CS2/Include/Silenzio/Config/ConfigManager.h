@@ -172,6 +172,39 @@ public:
                     std::string* err = nullptr) {
         const std::string code = Trim(rawCode);
         if (code.empty()) { SetErr(err, "empty code"); return false; }
+        const bool isFull = code.size() >= 5 && code.compare(0, 5, "SLZ1-") == 0;
+        if (!isFull) {
+            // 8-character short code: resolve it against the local library by
+            // matching the deterministic short code of each stored config.
+            std::string up = code;
+            for (char& ch : up) {
+                if (ch >= 'a' && ch <= 'z') ch = static_cast<char>(ch - 'a' + 'A');
+            }
+            if (static_cast<int>(up.size()) != kConfigShortCodeLen) {
+                SetErr(err, "code must be 8 characters or a full SLZ1-... code");
+                return false;
+            }
+            for (char ch : up) {
+                if (!((ch >= 'A' && ch <= 'Z') || (ch >= '2' && ch <= '7'))) {
+                    SetErr(err, "invalid characters in 8-character code");
+                    return false;
+                }
+            }
+            for (const ConfigEntry& e : entries_) {
+                if (ConfigShortCode(e.code) != up) continue;
+                std::string text, derr;
+                if (!e.code.empty() && DecodeConfigCodeToText(e.code, text, derr) &&
+                    ParseConfigText(text, out, &derr))
+                    return Create(name.empty() ? "imported" : name, out, newId, err);
+                std::string raw;
+                if (ReadEntryText(e.id, raw) && ParseConfigText(raw, out, &derr))
+                    return Create(name.empty() ? "imported" : name, out, newId, err);
+                SetErr(err, "config for this short code is damaged");
+                return false;
+            }
+            SetErr(err, "8-character code not found in this library");
+            return false;
+        }
         std::string derr;
         const CodecStatus st = DecodeConfigCode(code, out, derr);
         if (st != CodecStatus::Ok) {
@@ -248,6 +281,11 @@ public:
     std::string CodeFor(const std::string& id) const {
         const ConfigEntry* e = Find(id);
         return e ? e->code : std::string();
+    }
+
+    // 8-character deterministic code shown/copied in the Configs tab.
+    std::string ShortCodeFor(const std::string& id) const {
+        return ConfigShortCode(CodeFor(id));
     }
 
     // Removes legacy .cfg file after a successful migration (keeps a .migrated copy).

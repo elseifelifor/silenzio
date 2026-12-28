@@ -24,10 +24,31 @@ add_executable(Silenzio
 
     "${ROOT}/CS2/Include/Silenzio/Gui/Gui.cpp"
     "${ROOT}/CS2/Include/Silenzio/Gui/Preview3D.cpp"
+    "${ROOT}/CS2/Include/Silenzio/Gui/OverlayWidgets.cpp"
     "${ROOT}/CS2/Include/Silenzio/Config/ConfigCodec.cpp"
+    "${ROOT}/CS2/Include/Silenzio/Skins/SkinCatalog.cpp"
+    "${ROOT}/CS2/Include/Silenzio/Skins/SkinChanger.cpp"
+    "${ROOT}/CS2/Include/Silenzio/Skins/SkinOffsets.cpp"
+    "${ROOT}/CS2/Include/Silenzio/Skins/SkinGameThread.cpp"
+    "${ROOT}/CS2/Include/Silenzio/Skins/SkinRuntime.cpp"
 
     "${ROOT}/CS2/Include/Silenzio/ESP/ESP.cpp"
     "${ROOT}/CS2/Include/Silenzio/ESP/OffsetDumper.cpp"
+    "${ROOT}/CS2/Include/Silenzio/ESP/KillFx.cpp"
+    "${ROOT}/CS2/Include/Silenzio/ESP/WorldEsp.cpp"
+    "${ROOT}/CS2/Include/Silenzio/ESP/VisualsRuntime.cpp"
+    "${ROOT}/CS2/Include/Silenzio/ESP/MaterialChams.cpp"
+    "${ROOT}/CS2/Include/Silenzio/ESP/ViewRuntime.cpp"
+
+    "${ROOT}/CS2/Include/Silenzio/Studio/FeatureCatalog.cpp"
+    "${ROOT}/CS2/Include/Silenzio/Studio/StudioUi.cpp"
+    "${ROOT}/CS2/Include/Silenzio/Studio/StudioDispatch.cpp"
+    "${ROOT}/CS2/Include/Silenzio/Studio/StudioScenesCombat.cpp"
+    "${ROOT}/CS2/Include/Silenzio/Studio/StudioInspectorsCombat.cpp"
+    "${ROOT}/CS2/Include/Silenzio/Studio/StudioScenesVisual.cpp"
+    "${ROOT}/CS2/Include/Silenzio/Studio/StudioInspectorsVisual.cpp"
+    "${ROOT}/CS2/Include/Silenzio/Studio/StudioScenesMisc.cpp"
+    "${ROOT}/CS2/Include/Silenzio/Studio/StudioInspectorsMisc.cpp"
 
     ${IMGUI_SOURCES}
 )
@@ -42,6 +63,7 @@ target_compile_definitions(Silenzio PRIVATE
     _UNICODE
     WIN32_LEAN_AND_MEAN
     NOMINMAX
+    SILENZIO_SOURCE_DIR="${ROOT}"
 )
 
 if(MSVC)
@@ -59,6 +81,9 @@ target_link_libraries(Silenzio PRIVATE
     dxgi
     d3dcompiler
     dwmapi
+    windowscodecs
+    ole32
+    dcomp
 )
 
 # Copy every runtime resource next to the .exe (fonts, models, optional grenades.json).
@@ -67,6 +92,7 @@ set(SILENZIO_RESOURCES
     "Roboto-Bold.ttf"
     "fa-solid-900.ttf"
     "cs2_standard.obj"
+    "t_character.obj"
     "ak47_counter_strike_2.obj"
 )
 
@@ -102,6 +128,22 @@ if(EXISTS "${ROOT}/CS2/Resources/grenades.json")
     message(STATUS "Resource: grenades.json")
 else()
     message(STATUS "grenades.json not found in CS2/Resources - the grenade helper stays empty until it exists")
+endif()
+
+if(EXISTS "${ROOT}/CS2/Resources/weapons")
+    list(APPEND SILENZIO_RESOURCE_ARGS
+        COMMAND "${CMAKE_COMMAND}" -E copy_directory
+                "${ROOT}/CS2/Resources/weapons"
+                "$<TARGET_FILE_DIR:Silenzio>/Resources/weapons")
+    message(STATUS "Resource dir: weapons")
+endif()
+
+if(EXISTS "${ROOT}/CS2/Resources/Skins")
+    list(APPEND SILENZIO_RESOURCE_ARGS
+        COMMAND "${CMAKE_COMMAND}" -E copy_directory
+                "${ROOT}/CS2/Resources/Skins"
+                "$<TARGET_FILE_DIR:Silenzio>/Resources/Skins")
+    message(STATUS "Resource dir: Skins")
 endif()
 
 add_custom_command(TARGET Silenzio POST_BUILD
@@ -217,6 +259,7 @@ if(SILENZIO_BUILD_TESTS)
     function(silenzio_add_test NAME)
         add_executable(${NAME} ${ARGN})
         target_include_directories(${NAME} PRIVATE "${ROOT}/CS2/Include")
+        target_compile_definitions(${NAME} PRIVATE SILENZIO_SOURCE_DIR="${ROOT}")
         if(MSVC)
             target_compile_options(${NAME} PRIVATE /W4 /permissive- /utf-8)
         else()
@@ -233,8 +276,51 @@ if(SILENZIO_BUILD_TESTS)
     silenzio_add_test(search_index_test "${ROOT}/CS2/Tests/search_index_test.cpp")
     silenzio_add_test(bomb_timer_test "${ROOT}/CS2/Tests/bomb_timer_test.cpp")
     silenzio_add_test(hud_layout_test "${ROOT}/CS2/Tests/hud_layout_test.cpp")
+    silenzio_add_test(misc_groups_test "${ROOT}/CS2/Tests/misc_groups_test.cpp")
+    silenzio_add_test(policy_net_test "${ROOT}/CS2/Tests/policy_net_test.cpp")
     silenzio_add_test(config_codec_test "${ROOT}/CS2/Tests/config_codec_test.cpp"
-                      "${ROOT}/CS2/Include/Silenzio/Config/ConfigCodec.cpp")
+                      "${ROOT}/CS2/Include/Silenzio/Config/ConfigCodec.cpp"
+                      "${ROOT}/CS2/Include/Silenzio/Skins/SkinCatalog.cpp")
     silenzio_add_test(config_store_test "${ROOT}/CS2/Tests/config_store_test.cpp"
-                      "${ROOT}/CS2/Include/Silenzio/Config/ConfigCodec.cpp")
+                      "${ROOT}/CS2/Include/Silenzio/Config/ConfigCodec.cpp"
+                      "${ROOT}/CS2/Include/Silenzio/Skins/SkinCatalog.cpp")
+    silenzio_add_test(preview3d_test "${ROOT}/CS2/Tests/preview3d_test.cpp"
+                      "${ROOT}/CS2/Include/Silenzio/Gui/Preview3D.cpp")
+    silenzio_add_test(skins_catalog_test "${ROOT}/CS2/Tests/skins_catalog_test.cpp"
+                      "${ROOT}/CS2/Include/Silenzio/Skins/SkinCatalog.cpp")
+    silenzio_add_test(skins_icons_test "${ROOT}/CS2/Tests/skins_icons_test.cpp"
+                      "${ROOT}/CS2/Include/Silenzio/Skins/SkinCatalog.cpp")
+    silenzio_add_test(skins_config_test "${ROOT}/CS2/Tests/skins_config_test.cpp"
+                      "${ROOT}/CS2/Include/Silenzio/Config/ConfigCodec.cpp"
+                      "${ROOT}/CS2/Include/Silenzio/Skins/SkinCatalog.cpp")
+    silenzio_add_test(skins_runtime_test "${ROOT}/CS2/Tests/skins_runtime_test.cpp"
+                      "${ROOT}/CS2/Include/Silenzio/Skins/SkinCatalog.cpp"
+                      "${ROOT}/CS2/Include/Silenzio/Skins/SkinChanger.cpp")
+    silenzio_add_test(plan2_test "${ROOT}/CS2/Tests/plan2_test.cpp")
+    silenzio_add_test(grenade_trajectory_test "${ROOT}/CS2/Tests/grenade_trajectory_test.cpp")
+    silenzio_add_test(studio_catalog_test "${ROOT}/CS2/Tests/studio_catalog_test.cpp"
+                      "${ROOT}/CS2/Include/Silenzio/Studio/FeatureCatalog.cpp")
+    if(NOT MSVC)
+        set_source_files_properties("${ROOT}/CS2/Include/Silenzio/Gui/Preview3D.cpp"
+            PROPERTIES COMPILE_OPTIONS "-O2")
+    endif()
+
+    # Optional external trainer tests: Python/PyTorch are NOT required to build
+    # the C++ project or runtime; add the test only when the environment has them.
+    find_program(SILENZIO_PYTHON NAMES python3 python)
+    if(SILENZIO_PYTHON)
+        execute_process(
+            COMMAND "${SILENZIO_PYTHON}" -c "import torch, numpy"
+            RESULT_VARIABLE SILENZIO_PY_DEPS_OK
+            OUTPUT_QUIET ERROR_QUIET)
+        if(SILENZIO_PY_DEPS_OK EQUAL 0)
+            add_test(NAME ai_tools_test
+                     COMMAND "${SILENZIO_PYTHON}" -m unittest discover -s train/tests -p "test_*.py")
+            set_tests_properties(ai_tools_test PROPERTIES
+                WORKING_DIRECTORY "${ROOT}/CS2/Tools")
+            message(STATUS "AI trainer tests enabled (Python + PyTorch found)")
+        else()
+            message(STATUS "AI trainer tests skipped (Python/PyTorch not available)")
+        endif()
+    endif()
 endif()

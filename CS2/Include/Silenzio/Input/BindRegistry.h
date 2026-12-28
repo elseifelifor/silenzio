@@ -7,6 +7,9 @@
 
 #include "Silenzio/Gui/Gui.h"
 #include "Silenzio/Input/KeyBind.h"
+#include "Silenzio/Input/KeyName.h"
+#include <string>
+#include <vector>
 
 namespace Silenzio {
 namespace Binds {
@@ -27,6 +30,7 @@ inline bool AimbotEnabled(const OverlayConfig& c) {
 }
 inline bool TriggerEnabled(const OverlayConfig& c) { return c.triggerMaster; }
 inline bool EspEnabled(const OverlayConfig& c) { return c.espEnabled; }
+inline bool EspOnlyVisibleEnabled(const OverlayConfig& c) { return c.espEnabled && c.espOnlyVisible; }
 inline bool ChamsEnabled(const OverlayConfig& c) { return c.chamsEnabled; }
 inline bool SoundEspEnabled(const OverlayConfig& c) { return c.soundEsp; }
 inline bool BhopEnabled(const OverlayConfig& c) { return c.bhop; }
@@ -39,6 +43,8 @@ inline constexpr Descriptor kRegistry[] = {
     { "aimbot",      "Аимбот",          "Aimbot",       BindSlot::Aimbot,      &OverlayConfig::aimBind,         false, &AimbotEnabled },
     { "triggerbot",  "Триггербот",      "Triggerbot",   BindSlot::Triggerbot,  &OverlayConfig::triggerBind,     false, &TriggerEnabled },
     { "esp",         "ESP",             "ESP",          BindSlot::Esp,         &OverlayConfig::bindEsp,         false, &EspEnabled },
+    { "esp_only_visible", "Только видимые (ESP)", "Only visible (ESP)", BindSlot::EspOnlyVisible,
+      &OverlayConfig::bindEspOnlyVisible, false, &EspOnlyVisibleEnabled },
     { "chams",       "Чамсы",           "Chams",        BindSlot::Chams,       &OverlayConfig::bindChams,       false, &ChamsEnabled },
     { "sound_esp",   "Sound ESP",       "Sound ESP",    BindSlot::SoundEsp,    &OverlayConfig::bindSoundEsp,    false, &SoundEspEnabled },
     { "bhop",        "Банихоп",         "Bunny hop",    BindSlot::Bhop,        &OverlayConfig::bindBhop,        false, &BhopEnabled },
@@ -64,12 +70,53 @@ inline bool IsActive(const OverlayConfig& cfg, const Descriptor& d) {
     const bool down = (GetAsyncKeyState(b.vk) & 0x8000) != 0;
     if (b.mode == BindMode::Hold) return down;
     const int idx = static_cast<int>(d.slot);
-    const bool toggled = (idx >= 0 && idx < static_cast<int>(kBindSlotCount))
+    const bool toggled = (idx >= 0 && idx < static_cast<int>(BindSlot::Count))
         ? g_keyBindStates[idx].toggleOn : false;
     return down || toggled;
 }
 
 inline bool IsMenuDescriptor(const Descriptor& d) { return d.isMenu; }
+
+struct HudBindRow {
+    std::string name;
+    std::string key;
+    std::string mode;
+    bool active = false;
+};
+
+// HUD bind rules:
+//   * Hold bind   -> row is visible ONLY while the key is held down;
+//   * Toggle bind -> row is visible while the toggle is switched on (activated);
+//   * disabled feature, unbound key and the menu service bind never appear.
+inline bool HudBindVisible(const OverlayConfig& cfg, const Descriptor& d, bool keyDown) {
+    if (d.isMenu) return false;
+    if (!IsEnabled(cfg, d)) return false;
+    const KeyBind& b = BindOf(cfg, d);
+    if (!KeyBindValidVk(b.vk)) return false;
+    if (b.mode == BindMode::Hold) return keyDown;
+    const int idx = static_cast<int>(d.slot);
+    if (idx < 0 || idx >= static_cast<int>(BindSlot::Count)) return false;
+    return g_keyBindStates[idx].toggleOn;
+}
+
+inline std::vector<HudBindRow> BuildHudBindRows(const OverlayConfig& cfg, bool ru) {
+    std::vector<HudBindRow> rows;
+    for (int i = 0; i < kRegistryCount; ++i) {
+        const Descriptor& d = kRegistry[i];
+        if (d.isMenu) continue;
+        const KeyBind& b = BindOf(cfg, d);
+        const bool keyDown = KeyBindValidVk(b.vk) && (GetAsyncKeyState(b.vk) & 0x8000) != 0;
+        if (!HudBindVisible(cfg, d, keyDown)) continue;
+        HudBindRow r;
+        r.name = ru ? d.nameRU : d.nameEN;
+        r.key = KeyName(b.vk, ru);
+        r.mode = (b.mode == BindMode::Toggle) ? (ru ? "\xd0\x9d\xd0\xb0\xd0\xb6\xd0\xb0\xd1\x82\xd0\xb8\xd0\xb5" : "Toggle")
+                                              : (ru ? "\xd0\x97\xd0\xb0\xd0\xb6\xd0\xb0\xd1\x82\xd0\xb8\xd0\xb5" : "Hold");
+        r.active = true;
+        rows.push_back(std::move(r));
+    }
+    return rows;
+}
 
 } // namespace Binds
 } // namespace Silenzio

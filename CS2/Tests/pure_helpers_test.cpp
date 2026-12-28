@@ -6,6 +6,7 @@
 #include "Silenzio/Combat/TeamFilter.h"
 #include "Silenzio/ESP/WeaponFilter.h"
 #include "Silenzio/ESP/StepAccumulator.h"
+#include "Silenzio/Combat/AimAssist.h"
 static int failures=0;
 #define CHECK(x) do { if(!(x)){std::printf("FAIL %s:%d %s\n",__FILE__,__LINE__,#x);++failures;} } while(0)
 int main(){
@@ -28,6 +29,28 @@ int main(){
  const float held=s.distance;
  CHECK(!AccumulateStep(s,0,0,0,.05f) && s.distance==held);
  CHECK(!AccumulateStep(s,0,0,0,.10f) && s.distance==0);
+ {
+  using namespace Silenzio::AimAssist;
+  Params p{};
+  CHECK(InCone(1.0f, p) && !InCone(5.0f, p));
+  float yx=0.f, py=0.f;
+  // Assist produces a gentle step towards the target, never the full 1-frame snap.
+  float step = Compute(1.0f, 0.0f, 4.0f, 0.016f, yx, py, p);
+  CHECK(step > 0.f && yx > 0.f && std::fabs(py) < 1e-6f);
+  CHECK(step <= p.maxDegPerSec * 0.016f + 1e-4f);
+  // Dead zone: already on target -> no help.
+  CHECK(Compute(0.1f, 0.05f, 4.0f, 0.016f, yx, py, p) == 0.f);
+  // Outside the assist cone -> no help even if target is in the wider FOV.
+  CHECK(Compute(10.0f, 0.0f, 4.0f, 0.016f, yx, py, p) == 0.f);
+  // Direction matches target sign; finite inputs only.
+  Compute(-0.8f, 0.4f, 6.0f, 0.016f, yx, py, p);
+  CHECK(yx < 0.f && py > 0.f && std::isfinite(yx) && std::isfinite(py));
+  CHECK(Compute(NAN, 0.0f, 4.0f, 0.016f, yx, py, p) == 0.f);
+  // Speed cap holds even with large dt/fast smooth.
+  Params fast{}; fast.maxDegPerSec = 5.f; fast.gain = 1.f; fast.minSmooth = 1.f;
+  float mag = Compute(2.0f, 0.0f, 1.0f, 0.05f, yx, py, fast);
+  CHECK(mag <= fast.maxDegPerSec * 0.05f + 1e-4f);
+ }
  std::printf(failures?"pure_helpers_test: %d failures\n":"pure_helpers_test: all passed\n",failures);
  return failures?1:0;
 }

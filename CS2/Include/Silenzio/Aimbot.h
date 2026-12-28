@@ -26,10 +26,12 @@
 #include "Misc/PunchState.h"
 #include "Silenzio.h"
 #include "Combat/VisibilityGate.h"
+#include "Combat/CombatVisibility.h"
 #include "Combat/TeamFilter.h"
 #include "Combat/SmokeOcclusion.h"
 #include "Combat/RecoilTracker.h"
 #include "Combat/AimActivation.h"
+#include "Combat/CombatVisibility.h"
 #include "Input/KeyBind.h"
 #include "Config/TrustedMode.h"
 #include "Config/WeaponProfiles.h"
@@ -38,6 +40,9 @@
 #include "Nn/Recorder.h"
 #include "Nn/RecoilModel.h"
 #include "Nn/TargetRanker.h"
+#include "Nn/PolicyRuntime.h"
+#include "Combat/AiSafety.h"
+#include "Combat/AimAssist.h"
 
 namespace Aimbot {
 
@@ -66,6 +71,11 @@ inline int g_lastMouseY = 0;
 inline Silenzio::VisibilityGate::Gate g_gate;
 inline bool g_maskUnavailable = false;
 
+// Neural policy runtimes (section 10): aim and recoil models are cached by
+// id+hash and evaluated only inside the common degree-space pass below.
+inline Silenzio::Nn::CachedPolicy g_aiAim;
+inline Silenzio::Nn::CachedPolicy g_aiRecoil;
+
 // OnAttack state: random 2..4 shot threshold drawn once per LMB press.
 inline Silenzio::AimAttackState g_attackState;
 inline std::mt19937 g_attackRng{ std::random_device{}() };
@@ -81,6 +91,8 @@ inline void Reset() {
     g_lastMouseX = g_lastMouseY = 0;
     g_gate.Reset();
     g_maskUnavailable = false;
+    if (g_aiAim.runtime.Loaded()) g_aiAim.runtime.ResetTemporal();
+    if (g_aiRecoil.runtime.Loaded()) g_aiRecoil.runtime.ResetTemporal();
     ResetAimAttackState(g_attackState);
     Silenzio::ResetKeyBindState(Silenzio::KeyBindStateFor(Silenzio::BindSlot::Aimbot));
 }
@@ -306,32 +318,15 @@ inline void Run(const Silenzio::EspSystem& esp,
     }
 
     if (!keyHeld) { g_errX = g_errY = 0.f; g_lastTarget = -1; }
-    // Flash is part of the hard gate: with the gate on, a flashed local player never aims.
-    if (localFlashed && (cfg.gateVisibility || cfg.aimbotFlashCheck)) {
-        g_rcsTracker.Reset();
-        g_rcsPrevShots = 0;
-        return;
-    }
+    // Flash check only affects aiming; RCS keeps working for a Triggerbot spray.
+    const bool aimFlashed = localFlashed && cfg.aimbotFlashCheck;
+    if (aimFlashed) keyHeld = false;
 
-    // --- visibility gate: one observation per frame keeps the memory fresh ------------
     const double nowMs = Silenzio::VisibilityGate::SteadyMs();
-    Silenzio::VisibilityGate::Cfg vcfg;
-    vcfg.enabled  = cfg.gateVisibility;
-    vcfg.memoryMs = cfg.gateMemoryMs;
-    vcfg.failOpen = cfg.gateFailOpen;
-
-    Silenzio::VisibilityGate::Sample gateSamples[Silenzio::VisibilityGate::Gate::kMaxEntries];
-    int gateCount = 0;
     const auto& players = esp.Players();
-    for (const auto& p : players) {
-        if (!p.valid || p.health <= 0 || !p.pawn) continue;
-        if (gateCount >= Silenzio::VisibilityGate::Gate::kMaxEntries) break;
-        gateSamples[gateCount++] = { p.pawn, p.visible, p.boxH };
-    }
-    if (g_gate.Observe(gateSamples, gateCount, nowMs, vcfg)) {
-        Silenzio::Log("visibility gate: spotted mask empty for >5 s — fail-open engaged");
-    }
-    g_maskUnavailable = g_gate.MaskUnavailable();
+    g_maskUnavailable = false;
+    for (const auto& p : players)
+        if (p.valid && p.health > 0 && !p.visibleDataOk) g_maskUnavailable = true;
 
     // Recorder is opened/closed only when the flag changes; disabled = no hot-path work.
     Silenzio::Nn::Recorder& rec = Silenzio::Nn::Recorder::Get();
@@ -351,10 +346,31 @@ inline void Run(const Silenzio::EspSystem& esp,
         return Silenzio::SmokeOcclusion::Occluded(eye, { tp.x, tp.y, tp.z }, smokes);
     };
     auto Allowed = [&](const Silenzio::Player& p) {
-        const Silenzio::VisibilityGate::Sample s{ p.pawn, p.visible, p.boxH };
-        if (vcfg.enabled) return g_gate.Allowed(s, nowMs, vcfg);
-        return !Silenzio::TrustedMode::EffectiveEspOnlyVisible(cfg.aimbotOnlyVisible, cfg.trustedMode) || p.visible;
+        // Hard rule: current-frame visible only; no memory/fail-open/user flag.
+        return Silenzio::CombatVisibility::CanTarget(
+            p.valid && p.health > 0, p.visible, p.visibleDataOk,
+            aimFlashed, SmokeBlocked(p.head), cfg.aimbotFlashCheck, cfg.gateSmoke);
     };
+
+    // Per-weapon Aimbot profile follows the actually held weapon; unknown or
+    // unmapped weapons fall back to the legacy global Aimbot values.
+    int heldDef = 0;
+    if (entityList && esp.LocalPawn())
+        heldDef = Silenzio::GameState::ReadActiveWeaponDefIndex(proc, entityList, esp.LocalPawn());
+    const int aimPid = Silenzio::WeaponProfiles::ProfileForDefIndex(heldDef);
+    const Silenzio::OverlayConfig::AimWeaponCfg* aimProf =
+        (aimPid >= 0) ? &cfg.aimWeapons[aimPid] : nullptr;
+    const bool assistVariant = (cfg.aimVariant == 1);
+    Silenzio::AimAssist::Params assistParams{};
+    const float aimFovConfigured = aimProf ? aimProf->fov : cfg.aimbotFov;
+    // Gentle aim assist only picks up targets near the crosshair; it never
+    // pulls from across the configured FOV.
+    const float aimFov = assistVariant
+        ? std::min(aimFovConfigured, assistParams.radiusDeg)
+        : aimFovConfigured;
+    const float aimSmooth = aimProf ? aimProf->smooth : cfg.aimbotSmooth;
+    const float aimSwitchDelay = aimProf ? aimProf->targetSwitchDelay : cfg.aimbotTargetSwitchDelay;
+    const int aimMask = aimProf ? aimProf->hitboxMask : cfg.aimbotHitboxMask;
 
     const float cx = screenW * 0.5f;
     const float cy = screenH * 0.5f;
@@ -367,8 +383,8 @@ inline void Run(const Silenzio::EspSystem& esp,
         return;
     }
 
-    const float fovPx = FovDegToPx(&vm.m[0][0], cfg.aimbotFov, screenW);
-    const float fovDeg = std::clamp(cfg.aimbotFov, 0.01f, 85.f);
+    const float fovPx = FovDegToPx(&vm.m[0][0], aimFov, screenW);
+    const float fovDeg = std::clamp(aimFov, 0.01f, 85.f);
     const float row3Len = std::sqrt(vm.m[3][0] * vm.m[3][0] +
                                     vm.m[3][1] * vm.m[3][1] +
                                     vm.m[3][2] * vm.m[3][2]);
@@ -385,13 +401,13 @@ inline void Run(const Silenzio::EspSystem& esp,
     auto SlotAllowed = [&](int slot) -> bool {
         if (cfg.aimbotBone == 1) return slot == Head;
         if (cfg.aimbotBone == 2) return slot == Spine2 || slot == Spine || slot == Pelvis;
-        if (slot == Head) return (cfg.aimbotHitboxMask & ZHead) != 0;
+        if (slot == Head) return (aimMask & ZHead) != 0;
         if (slot == Spine2 || slot == Spine || slot == Pelvis)
-            return (cfg.aimbotHitboxMask & ZBody) != 0;
+            return (aimMask & ZBody) != 0;
         if (slot == LUpper || slot == LFore || slot == RUpper || slot == RFore)
-            return (cfg.aimbotHitboxMask & ZArms) != 0;
+            return (aimMask & ZArms) != 0;
         if (slot == LThigh || slot == LCalf || slot == RThigh || slot == RCalf)
-            return (cfg.aimbotHitboxMask & ZLegs) != 0;
+            return (aimMask & ZLegs) != 0;
         return false;
     };
 
@@ -466,7 +482,7 @@ inline void Run(const Silenzio::EspSystem& esp,
         }
 
         // Head-dot fallback when bones are unavailable (or no usable selected bone).
-        if (!anySelectable && (cfg.aimbotHitboxMask & ZHead)) {
+        if (!anySelectable && (aimMask & ZHead)) {
             const ScreenPoint hp = ProjectPoint(&vm.m[0][0], p.head.x, p.head.y, p.head.z,
                                                 screenW, screenH);
             if (!hp.ok) return false;
@@ -563,11 +579,11 @@ inline void Run(const Silenzio::EspSystem& esp,
 
     if (keyHeld && fovPx > 0.f) {
         // Target switch delay: keep the previous target for a moment before retargeting.
-        if (bestIdx >= 0 && cfg.aimbotTargetSwitchDelay > 0.f &&
+        if (bestIdx >= 0 && aimSwitchDelay > 0.f &&
             g_lastTarget >= 0 && bestIdx != g_lastTarget) {
             const double now = NowSeconds();
             if (g_lastSwitch == 0.0) g_lastSwitch = now;
-            if ((now - g_lastSwitch) * 1000.0 < cfg.aimbotTargetSwitchDelay) {
+            if ((now - g_lastSwitch) * 1000.0 < aimSwitchDelay) {
                 if (g_lastTarget < (int)players.size()) {
                     Candidate prevCand;
                     if (BuildCandidate(g_lastTarget, players[g_lastTarget], prevCand)) {
@@ -611,20 +627,16 @@ inline void Run(const Silenzio::EspSystem& esp,
     const float degPerCount = (sens > 0.f) ? (sens * yaw * fovAdj) : 0.f;
 
     RecoilCfg rcs;
-    if (cfg.rcsMaster && entityList && esp.LocalPawn()) {
+    if (cfg.rcsMaster && aimPid >= 0) {
         // Recoil control follows the weapon actually held, never the UI selection.
-        const int def = Silenzio::GameState::ReadActiveWeaponDefIndex(proc, entityList, esp.LocalPawn());
-        const int pid = Silenzio::WeaponProfiles::ProfileForDefIndex(def);
-        if (pid >= 0) {
-            const auto& r = cfg.rcsWeapons[pid];
-            rcs.enabled     = true;
-            rcs.strengthX   = r.strengthX / 100.f;
-            rcs.strengthY   = r.strengthY / 100.f;
-            rcs.startBullet = r.startBullet > 0 ? r.startBullet : 1;
-            rcs.errorDeg    = r.errorDeg;
-            rcs.errorHz     = r.errorHz;
-            rcs.errorJitter = r.errorJitter;
-        }
+        const auto& r = cfg.rcsWeapons[aimPid];
+        rcs.enabled     = true;
+        rcs.strengthX   = r.strengthX / 100.f;
+        rcs.strengthY   = r.strengthY / 100.f;
+        rcs.startBullet = r.startBullet > 0 ? r.startBullet : 1;
+        rcs.errorDeg    = r.errorDeg;
+        rcs.errorHz     = r.errorHz;
+        rcs.errorJitter = r.errorJitter;
     }
 
     // NN frame is only read when a module needs it: data recording or recoil correction.
@@ -652,26 +664,37 @@ inline void Run(const Silenzio::EspSystem& esp,
         }
     }
 
-    float degX = 0.f, degY = 0.f;
+    float aimDegX = 0.f, aimDegY = 0.f;
+    AimAngles aimForAi{};
     if (bestIdx >= 0) {
         // Perspective-correct angular delta from the view matrix. Yaw + = right,
         // pitch + = up (mouse dy is screen-down, hence the sign flip on degY).
         const AimAngles aim = AnglesToPoint(&vm.m[0][0], targetW.x, targetW.y, targetW.z);
         if (aim.ok) {
-            const float effSmooth = Silenzio::TrustedMode::EffectiveAimSmooth(cfg.aimbotSmooth, cfg.trustedMode);
-            const float alpha = SmoothAlpha(effSmooth, ImGui::GetIO().DeltaTime);
-            degX = aim.yawDeg * alpha;
-            degY = -aim.pitchDeg * alpha;
+            aimForAi = aim;
+            const float effSmooth = Silenzio::TrustedMode::EffectiveAimSmooth(aimSmooth, cfg.trustedMode);
+            if (assistVariant) {
+                // Goal is (yaw, -pitch) in the same mouse-degree convention as
+                // the classic path; helper applies reduced gain + hard speed cap.
+                float ax = 0.f, ay = 0.f;
+                Silenzio::AimAssist::Compute(aim.yawDeg, -aim.pitchDeg, effSmooth,
+                                             std::isfinite(dt) ? dt : ImGui::GetIO().DeltaTime,
+                                             ax, ay, assistParams);
+                aimDegX = ax;
+                aimDegY = ay;
+            } else {
+                const float alpha = SmoothAlpha(effSmooth, ImGui::GetIO().DeltaTime);
+                aimDegX = aim.yawDeg * alpha;
+                aimDegY = -aim.pitchDeg * alpha;
+            }
         }
     }
 
     float rcsX = 0.f, rcsY = 0.f;
     int rcsShots = 0;
     const bool rcsEmitted = RecoilDelta(proc, clientBase, esp.LocalPawn(), rcs, rcsX, rcsY, rcsShots);
-    degX += rcsX;
-    degY -= rcsY;
 
-    // Optional NN blend (off by default). The analytic extrapolated delta always keeps
+    // Optional legacy NN blend (off by default). The analytic extrapolated delta always keeps
     // at least half of the weight, so the NN can never replace or invert it.
     //   comp = (1-k)*analyticDelta + k*predictedNextDelta,  k <= 0.5
     // The seed frame of a spray emits no analytic delta and no NN recoil either, so a
@@ -683,9 +706,103 @@ inline void Run(const Silenzio::EspSystem& esp,
         const float k = 0.5f * std::min(1.f, std::max(0.f, cfg.nnRecoilStrength));
         const float predX = dYaw * 2.f * rcs.strengthX;
         const float predY = dPitch * 2.f * rcs.strengthY;
-        degX += k * (predX - rcsX);
-        degY -= k * (predY - rcsY);
+        rcsX = rcsX + k * (predX - rcsX);
+        rcsY = rcsY + k * (predY - rcsY);
     }
+
+    // ---- neural policy runtime (section 10) -------------------------------------
+    // The shared degree-space pass below is the only place that converts degrees
+    // to mouse counts; NN outputs are merged here (never sent raw to SendInput).
+    // Hard gates: active CS2, visible target, calibrated, non-shadow and a valid
+    // model; otherwise the analytic path is kept and a fallback message is logged.
+    float aiAimDegX = 0.f, aiAimDegY = 0.f;
+    float aiRecoilDegX = 0.f, aiRecoilDegY = 0.f;
+    bool aiAimUsable = false, aiRecoilUsable = false;
+    const bool anyAiRequested = cfg.aiAimEnabled || cfg.aiRecoilEnabled;
+    if (anyAiRequested) {
+        const bool targetVis = bestIdx >= 0 && keyHeld && !aimFlashed;
+        Silenzio::Nn::PolicyInput pin{};
+        pin.targetDx = std::clamp(aimForAi.yawDeg / 30.f, -1.f, 1.f);
+        pin.targetDy = std::clamp(aimForAi.pitchDeg / 30.f, -1.f, 1.f);
+        pin.targetVisible = targetVis ? 1.f : 0.f;
+        pin.targetAngleDeg = std::isfinite(aimForAi.angleDeg) ? aimForAi.angleDeg : 0.f;
+        pin.targetDistance = 0.f;
+        pin.recoilPitch = std::isfinite(rcsY) ? rcsY : 0.f;
+        pin.recoilYaw = std::isfinite(rcsX) ? rcsX : 0.f;
+        pin.shots = static_cast<float>(rcsShots);
+        pin.dt = std::isfinite(dt) ? std::clamp(dt, 0.001f, 0.1f) : 0.016f;
+        pin.crosshairOnTarget = (bestIdx >= 0 && aimForAi.angleDeg < 1.f) ? 1.f : 0.f;
+
+        Silenzio::Nn::PolicyLimits lim{};
+        lim.gameActive = cs2Foreground;
+        lim.calibrated = cfg.aiCalibrated;
+        lim.shadowMode = cfg.aiShadowMode;
+        lim.dt = pin.dt;
+        lim.maxAimDegPerTick = 2.0f;
+        lim.maxAimSpeedDegPerSec = 120.f;
+        lim.maxRecoilDegPerTick = 1.5f;
+        lim.degreesPerUnit = 0.5f * std::clamp(cfg.aiCalibFovDeg / 90.f, 0.5f, 2.f);
+
+        if (cfg.aiAimEnabled && cfg.aiAimMode != 0) {
+            const bool loaded = g_aiAim.Ensure(cfg.aiAimModelId, cfg.aiAimModelHash);
+            if (!loaded && !g_aiAim.message.empty())
+                Silenzio::Nn::LastMessage() = g_aiAim.message;
+            else if (!cfg.aiCalibrated)
+                Silenzio::Nn::LastMessage() = Silenzio::Nn::PolicyModelStatusMessage(
+                    cfg.aiAimModelId, cfg.aiAimModelHash, loaded, g_aiAim.message, false);
+        }
+        if (cfg.aiRecoilEnabled && cfg.aiRecoilMode != 0) {
+            const bool loaded = g_aiRecoil.Ensure(cfg.aiRecoilModelId, cfg.aiRecoilModelHash);
+            if (!loaded && !g_aiRecoil.message.empty())
+                Silenzio::Nn::LastMessage() = g_aiRecoil.message;
+            else if (!cfg.aiCalibrated)
+                Silenzio::Nn::LastMessage() = Silenzio::Nn::PolicyModelStatusMessage(
+                    cfg.aiRecoilModelId, cfg.aiRecoilModelHash, loaded, g_aiRecoil.message, false);
+        }
+
+        if (cfg.aiAimEnabled && cfg.aiAimMode != 0 && g_aiAim.runtime.Loaded()) {
+            lim.triggerThreshold = cfg.aiTriggerThreshold;
+            const Silenzio::Nn::PolicyOutput out =
+                g_aiAim.runtime.Evaluate(pin, lim, cfg.aiStyleId);
+            aiAimUsable = Silenzio::AiSafety::NnOutputUsable(
+                cs2Foreground, targetVis, out.valid, cfg.aiCalibrated, cfg.aiShadowMode) &&
+                out.applied;
+            if (out.applied) { aiAimDegX = out.aimDegX; aiAimDegY = out.aimDegY; }
+            if (out.fallback) Silenzio::Nn::LastMessage() =
+                "Модель ИИ-аима недоступна — используется аналитика";
+        }
+        if (cfg.aiRecoilEnabled && cfg.aiRecoilMode != 0 && g_aiRecoil.runtime.Loaded()) {
+            const Silenzio::Nn::PolicyOutput out =
+                g_aiRecoil.runtime.Evaluate(pin, lim, cfg.aiStyleId);
+            aiRecoilUsable = Silenzio::AiSafety::NnOutputUsable(
+                cs2Foreground, targetVis, out.valid, cfg.aiCalibrated, cfg.aiShadowMode) &&
+                out.applied;
+            if (out.applied) { aiRecoilDegX = out.recoilDegX; aiRecoilDegY = out.recoilDegY; }
+            if (out.fallback) Silenzio::Nn::LastMessage() =
+                "Модель ИИ-отдачи недоступна — используется аналитика";
+        }
+    }
+
+    // Merge analytic + NN in degrees (weighted merge, never stacked/double-applied).
+    // If NN is enabled with mode 1 (pure NN) but unusable, MergeComponent keeps
+    // the analytic value (fallback).
+    float mergedAimX = Silenzio::AiSafety::MergeComponent(
+        aimDegX, aiAimDegX, cfg.aiAimEnabled ? cfg.aiAimMode : 0, cfg.aiAimBlend, aiAimUsable);
+    float mergedAimY = Silenzio::AiSafety::MergeComponent(
+        aimDegY, aiAimDegY, cfg.aiAimEnabled ? cfg.aiAimMode : 0, cfg.aiAimBlend, aiAimUsable);
+    float mergedRcsX = Silenzio::AiSafety::MergeComponent(
+        rcsX, aiRecoilDegX, cfg.aiRecoilEnabled ? cfg.aiRecoilMode : 0, cfg.aiRecoilBlend, aiRecoilUsable);
+    float mergedRcsY = Silenzio::AiSafety::MergeComponent(
+        -rcsY, -aiRecoilDegY, cfg.aiRecoilEnabled ? cfg.aiRecoilMode : 0, cfg.aiRecoilBlend, aiRecoilUsable);
+
+    // Safety clamp for NN-fed sums: per-tick angle cap.
+    mergedAimX = Silenzio::AiSafety::ClampDegrees(mergedAimX, 15.f);
+    mergedAimY = Silenzio::AiSafety::ClampDegrees(mergedAimY, 15.f);
+    mergedRcsX = Silenzio::AiSafety::ClampDegrees(mergedRcsX, 10.f);
+    mergedRcsY = Silenzio::AiSafety::ClampDegrees(mergedRcsY, 10.f);
+
+    float degX = mergedAimX + mergedRcsX;
+    float degY = mergedAimY + mergedRcsY;
 
     // GUI-editable deliberate error; 0 = perfect recoil control (strict no-op).
     // Called every enabled frame including shots == 0 so the next spray reseeds even
@@ -693,6 +810,9 @@ inline void Run(const Silenzio::EspSystem& esp,
     if (rcs.enabled)
         ApplyRecoilError(rcs, rcsShots, dt, degX, degY);
 
+    // No NN input outside active CS2 / shadow mode: MergeComponent only receives
+    // usable NN values when cs2Foreground is true and shadow is off; analytic
+    // aim/RCS are also already gated by the caller (Reset on focus loss).
     if (degX == 0.f && degY == 0.f) { g_lastMouseX = g_lastMouseY = 0; return; }
 
     // No usable sensitivity: fall back to 1 count per pixel (pre-existing behaviour).

@@ -40,8 +40,8 @@ struct Player {
     float boxW = 0.f, boxH = 0.f;
     bool  onScreen = false;     // player box intersects the screen rectangle
     bool  projected = false;    // at least one valid bone (or head fallback) is in front of the camera
-    // real skeleton
-    static constexpr int kMaxBones = 16;
+    // real skeleton: full 19-slot CS2 humanoid map (see bo::boneSlotToGame)
+    static constexpr int kMaxBones = 19;
     Vec3  boneW[kMaxBones]{};
     float boneSx[kMaxBones]{};
     float boneSy[kMaxBones]{};
@@ -52,10 +52,25 @@ struct Player {
     // the only visibility signal CS2 exposes externally. Combat features gate on this.
     bool  visible  = false;
     bool  spotted  = true;
+    int   healthPlacement = 0; // EspHealthPlacement
+    int   healthStyle = 0;     // EspHealthStyle
+    bool  visibleDataOk = false; // per-frame spotted mask available
     // movement (Sound ESP)
     float speed     = 0.f;
     bool  isMoving  = false;
     float stepPhase = 0.f;
+    // optional ESP flags (read safely, default off)
+    int   armor     = 0;       // 0..100
+    bool  hasDefuser = false;  // defuse kit
+    bool  hasKit     = false;  // alias of hasDefuser
+    bool  scoped    = false;
+    bool  defusing  = false;
+    bool  reloading = false;
+    bool  flashed   = false;
+    bool  hasC4     = false;
+    // project-to-screen tracer endpoint (origin/feet, clamped for off-screen)
+    float tracerSx  = 0.f, tracerSy = 0.f;
+    bool  tracerOk  = false;
 };
 
 struct WorldItem {
@@ -110,6 +125,8 @@ struct EspConfig {
     EspLayout        layout{};
     WeaponEspLayout  weaponLayout{};
 
+    int   healthPlacement = 0; // EspHealthPlacement
+    int   healthStyle     = 0; // EspHealthStyle
     // Sound ESP — ground ring at the enemy's feet, built in world space.
     bool  soundEsp           = false;
     bool  soundEspChamsBurst = true;
@@ -119,8 +136,31 @@ struct EspConfig {
     float soundEspRadius     = 26.f;   // ring radius, game units
     float soundEspDuration   = 0.85f;  // ring lifetime, seconds
     float soundEspThickness  = 2.0f;   // ring line width, px
-    int   soundEspRingCount  = 2;      // rings per footstep (1..3)
-    bool  soundEspFill       = false;  // soft disc under the ring
+    int   soundEspRingCount  = 1;      // rings per step (Ripple style, 1..3)
+    bool  soundEspFill       = false;  // fill style
+    int   soundEspStyle      = 0;      // 0 contour 1 fill 2 ripple
+    float soundEspFadeIn     = 0.12f;  // seconds
+    float soundEspStartScale = 0.35f;
+    float soundEspEndScale   = 1.25f;
+    float soundEspStagger    = 0.08f;  // ripple ring stagger, seconds
+    // ---- visual upgrades (appended; defaults preserve the previous look) ----
+    int   boxStyle      = 0;      // 0 Full, 1 Corners, 2 Rounded, 3 Filled
+    int   tracerStyle   = 0;      // 0 legacy bottom snapline, 1 center tracer (clamped)
+    bool  showTracers   = false;  // reference center tracers (from screen center to feet)
+    bool  trackerDot    = true;   // small center dot inside the head tracker circle
+    bool  useVisColors  = false;  // force visible/invisible color split (also auto when occ differs)
+    bool  showArmor     = false;  // compact armor bar + value near the box
+    bool  showFlags     = false;  // compact status flags (flashed/reloading/scoped/defusing/kit/c4)
+    // Visible / occluded colors. Defaults equal the existing colors, so no change
+    // unless another value is set (or useVisColors is enabled).
+    float espOccColor[4]   = { 1.f, 0.25f, 0.25f, 1.f };
+    float skelOccColor[4]  = { 1.f, 1.f, 1.f, 1.f };
+    // Zero = legacy look (blue head tracker / box color for tracers).
+    float trackerColor[4]    = { 0.f, 0.f, 0.f, 0.f };
+    float trackerOccColor[4] = { 0.f, 0.f, 0.f, 0.f };
+    float tracerColor[4]     = { 0.f, 0.f, 0.f, 0.f };
+    float tracerOccColor[4]  = { 0.f, 0.f, 0.f, 0.f };
+    float flagColor[4]       = { 1.f, 1.f, 1.f, 1.f };
 };
 
 class EspSystem {
@@ -154,6 +194,7 @@ public:
                          const Offsets& offs);
     void SetGlowTargets(const std::vector<GlowTarget>& targets);
     void StopGlowWriter();
+    void ResetSoundEsp(); // clear active Sound ESP rings / step accumulators
 
     // Clears the radar write. Call when the radar turns off.
     void ClearSpotted(const Memory::Process& proc,
@@ -164,6 +205,7 @@ public:
     const std::vector<Player>& Players() const { return players_; }
     uintptr_t LocalPawn() const { return localPawn_; }
     int       LocalTeam() const { return localTeam_; }
+    int       LocalSlot() const { return localSlot_; } // 0-based controller slot, -1 = unknown
     const Matrix4x4& ViewMatrix() const { return viewMatrix_; }
     Vec3 LocalOrigin() const { return localOrigin_; }
     std::vector<WorldItem>&       WorldItems()       { return worldItems_; }
@@ -182,6 +224,7 @@ private:
     Matrix4x4              viewMatrix_ {};
     uintptr_t              localPawn_  = 0;
     int                    localTeam_  = 0;
+    int                    localSlot_  = -1;
     Vec3                   localOrigin_{};
 
     // glow writer state (targets owned by the main thread, writer copies under lock)

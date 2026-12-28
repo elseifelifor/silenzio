@@ -16,6 +16,9 @@
 #include <vector>
 
 #include "Silenzio/Gui/Gui.h"
+#include "Silenzio/Gui/MiscGroups.h"
+#include "Silenzio/Skins/SkinCatalog.h"
+#include "Silenzio/Skins/AgentCatalog.h"
 
 namespace Silenzio {
 
@@ -71,6 +74,7 @@ std::string SerializeConfig(const OverlayConfig& c) {
     AppendInt(o, "cfgVersion", kConfigSchemaVersion);
     AppendBool(o, "trustedMode", c.trustedMode);
     AppendBool(o, "darkTheme", c.darkTheme);
+    AppendBool(o, "liquidGlassMenu", c.liquidGlassMenu);
     AppendFloat(o, "guiScale", c.guiScale);
     AppendInt(o, "lang", c.lang);
     AppendInt(o, "colorPreset", c.colorPreset);
@@ -86,8 +90,18 @@ std::string SerializeConfig(const OverlayConfig& c) {
     AppendBool(o, "espWeapon", c.espWeapon);
     AppendBool(o, "espDistance", c.espDistance);
     AppendBool(o, "espSnapline", c.espSnapline);
+    AppendBool(o, "espTracers", c.espTracers);
+    AppendInt(o, "espBoxStyle", c.espBoxStyle);
+    AppendInt(o, "espTracerStyle", c.espTracerStyle);
+    AppendBool(o, "espTrackerDot", c.espTrackerDot);
+    AppendBool(o, "espUseVisColors", c.espUseVisColors);
+    AppendBool(o, "espArmor", c.espArmor);
+    AppendBool(o, "espFlags", c.espFlags);
     AppendCol(o, "espBoxColor", c.espBoxColor);
+    AppendCol(o, "espOccColor", c.espOccColor);
     AppendCol(o, "espSkelColor", c.espSkelColor);
+    AppendCol(o, "espSkelOccColor", c.espSkelOccColor);
+    AppendCol(o, "espTrackerColor", c.espTrackerColor);
     AppendCol(o, "espNameColor", c.espNameColor);
     AppendCol(o, "espWeaponColor", c.espWeaponColor);
     for (int e = 0; e < EspElemCount; ++e) {
@@ -110,16 +124,74 @@ std::string SerializeConfig(const OverlayConfig& c) {
     AppendCol(o, "chamsOccColor", c.chamsOccColor);
     AppendInt(o, "chamsVisStyle", c.chamsVisStyle);
     AppendInt(o, "chamsOccStyle", c.chamsOccStyle);
+    AppendBool(o, "matChamsEnabled", c.matChamsEnabled);
+    for (int g = 0; g < 6; ++g) {
+        char k[64];
+        const auto& m = c.matChams[g];
+        std::snprintf(k, sizeof(k), "matChams%d_material", g); AppendInt(o, k, m.material);
+        std::snprintf(k, sizeof(k), "matChams%d_visEn", g); AppendBool(o, k, m.visibleEnabled);
+        std::snprintf(k, sizeof(k), "matChams%d_visCol", g); AppendCol(o, k, m.visibleColor);
+        std::snprintf(k, sizeof(k), "matChams%d_hidEn", g); AppendBool(o, k, m.hiddenEnabled);
+        std::snprintf(k, sizeof(k), "matChams%d_hidCol", g); AppendCol(o, k, m.hiddenColor);
+    }
+
+    AppendBool(o, "noSmoke", c.noSmoke);
+    AppendBool(o, "noScopeOverlay", c.noScopeOverlay);
+    AppendBool(o, "noScopeBlur", c.noScopeBlur);
+    AppendFloat(o, "flashMaxAlpha", c.flashMaxAlpha);
+    AppendBool(o, "glowBomb", c.glowBomb);
+    AppendBool(o, "glowItems", c.glowItems);
+    AppendBool(o, "glowUtility", c.glowUtility);
+    AppendBool(o, "glowDroppedBomb", c.glowDroppedBomb);
+    AppendBool(o, "glowThrown", c.glowThrown);
+
+    AppendBool(o, "viewFovEnabled", c.viewFovEnabled);
+    AppendInt(o, "viewFov", c.viewFov);
+    AppendBool(o, "viewThirdPerson", c.viewThirdPerson);
+    AppendInt(o, "viewThirdPersonKey", c.viewThirdPersonKey);
+    AppendInt(o, "viewThirdPersonMode", c.viewThirdPersonMode);
+    AppendBool(o, "viewThirdPersonScopedOff", c.viewThirdPersonScopedOff);
+    AppendBool(o, "viewmodelEnabled", c.viewmodelEnabled);
+    AppendFloat(o, "viewmodelFov", c.viewmodelFov);
+    AppendFloat(o, "viewmodelX", c.viewmodelX);
+    AppendFloat(o, "viewmodelY", c.viewmodelY);
+    AppendFloat(o, "viewmodelZ", c.viewmodelZ);
+
+    AppendBool(o, "killEffects", c.killEffects);
+    AppendInt(o, "killEffect", c.killEffect);
+    AppendFloat(o, "killEffectGravity", c.killEffectGravity);
+    AppendBool(o, "hitmarkerWorld", c.hitmarkerWorld);
+    AppendBool(o, "hitmarkerDamage", c.hitmarkerDamage);
+    AppendFloat(o, "hitmarkerDuration", c.hitmarkerDuration);
+    AppendFloat(o, "hitmarkerSize", c.hitmarkerSize);
+    AppendCol(o, "hitmarkerColor", c.hitmarkerColor);
+    AppendCol(o, "hitmarkerKillColor", c.hitmarkerKillColor);
+    AppendBool(o, "selfEffect", c.selfEffect);
+    AppendInt(o, "selfEffectIndex", c.selfEffectIndex);
+
+    AppendBool(o, "worldEspGrenades", c.worldEspGrenades);
+    AppendBool(o, "worldEspGrenadeTrails", c.worldEspGrenadeTrails);
+    AppendBool(o, "worldEspGrenadeTimers", c.worldEspGrenadeTimers);
+    AppendBool(o, "worldEspGrenadeLanding", c.worldEspGrenadeLanding);
+    AppendBool(o, "worldEspGrenadeSmokeArea", c.worldEspGrenadeSmokeArea);
+    AppendBool(o, "worldEspGrenadeFireArea", c.worldEspGrenadeFireArea);
+    AppendBool(o, "worldEspGrenadeNames", c.worldEspGrenadeNames);
+    AppendBool(o, "worldEspItems", c.worldEspItems);
+    AppendBool(o, "worldEspItemWeapons", c.worldEspItemWeapons);
+    AppendBool(o, "worldEspItemUtility", c.worldEspItemUtility);
+    AppendBool(o, "worldEspItemBomb", c.worldEspItemBomb);
+    AppendBool(o, "worldEspItemKits", c.worldEspItemKits);
+    AppendBool(o, "worldEspItemNames", c.worldEspItemNames);
+    AppendBool(o, "worldEspItemAmmo", c.worldEspItemAmmo);
 
     AppendBool(o, "aimbotEnabled", c.aimbotEnabled);
+    AppendInt(o, "aimVariant", c.aimVariant);
     AppendInt(o, "aimActivation", static_cast<int>(c.aimActivation));
     AppendBind(o, "aimBind", c.aimBind);
     AppendBind(o, "triggerBind", c.triggerBind);
     AppendBool(o, "aimbotDrawFov", c.aimbotDrawFov);
     AppendBool(o, "aimbotDrawTarget", c.aimbotDrawTarget);
     AppendBool(o, "aimbotFlashCheck", c.aimbotFlashCheck);
-    AppendBool(o, "aimbotOnlyVisible", c.aimbotOnlyVisible);
-    AppendBool(o, "triggerOnlyVisible", c.triggerOnlyVisible);
     AppendFloat(o, "aimbotFov", c.aimbotFov);
     AppendFloat(o, "aimbotSmooth", c.aimbotSmooth);
     AppendInt(o, "aimbotBone", c.aimbotBone);
@@ -143,16 +215,23 @@ std::string SerializeConfig(const OverlayConfig& c) {
 
     AppendInt(o, "weaponSelected", c.weaponSelected);
     AppendBool(o, "triggerMaster", c.triggerMaster);
+    AppendInt(o, "triggerFireMode", c.triggerFireMode);
     AppendBool(o, "rcsMaster", c.rcsMaster);
     AppendInt(o, "triggerHitboxMask", c.triggerHitboxMask);
     for (int p = 0; p < WeaponProfiles::kProfileCount; ++p) {
         const char* pk = WeaponProfiles::kProfiles[p].key;
         char k[96];
+        const auto& a = c.aimWeapons[p];
+        std::snprintf(k, sizeof(k), "aim_%s_smooth", pk); AppendFloat(o, k, a.smooth);
+        std::snprintf(k, sizeof(k), "aim_%s_fov", pk); AppendFloat(o, k, a.fov);
+        std::snprintf(k, sizeof(k), "aim_%s_switch", pk); AppendFloat(o, k, a.targetSwitchDelay);
+        std::snprintf(k, sizeof(k), "aim_%s_hitbox", pk); AppendInt(o, k, a.hitboxMask);
         const auto& t = c.triggerWeapons[p];
         std::snprintf(k, sizeof(k), "trig_%s_useAim", pk); AppendBool(o, k, t.useAim);
         std::snprintf(k, sizeof(k), "trig_%s_sticky", pk); AppendBool(o, k, t.sticky);
         std::snprintf(k, sizeof(k), "trig_%s_delayBefore", pk); AppendFloat(o, k, t.delayBeforeMs);
         std::snprintf(k, sizeof(k), "trig_%s_delayAfter", pk); AppendFloat(o, k, t.delayAfterMs);
+        std::snprintf(k, sizeof(k), "trig_%s_sprayHold", pk); AppendFloat(o, k, t.sprayHoldMs);
         const auto& r = c.rcsWeapons[p];
         std::snprintf(k, sizeof(k), "rcs_%s_strengthX", pk); AppendFloat(o, k, r.strengthX);
         std::snprintf(k, sizeof(k), "rcs_%s_strengthY", pk); AppendFloat(o, k, r.strengthY);
@@ -168,9 +247,14 @@ std::string SerializeConfig(const OverlayConfig& c) {
     AppendBool(o, "radarHack", c.radarHack);
     AppendBool(o, "noFlash", c.noFlash);
     AppendBool(o, "obsBypass", c.obsBypass);
+    AppendBool(o, "knifeBot", c.knifeBot);
+    AppendBool(o, "zeusBot", c.zeusBot);
+    AppendBool(o, "autoAcceptMatch", c.autoAcceptMatch);
+    AppendBool(o, "cancelMatchButton", c.cancelMatchButton);
 
     AppendBind(o, "bindMenu", c.bindMenu);
     AppendBind(o, "bindEsp", c.bindEsp);
+    AppendBind(o, "bindEspOnlyVisible", c.bindEspOnlyVisible);
     AppendBind(o, "bindChams", c.bindChams);
     AppendBind(o, "bindBhop", c.bindBhop);
     AppendBind(o, "bindRadar", c.bindRadar);
@@ -198,6 +282,13 @@ std::string SerializeConfig(const OverlayConfig& c) {
     AppendFloat(o, "soundEspThickness", c.soundEspThickness);
     AppendInt(o, "soundEspRingCount", c.soundEspRingCount);
     AppendBool(o, "soundEspFill", c.soundEspFill);
+    AppendInt(o, "soundEspStyle", c.soundEspStyle);
+    AppendFloat(o, "soundEspFadeIn", c.soundEspFadeIn);
+    AppendFloat(o, "soundEspStartScale", c.soundEspStartScale);
+    AppendFloat(o, "soundEspEndScale", c.soundEspEndScale);
+    AppendFloat(o, "soundEspStagger", c.soundEspStagger);
+    AppendInt(o, "espHealthPlacement", c.espHealthPlacement);
+    AppendInt(o, "espHealthStyle", c.espHealthStyle);
 
     AppendBool(o, "hitmarker", c.hitmarker);
     AppendBool(o, "crosshairCustom", c.crosshairCustom);
@@ -214,12 +305,69 @@ std::string SerializeConfig(const OverlayConfig& c) {
     o += '\n';
     AppendBool(o, "showBindsHud", c.showBindsHud);
     AppendBool(o, "showBombTimer", c.showBombTimer);
+    AppendBool(o, "velocityGraph", c.velocityGraph);
+    AppendInt(o, "velocitySampleRate", c.velocitySampleRate);
+    AppendFloat(o, "velocitySampleLength", c.velocitySampleLength);
+    AppendFloat(o, "velocityPosX", c.velocityPosX);
+    AppendFloat(o, "velocityPosY", c.velocityPosY);
+    AppendBool(o, "radarOverlay", c.radarOverlay);
+    AppendBool(o, "radarOverlayNoRotate", c.radarOverlayNoRotate);
+    AppendBool(o, "radarOverlayTeam", c.radarOverlayTeam);
+    AppendFloat(o, "radarOverlayRange", c.radarOverlayRange);
+    AppendFloat(o, "radarPosX", c.radarPosX);
+    AppendFloat(o, "radarPosY", c.radarPosY);
     AppendBool(o, "hudLiquidGlass", c.hudLiquidGlass);
     for (int e = 0; e < HudElemCount; ++e) {
         char k[64];
         std::snprintf(k, sizeof(k), "hudLayout_%s", kHudElementNames[e]);
         AppendOff2(o, k, c.hudLayout[e]);
     }
+
+    AppendBool(o, "skinsEnabled", c.skinsEnabled);
+    AppendInt(o, "skinPreviewTeam", c.skinPreviewTeam);
+    AppendInt(o, "skinAgentCT", c.skinAgentCT);
+    AppendInt(o, "skinAgentT", c.skinAgentT);
+    for (int w = 0; w < Skins::kWeaponCount; ++w) {
+        char k[32];
+        std::snprintf(k, sizeof(k), "skin_%d", w);
+        AppendInt(o, k, c.skinSelections[w]);
+        std::snprintf(k, sizeof(k), "skinWear_%d", w);
+        AppendFloat(o, k, c.skinWear[w]);
+        std::snprintf(k, sizeof(k), "skinSeed_%d", w);
+        AppendInt(o, k, c.skinSeed[w]);
+    }
+
+    // ---- AI policy runtime (section 10) ----
+    // Only model ids/hashes/styles are shared; weights and video links are never
+    // serialized into the config or the share code.
+    AppendBool(o, "aiAimEnabled", c.aiAimEnabled);
+    AppendBool(o, "aiRecoilEnabled", c.aiRecoilEnabled);
+    AppendBool(o, "aiTriggerEnabled", c.aiTriggerEnabled);
+    AppendInt(o, "aiAimMode", c.aiAimMode);
+    AppendInt(o, "aiRecoilMode", c.aiRecoilMode);
+    AppendFloat(o, "aiAimBlend", c.aiAimBlend);
+    AppendFloat(o, "aiRecoilBlend", c.aiRecoilBlend);
+    AppendFloat(o, "aiTriggerThreshold", c.aiTriggerThreshold);
+    o += "aiAimModelId "; o += c.aiAimModelId; o += '\n';
+    o += "aiRecoilModelId "; o += c.aiRecoilModelId; o += '\n';
+    o += "aiTriggerModelId "; o += c.aiTriggerModelId; o += '\n';
+    o += "aiAimModelHash "; o += c.aiAimModelHash; o += '\n';
+    o += "aiRecoilModelHash "; o += c.aiRecoilModelHash; o += '\n';
+    o += "aiTriggerModelHash "; o += c.aiTriggerModelHash; o += '\n';
+    o += "aiStyleId "; o += c.aiStyleId; o += '\n';
+    AppendBool(o, "aiRecordSelf", c.aiRecordSelf);
+    AppendBool(o, "aiAutoTrain", c.aiAutoTrain);
+    AppendBool(o, "aiAutoPromote", c.aiAutoPromote);
+    AppendInt(o, "aiStreamQualityCap", c.aiStreamQualityCap);
+    AppendInt(o, "aiStreamBufferMb", c.aiStreamBufferMb);
+    AppendBool(o, "aiKeepFeaturesInMemory", c.aiKeepFeaturesInMemory);
+    AppendBool(o, "aiShadowMode", c.aiShadowMode);
+    AppendBool(o, "aiCalibrated", c.aiCalibrated);
+    AppendFloat(o, "aiCalibFovDeg", c.aiCalibFovDeg);
+    AppendFloat(o, "aiCalibSensitivity", c.aiCalibSensitivity);
+    AppendInt(o, "aiComputeDevice", c.aiComputeDevice);
+    AppendInt(o, "aiThreads", c.aiThreads);
+    AppendInt(o, "miscSubTab", SanitizeMiscSubTab(c.miscSubTab));
     return o;
 }
 
@@ -416,6 +564,7 @@ bool ParseConfigText(const std::string& text, OverlayConfig& out, std::string* e
     r.Int("cfgVersion", fileVersion);
     r.Bool("trustedMode", nc.trustedMode);
     r.Bool("darkTheme", nc.darkTheme);
+    r.Bool("liquidGlassMenu", nc.liquidGlassMenu);
     r.Float("guiScale", nc.guiScale);
     r.Int("lang", nc.lang);
     r.Int("colorPreset", nc.colorPreset);
@@ -431,8 +580,18 @@ bool ParseConfigText(const std::string& text, OverlayConfig& out, std::string* e
     r.Bool("espWeapon", nc.espWeapon);
     r.Bool("espDistance", nc.espDistance);
     r.Bool("espSnapline", nc.espSnapline);
+    r.Bool("espTracers", nc.espTracers);
+    r.Int("espBoxStyle", nc.espBoxStyle);
+    r.Int("espTracerStyle", nc.espTracerStyle);
+    r.Bool("espTrackerDot", nc.espTrackerDot);
+    r.Bool("espUseVisColors", nc.espUseVisColors);
+    r.Bool("espArmor", nc.espArmor);
+    r.Bool("espFlags", nc.espFlags);
     r.Col("espBoxColor", nc.espBoxColor);
+    r.Col("espOccColor", nc.espOccColor);
     r.Col("espSkelColor", nc.espSkelColor);
+    r.Col("espSkelOccColor", nc.espSkelOccColor);
+    r.Col("espTrackerColor", nc.espTrackerColor);
     r.Col("espNameColor", nc.espNameColor);
     r.Col("espWeaponColor", nc.espWeaponColor);
     for (int e = 0; e < EspElemCount && r.ok; ++e) {
@@ -455,8 +614,68 @@ bool ParseConfigText(const std::string& text, OverlayConfig& out, std::string* e
     r.Col("chamsOccColor", nc.chamsOccColor);
     r.Int("chamsVisStyle", nc.chamsVisStyle);
     r.Int("chamsOccStyle", nc.chamsOccStyle);
+    r.Bool("matChamsEnabled", nc.matChamsEnabled);
+    for (int g = 0; g < 6 && r.ok; ++g) {
+        char k[64];
+        auto& m = nc.matChams[g];
+        std::snprintf(k, sizeof(k), "matChams%d_material", g); r.Int(k, m.material);
+        std::snprintf(k, sizeof(k), "matChams%d_visEn", g); r.Bool(k, m.visibleEnabled);
+        std::snprintf(k, sizeof(k), "matChams%d_visCol", g); r.Col(k, m.visibleColor);
+        std::snprintf(k, sizeof(k), "matChams%d_hidEn", g); r.Bool(k, m.hiddenEnabled);
+        std::snprintf(k, sizeof(k), "matChams%d_hidCol", g); r.Col(k, m.hiddenColor);
+    }
+
+    r.Bool("noSmoke", nc.noSmoke);
+    r.Bool("noScopeOverlay", nc.noScopeOverlay);
+    r.Bool("noScopeBlur", nc.noScopeBlur);
+    r.Float("flashMaxAlpha", nc.flashMaxAlpha);
+    r.Bool("glowBomb", nc.glowBomb);
+    r.Bool("glowItems", nc.glowItems);
+    r.Bool("glowUtility", nc.glowUtility);
+    r.Bool("glowDroppedBomb", nc.glowDroppedBomb);
+    r.Bool("glowThrown", nc.glowThrown);
+
+    r.Bool("viewFovEnabled", nc.viewFovEnabled);
+    r.Int("viewFov", nc.viewFov);
+    r.Bool("viewThirdPerson", nc.viewThirdPerson);
+    r.Int("viewThirdPersonKey", nc.viewThirdPersonKey);
+    r.Int("viewThirdPersonMode", nc.viewThirdPersonMode);
+    r.Bool("viewThirdPersonScopedOff", nc.viewThirdPersonScopedOff);
+    r.Bool("viewmodelEnabled", nc.viewmodelEnabled);
+    r.Float("viewmodelFov", nc.viewmodelFov);
+    r.Float("viewmodelX", nc.viewmodelX);
+    r.Float("viewmodelY", nc.viewmodelY);
+    r.Float("viewmodelZ", nc.viewmodelZ);
+
+    r.Bool("killEffects", nc.killEffects);
+    r.Int("killEffect", nc.killEffect);
+    r.Float("killEffectGravity", nc.killEffectGravity);
+    r.Bool("hitmarkerWorld", nc.hitmarkerWorld);
+    r.Bool("hitmarkerDamage", nc.hitmarkerDamage);
+    r.Float("hitmarkerDuration", nc.hitmarkerDuration);
+    r.Float("hitmarkerSize", nc.hitmarkerSize);
+    r.Col("hitmarkerColor", nc.hitmarkerColor);
+    r.Col("hitmarkerKillColor", nc.hitmarkerKillColor);
+    r.Bool("selfEffect", nc.selfEffect);
+    r.Int("selfEffectIndex", nc.selfEffectIndex);
+
+    r.Bool("worldEspGrenades", nc.worldEspGrenades);
+    r.Bool("worldEspGrenadeTrails", nc.worldEspGrenadeTrails);
+    r.Bool("worldEspGrenadeTimers", nc.worldEspGrenadeTimers);
+    r.Bool("worldEspGrenadeLanding", nc.worldEspGrenadeLanding);
+    r.Bool("worldEspGrenadeSmokeArea", nc.worldEspGrenadeSmokeArea);
+    r.Bool("worldEspGrenadeFireArea", nc.worldEspGrenadeFireArea);
+    r.Bool("worldEspGrenadeNames", nc.worldEspGrenadeNames);
+    r.Bool("worldEspItems", nc.worldEspItems);
+    r.Bool("worldEspItemWeapons", nc.worldEspItemWeapons);
+    r.Bool("worldEspItemUtility", nc.worldEspItemUtility);
+    r.Bool("worldEspItemBomb", nc.worldEspItemBomb);
+    r.Bool("worldEspItemKits", nc.worldEspItemKits);
+    r.Bool("worldEspItemNames", nc.worldEspItemNames);
+    r.Bool("worldEspItemAmmo", nc.worldEspItemAmmo);
 
     r.Bool("aimbotEnabled", nc.aimbotEnabled);
+    r.Int("aimVariant", nc.aimVariant);
     {
         auto it = m.find("aimActivation");
         if (it != m.end()) {
@@ -470,8 +689,6 @@ bool ParseConfigText(const std::string& text, OverlayConfig& out, std::string* e
     r.Bool("aimbotDrawFov", nc.aimbotDrawFov);
     r.Bool("aimbotDrawTarget", nc.aimbotDrawTarget);
     r.Bool("aimbotFlashCheck", nc.aimbotFlashCheck);
-    r.Bool("aimbotOnlyVisible", nc.aimbotOnlyVisible);
-    r.Bool("triggerOnlyVisible", nc.triggerOnlyVisible);
     r.Float("aimbotFov", nc.aimbotFov);
     r.Float("aimbotSmooth", nc.aimbotSmooth);
     r.Int("aimbotBone", nc.aimbotBone);
@@ -504,6 +721,7 @@ bool ParseConfigText(const std::string& text, OverlayConfig& out, std::string* e
         }
     }
     r.Bool("triggerMaster", nc.triggerMaster);
+    r.Int("triggerFireMode", nc.triggerFireMode);
     r.Bool("rcsMaster", nc.rcsMaster);
     r.Int("triggerHitboxMask", nc.triggerHitboxMask);
 
@@ -515,10 +733,15 @@ bool ParseConfigText(const std::string& text, OverlayConfig& out, std::string* e
 
     for (const auto& pk : pkeys) {
         char k[96];
+        std::snprintf(k, sizeof(k), "aim_%s_smooth", pk.key);       r.Float(k, nc.aimWeapons[pk.id].smooth);
+        std::snprintf(k, sizeof(k), "aim_%s_fov", pk.key);          r.Float(k, nc.aimWeapons[pk.id].fov);
+        std::snprintf(k, sizeof(k), "aim_%s_switch", pk.key);       r.Float(k, nc.aimWeapons[pk.id].targetSwitchDelay);
+        std::snprintf(k, sizeof(k), "aim_%s_hitbox", pk.key);       r.Int(k, nc.aimWeapons[pk.id].hitboxMask);
         std::snprintf(k, sizeof(k), "trig_%s_useAim", pk.key);      r.Bool(k, nc.triggerWeapons[pk.id].useAim);
         std::snprintf(k, sizeof(k), "trig_%s_sticky", pk.key);      r.Bool(k, nc.triggerWeapons[pk.id].sticky);
         std::snprintf(k, sizeof(k), "trig_%s_delayBefore", pk.key); r.Float(k, nc.triggerWeapons[pk.id].delayBeforeMs);
         std::snprintf(k, sizeof(k), "trig_%s_delayAfter", pk.key);  r.Float(k, nc.triggerWeapons[pk.id].delayAfterMs);
+        std::snprintf(k, sizeof(k), "trig_%s_sprayHold", pk.key);   r.Float(k, nc.triggerWeapons[pk.id].sprayHoldMs);
         std::snprintf(k, sizeof(k), "rcs_%s_strengthX", pk.key);    r.Float(k, nc.rcsWeapons[pk.id].strengthX);
         std::snprintf(k, sizeof(k), "rcs_%s_strengthY", pk.key);    r.Float(k, nc.rcsWeapons[pk.id].strengthY);
         std::snprintf(k, sizeof(k), "rcs_%s_startBullet", pk.key);  r.Int(k, nc.rcsWeapons[pk.id].startBullet);
@@ -533,9 +756,14 @@ bool ParseConfigText(const std::string& text, OverlayConfig& out, std::string* e
     r.Bool("radarHack", nc.radarHack);
     r.Bool("noFlash", nc.noFlash);
     r.Bool("obsBypass", nc.obsBypass);
+    r.Bool("knifeBot", nc.knifeBot);
+    r.Bool("zeusBot", nc.zeusBot);
+    r.Bool("autoAcceptMatch", nc.autoAcceptMatch);
+    r.Bool("cancelMatchButton", nc.cancelMatchButton);
 
     r.Bind("bindMenu", nc.bindMenu);
     r.Bind("bindEsp", nc.bindEsp);
+    r.Bind("bindEspOnlyVisible", nc.bindEspOnlyVisible);
     r.Bind("bindChams", nc.bindChams);
     r.Bind("bindBhop", nc.bindBhop);
     r.Bind("bindRadar", nc.bindRadar);
@@ -563,6 +791,13 @@ bool ParseConfigText(const std::string& text, OverlayConfig& out, std::string* e
     r.Float("soundEspThickness", nc.soundEspThickness);
     r.Int("soundEspRingCount", nc.soundEspRingCount);
     r.Bool("soundEspFill", nc.soundEspFill);
+    r.Int("soundEspStyle", nc.soundEspStyle);
+    r.Float("soundEspFadeIn", nc.soundEspFadeIn);
+    r.Float("soundEspStartScale", nc.soundEspStartScale);
+    r.Float("soundEspEndScale", nc.soundEspEndScale);
+    r.Float("soundEspStagger", nc.soundEspStagger);
+    r.Int("espHealthPlacement", nc.espHealthPlacement);
+    r.Int("espHealthStyle", nc.espHealthStyle);
 
     r.Bool("hitmarker", nc.hitmarker);
     r.Bool("crosshairCustom", nc.crosshairCustom);
@@ -582,11 +817,82 @@ bool ParseConfigText(const std::string& text, OverlayConfig& out, std::string* e
     }
     r.Bool("showBindsHud", nc.showBindsHud);
     r.Bool("showBombTimer", nc.showBombTimer);
+    r.Bool("velocityGraph", nc.velocityGraph);
+    r.Int("velocitySampleRate", nc.velocitySampleRate);
+    r.Float("velocitySampleLength", nc.velocitySampleLength);
+    r.Float("velocityPosX", nc.velocityPosX);
+    r.Float("velocityPosY", nc.velocityPosY);
+    r.Bool("radarOverlay", nc.radarOverlay);
+    r.Bool("radarOverlayNoRotate", nc.radarOverlayNoRotate);
+    r.Bool("radarOverlayTeam", nc.radarOverlayTeam);
+    r.Float("radarOverlayRange", nc.radarOverlayRange);
+    r.Float("radarPosX", nc.radarPosX);
+    r.Float("radarPosY", nc.radarPosY);
     r.Bool("hudLiquidGlass", nc.hudLiquidGlass);
     for (int e = 0; e < HudElemCount && r.ok; ++e) {
         char k[64];
         std::snprintf(k, sizeof(k), "hudLayout_%s", kHudElementNames[e]);
         r.Off2(k, nc.hudLayout[e]);
+    }
+
+    r.Bool("skinsEnabled", nc.skinsEnabled);
+    r.Int("skinPreviewTeam", nc.skinPreviewTeam);
+    r.Int("skinAgentCT", nc.skinAgentCT);
+    r.Int("skinAgentT", nc.skinAgentT);
+    for (int w = 0; w < Skins::kWeaponCount && r.ok; ++w) {
+        char k[32];
+        std::snprintf(k, sizeof(k), "skin_%d", w);
+        r.Int(k, nc.skinSelections[w]);
+        std::snprintf(k, sizeof(k), "skinWear_%d", w);
+        r.Float(k, nc.skinWear[w]);
+        std::snprintf(k, sizeof(k), "skinSeed_%d", w);
+        r.Int(k, nc.skinSeed[w]);
+    }
+
+    // ---- AI policy runtime (section 10) ----
+    r.Bool("aiAimEnabled", nc.aiAimEnabled);
+    r.Bool("aiRecoilEnabled", nc.aiRecoilEnabled);
+    r.Bool("aiTriggerEnabled", nc.aiTriggerEnabled);
+    r.Int("aiAimMode", nc.aiAimMode);
+    r.Int("aiRecoilMode", nc.aiRecoilMode);
+    r.Float("aiAimBlend", nc.aiAimBlend);
+    r.Float("aiRecoilBlend", nc.aiRecoilBlend);
+    r.Float("aiTriggerThreshold", nc.aiTriggerThreshold);
+    auto readStr = [&](const char* k, char* dst, std::size_t sz) {
+        auto it = m.find(k);
+        if (it == m.end()) return;
+        std::snprintf(dst, sz, "%s", it->second.c_str());
+    };
+    readStr("aiAimModelId", nc.aiAimModelId, sizeof(nc.aiAimModelId));
+    readStr("aiRecoilModelId", nc.aiRecoilModelId, sizeof(nc.aiRecoilModelId));
+    readStr("aiTriggerModelId", nc.aiTriggerModelId, sizeof(nc.aiTriggerModelId));
+    readStr("aiAimModelHash", nc.aiAimModelHash, sizeof(nc.aiAimModelHash));
+    readStr("aiRecoilModelHash", nc.aiRecoilModelHash, sizeof(nc.aiRecoilModelHash));
+    readStr("aiTriggerModelHash", nc.aiTriggerModelHash, sizeof(nc.aiTriggerModelHash));
+    readStr("aiStyleId", nc.aiStyleId, sizeof(nc.aiStyleId));
+    r.Bool("aiRecordSelf", nc.aiRecordSelf);
+    r.Bool("aiAutoTrain", nc.aiAutoTrain);
+    r.Bool("aiAutoPromote", nc.aiAutoPromote);
+    r.Int("aiStreamQualityCap", nc.aiStreamQualityCap);
+    r.Int("aiStreamBufferMb", nc.aiStreamBufferMb);
+    r.Bool("aiKeepFeaturesInMemory", nc.aiKeepFeaturesInMemory);
+    r.Bool("aiShadowMode", nc.aiShadowMode);
+    r.Bool("aiCalibrated", nc.aiCalibrated);
+    r.Float("aiCalibFovDeg", nc.aiCalibFovDeg);
+    r.Float("aiCalibSensitivity", nc.aiCalibSensitivity);
+    r.Int("aiComputeDevice", nc.aiComputeDevice);
+    r.Int("aiThreads", nc.aiThreads);
+    r.Int("miscSubTab", nc.miscSubTab);
+    // Optional legacy field (activeTab is UI-only and not serialized anymore).
+    // Before schema 9 the index 5 meant Settings; it must not open Skins now.
+    {
+        auto it = m.find("activeTab");
+        if (it != m.end()) {
+            int tab = 0;
+            if (!ParseIntExact(it->second, tab)) r.Fail("invalid integer for 'activeTab'");
+            else if (fileVersion < 9 && tab == 5) nc.activeTab = 6;
+            else nc.activeTab = tab;
+        }
     }
 
     // ---- legacy schema migrations (v1..v3) -----------------------------------------
@@ -652,6 +958,35 @@ bool ParseConfigText(const std::string& text, OverlayConfig& out, std::string* e
         nc.nnRecoilStrength = 0.f;
     }
 
+    if (fileVersion < 5) {
+        // v5: per-weapon Aimbot profiles inherit the old global Aimbot values, and
+        // the old shared shotgun profile is copied to every individual shotgun.
+        for (int p = 0; p < WeaponProfiles::kProfileCount; ++p) {
+            const char* pk = WeaponProfiles::kProfiles[p].key;
+            char k[96];
+            std::snprintf(k, sizeof(k), "aim_%s_smooth", pk);
+            if (m.find(k) == m.end()) {
+                nc.aimWeapons[p].smooth = nc.aimbotSmooth;
+                nc.aimWeapons[p].fov = nc.aimbotFov;
+                nc.aimWeapons[p].targetSwitchDelay = nc.aimbotTargetSwitchDelay;
+                nc.aimWeapons[p].hitboxMask = nc.aimbotHitboxMask;
+            }
+        }
+        const int shotIds[] = {
+            WeaponProfiles::kNova, WeaponProfiles::kXm1014,
+            WeaponProfiles::kMag7, WeaponProfiles::kSawedOff
+        };
+        for (int id : shotIds) {
+            const char* pk = WeaponProfiles::kProfiles[id].key;
+            char k[96];
+            std::snprintf(k, sizeof(k), "trig_%s_sticky", pk);
+            if (m.find(k) == m.end()) {
+                nc.triggerWeapons[id] = nc.triggerWeapons[WeaponProfiles::kShotgun];
+                nc.rcsWeapons[id] = nc.rcsWeapons[WeaponProfiles::kShotgun];
+            }
+        }
+    }
+
     if (sawWeaponSelected) {
         if (fileVersion < 4)
             nc.weaponSelected = WeaponProfiles::MigrateLegacySlot(legacyWeaponSelected);
@@ -678,6 +1013,7 @@ bool ParseConfigText(const std::string& text, OverlayConfig& out, std::string* e
     ClampWeaponEspLayout(nc.espWeaponLayout);
     if (!std::isfinite(nc.guiScale)) nc.guiScale = 1.0f;
     nc.guiScale = std::clamp(nc.guiScale, 0.75f, 1.5f);
+    nc.aimVariant = (nc.aimVariant == 1) ? 1 : 0;
     {
         const int act = static_cast<int>(nc.aimActivation);
         if (act < static_cast<int>(AimActivation::Always) ||
@@ -686,6 +1022,17 @@ bool ParseConfigText(const std::string& text, OverlayConfig& out, std::string* e
     }
     if (!WeaponProfiles::IsValidProfile(nc.weaponSelected))
         nc.weaponSelected = WeaponProfiles::kAk47;
+    nc.weaponSelected = WeaponProfiles::SanitizeSelectedProfile(nc.weaponSelected);
+    for (int p = 0; p < OverlayConfig::kWeaponCount; ++p) {
+        auto& a = nc.aimWeapons[p];
+        if (!std::isfinite(a.smooth)) a.smooth = 3.f;
+        if (!std::isfinite(a.fov)) a.fov = 5.f;
+        if (!std::isfinite(a.targetSwitchDelay)) a.targetSwitchDelay = 0.f;
+        a.smooth = std::clamp(a.smooth, 0.1f, 50.f);
+        a.fov = std::clamp(a.fov, 0.1f, 85.f);
+        a.targetSwitchDelay = std::clamp(a.targetSwitchDelay, 0.f, 2000.f);
+        a.hitboxMask = std::clamp(a.hitboxMask, 1, 15);
+    }
     auto sanitizeBind = [](KeyBind& bind, int fallbackVk) {
         if (bind.vk < 0 || bind.vk >= 256) bind.vk = fallbackVk;
         const int mode = static_cast<int>(bind.mode);
@@ -697,16 +1044,123 @@ bool ParseConfigText(const std::string& text, OverlayConfig& out, std::string* e
     sanitizeBind(nc.triggerBind, 0);
     sanitizeBind(nc.bindMenu, VK_DELETE);
     sanitizeBind(nc.bindEsp, 0);
+    sanitizeBind(nc.bindEspOnlyVisible, 0);
     sanitizeBind(nc.bindChams, 0);
     sanitizeBind(nc.bindBhop, 0);
     sanitizeBind(nc.bindRadar, 0);
     sanitizeBind(nc.bindNoFlash, 0);
     sanitizeBind(nc.bindGrenadeTraj, 0);
     sanitizeBind(nc.bindSoundEsp, 0);
-    if (nc.activeTab < 0 || nc.activeTab > 5) nc.activeTab = 0;
+    if (nc.activeTab < 0 || nc.activeTab > 6) nc.activeTab = 0;
     if (nc.visualSubTab < 0 || nc.visualSubTab > 4) nc.visualSubTab = 0;
+    nc.skinPreviewTeam = (nc.skinPreviewTeam == Skins::kTeamT) ? Skins::kTeamT : Skins::kTeamCT;
+    nc.espBoxStyle = std::clamp(nc.espBoxStyle, 0, 3);
+    nc.espTracerStyle = std::clamp(nc.espTracerStyle, 0, 1);
+    for (int g = 0; g < 6; ++g) nc.matChams[g].material = std::clamp(nc.matChams[g].material, 0, 3);
+    nc.chamsVisStyle = std::clamp(nc.chamsVisStyle, 0, 4);
+    nc.chamsOccStyle = std::clamp(nc.chamsOccStyle, 0, 4);
+    nc.flashMaxAlpha = std::clamp(nc.flashMaxAlpha, 0.f, 255.f);
+    nc.killEffect = std::clamp(nc.killEffect, 0, 16);
+    nc.killEffectGravity = std::clamp(nc.killEffectGravity, -1.f, 1.f);
+    nc.hitmarkerDuration = std::clamp(nc.hitmarkerDuration, 0.1f, 2.f);
+    nc.hitmarkerSize = std::clamp(nc.hitmarkerSize, 1.f, 80.f);
+    nc.selfEffectIndex = std::clamp(nc.selfEffectIndex, 0, 12);
+    nc.viewFov = std::clamp(nc.viewFov, 60, 140);
+    nc.viewThirdPersonKey = std::clamp(nc.viewThirdPersonKey, 0, 255);
+    nc.viewThirdPersonMode = std::clamp(nc.viewThirdPersonMode, 0, 2);
+    if (!std::isfinite(nc.viewmodelFov)) nc.viewmodelFov = 68.f;
+    nc.viewmodelFov = std::clamp(nc.viewmodelFov, 40.f, 120.f);
+    auto clampVmOffset = [](float& v) {
+        if (!std::isfinite(v)) v = 0.f;
+        v = std::clamp(v, -20.f, 20.f);
+    };
+    clampVmOffset(nc.viewmodelX);
+    clampVmOffset(nc.viewmodelY);
+    clampVmOffset(nc.viewmodelZ);
+    nc.velocitySampleRate = std::clamp(nc.velocitySampleRate, 5, 120);
+    nc.velocitySampleLength = std::clamp(nc.velocitySampleLength, 1.f, 30.f);
+    nc.velocityPosX = std::clamp(nc.velocityPosX, 0.f, 4000.f);
+    nc.velocityPosY = std::clamp(nc.velocityPosY, 0.f, 4000.f);
+    nc.radarOverlayRange = std::clamp(nc.radarOverlayRange, 200.f, 8000.f);
+    nc.radarPosX = std::clamp(nc.radarPosX, 0.f, 4000.f);
+    nc.radarPosY = std::clamp(nc.radarPosY, 0.f, 4000.f);
+    {
+        const int ctCount = Skins::AgentsForTeamCount(Skins::kTeamCT);
+        const int tCount = Skins::AgentsForTeamCount(Skins::kTeamT);
+        nc.skinAgentCT = std::clamp(nc.skinAgentCT, 0, std::max(0, ctCount - 1));
+        nc.skinAgentT = std::clamp(nc.skinAgentT, 0, std::max(0, tCount - 1));
+    }
+    {
+        const Skins::Catalog& cat = Skins::Shared();
+        for (int w = 0; w < Skins::kWeaponCount; ++w) {
+            nc.skinSelections[w] = cat.SanitizePaintKit(w, nc.skinSelections[w]);
+            // 0 = factory default (runtime maps it to 0.0001); otherwise 0.0001..1.
+            if (!std::isfinite(nc.skinWear[w]) || nc.skinWear[w] < 0.0f)
+                nc.skinWear[w] = 0.0f;
+            nc.skinWear[w] = std::clamp(nc.skinWear[w], 0.0f, 1.0f);
+            nc.skinSeed[w] = std::clamp(nc.skinSeed[w], 0, 1000);
+        }
+        if (nc.skinsWeaponSelected < 0 || nc.skinsWeaponSelected >= Skins::kWeaponCount)
+            nc.skinsWeaponSelected = 0;
+    }
     ClampHudLayout(nc.hudLayout);
     nc.watermarkNick[sizeof(nc.watermarkNick) - 1] = '\0';
+    nc.triggerFireMode = (nc.triggerFireMode == 1) ? 1 : 0;
+    nc.soundEspStyle = std::clamp(nc.soundEspStyle, 0, 2);
+    nc.soundEspRingCount = std::clamp(nc.soundEspRingCount, 1, 3);
+    if (!std::isfinite(nc.soundEspFadeIn) || nc.soundEspFadeIn < 0.f) nc.soundEspFadeIn = 0.12f;
+    if (!std::isfinite(nc.soundEspStartScale) || nc.soundEspStartScale <= 0.f) nc.soundEspStartScale = 0.35f;
+    if (!std::isfinite(nc.soundEspEndScale) || nc.soundEspEndScale <= nc.soundEspStartScale) nc.soundEspEndScale = 1.25f;
+    if (!std::isfinite(nc.soundEspStagger) || nc.soundEspStagger <= 0.f) nc.soundEspStagger = 0.08f;
+    nc.soundEspFadeIn = std::clamp(nc.soundEspFadeIn, 0.001f, 2.f);
+    nc.soundEspStartScale = std::clamp(nc.soundEspStartScale, 0.01f, 4.f);
+    nc.soundEspEndScale = std::clamp(nc.soundEspEndScale, 0.02f, 6.f);
+    nc.soundEspStagger = std::clamp(nc.soundEspStagger, 0.001f, 2.f);
+    nc.espHealthPlacement = EspHealthLeft; // placement removed: position is dragged in preview
+    nc.espHealthStyle = SanitizeHealthStyle(nc.espHealthStyle);
+    for (int p = 0; p < OverlayConfig::kWeaponCount; ++p) {
+        auto& tw = nc.triggerWeapons[p];
+        if (!std::isfinite(tw.sprayHoldMs)) tw.sprayHoldMs = 400.f;
+        tw.sprayHoldMs = std::clamp(tw.sprayHoldMs, 50.f, 2000.f);
+    }
+
+    // ---- AI runtime sanitization (section 10) ----
+    nc.aiAimMode = std::clamp(nc.aiAimMode, 0, 2);
+    nc.aiRecoilMode = std::clamp(nc.aiRecoilMode, 0, 2);
+    auto clamp01 = [](float& v, float defVal) {
+        if (!std::isfinite(v)) v = defVal;
+        v = std::clamp(v, 0.f, 1.f);
+    };
+    clamp01(nc.aiAimBlend, 0.5f);
+    clamp01(nc.aiRecoilBlend, 0.5f);
+    clamp01(nc.aiTriggerThreshold, 0.5f);
+    auto sanitizeId = [](char* s, std::size_t sz, const char* fallback) {
+        if (!s || sz == 0) return;
+        s[sz - 1] = '\0';
+        // Keep model/style ids printable and compact; empty falls back.
+        for (std::size_t i = 0; i < std::strlen(s); ++i) {
+            const unsigned char c = static_cast<unsigned char>(s[i]);
+            if (c < 0x20 || c == 0x7F || c == ' ' || c == '/' || c == '\\') s[i] = '_';
+        }
+        if (s[0] == '\0' && fallback) std::snprintf(s, sz, "%s", fallback);
+    };
+    sanitizeId(nc.aiAimModelId, sizeof(nc.aiAimModelId), "default_aim");
+    sanitizeId(nc.aiRecoilModelId, sizeof(nc.aiRecoilModelId), "default_recoil");
+    sanitizeId(nc.aiTriggerModelId, sizeof(nc.aiTriggerModelId), "default_trigger");
+    sanitizeId(nc.aiAimModelHash, sizeof(nc.aiAimModelHash), "");
+    sanitizeId(nc.aiRecoilModelHash, sizeof(nc.aiRecoilModelHash), "");
+    sanitizeId(nc.aiTriggerModelHash, sizeof(nc.aiTriggerModelHash), "");
+    sanitizeId(nc.aiStyleId, sizeof(nc.aiStyleId), "average_pro");
+    nc.aiStreamQualityCap = std::clamp(nc.aiStreamQualityCap, 360, 2160);
+    nc.aiStreamBufferMb = std::clamp(nc.aiStreamBufferMb, 8, 1024);
+    if (!std::isfinite(nc.aiCalibFovDeg)) nc.aiCalibFovDeg = 90.f;
+    nc.aiCalibFovDeg = std::clamp(nc.aiCalibFovDeg, 30.f, 120.f);
+    if (!std::isfinite(nc.aiCalibSensitivity) || nc.aiCalibSensitivity <= 0.f)
+        nc.aiCalibSensitivity = 1.f;
+    nc.aiCalibSensitivity = std::clamp(nc.aiCalibSensitivity, 0.05f, 20.f);
+    nc.aiComputeDevice = (nc.aiComputeDevice == 1) ? 1 : 0;
+    nc.aiThreads = std::clamp(nc.aiThreads, 1, 32);
+    nc.miscSubTab = SanitizeMiscSubTab(nc.miscSubTab);
 
     out = nc;
     if (error) error->clear();
@@ -810,6 +1264,21 @@ std::string ConfigChecksumHex(const std::string& text) {
     char b[16];
     std::snprintf(b, sizeof(b), "%08x", h);
     return b;
+}
+
+std::string ConfigShortCode(const std::string& fullCode) {
+    std::string s = Trim(fullCode);
+    if (s.size() >= 5 && s.compare(0, 5, "SLZ1-") == 0) s = s.substr(5);
+    std::string out;
+    out.reserve(static_cast<std::size_t>(kConfigShortCodeLen));
+    for (char ch : s) {
+        const int d = Base32Value(ch);
+        if (d < 0) continue;
+        out.push_back(kBase32Alphabet[d]);
+        if (static_cast<int>(out.size()) == kConfigShortCodeLen) break;
+    }
+    while (static_cast<int>(out.size()) < kConfigShortCodeLen) out.push_back('A');
+    return out;
 }
 
 std::string EncodeConfigCode(const OverlayConfig& cfg) {

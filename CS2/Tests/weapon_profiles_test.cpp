@@ -25,18 +25,44 @@ int main() {
             CHECK(kDefIndexTable[i].defindex != kDefIndexTable[j].defindex);
         if (kDefIndexTable[i].profile >= 0) seenProfile[kDefIndexTable[i].profile] = true;
     }
-    for (int p = 0; p < kProfileCount; ++p) CHECK(seenProfile[p]);
+    for (int p = 0; p < kProfileCount; ++p)
+        if (IsSelectableProfile(p)) CHECK(seenProfile[p]);
+    CHECK(IsSelectableProfile(kPistols));
+    CHECK(!IsSelectableProfile(kShotgun));
+
+    // Display groups are ordered as specified and every selectable profile has
+    // a unique non-empty icon.
+    CHECK(kGrpPistols < kGrpSmgs && kGrpSmgs < kGrpMachineGuns &&
+          kGrpMachineGuns < kGrpRifles && kGrpRifles < kGrpSnipers &&
+          kGrpSnipers < kGrpShotguns);
+    CHECK(std::strcmp(GroupName(kGrpRifles, true), "Винтовки") == 0);
+    for (int p = 0; p < kProfileCount; ++p) {
+        if (!IsSelectableProfile(p)) continue;
+        CHECK(Icon(p) && Icon(p)[0]);
+        CHECK(GroupOf(p) >= 0 && GroupOf(p) < kGrpCount);
+        for (int q = p + 1; q < kProfileCount; ++q) {
+            if (!IsSelectableProfile(q)) continue;
+            CHECK(std::strcmp(Icon(p), Icon(q)) != 0);
+        }
+    }
 
     // Real CS2 defindexes.
     CHECK(ProfileForDefIndex(1) == kDeagle);
+    CHECK(ProfileForDefIndex(64) == kR8);
+    // Generic pistols have their own profile; Deagle / R8 stay separate.
     CHECK(ProfileForDefIndex(2) == kPistols);
     CHECK(ProfileForDefIndex(4) == kPistols);   // Glock
     CHECK(ProfileForDefIndex(32) == kPistols);  // P2000
-    CHECK(ProfileForDefIndex(35) == kShotgun);  // Nova
     CHECK(ProfileForDefIndex(36) == kPistols);  // P250
     CHECK(ProfileForDefIndex(61) == kPistols);  // USP-S
     CHECK(ProfileForDefIndex(63) == kPistols);  // CZ75
-    CHECK(ProfileForDefIndex(64) == kR8);
+    // Shotguns each have their own profile now.
+    CHECK(ProfileForDefIndex(35) == kNova);
+    CHECK(ProfileForDefIndex(25) == kXm1014);
+    CHECK(ProfileForDefIndex(27) == kMag7);
+    CHECK(ProfileForDefIndex(29) == kSawedOff);
+    CHECK(ProfileForDefIndex(35) != ProfileForDefIndex(25));
+    CHECK(ProfileForDefIndex(27) != ProfileForDefIndex(29));
     CHECK(ProfileForDefIndex(7) == kAk47);
     CHECK(ProfileForDefIndex(16) == kM4A4);
     CHECK(ProfileForDefIndex(60) == kM4A1S);
@@ -51,13 +77,16 @@ int main() {
     CHECK(ProfileForDefIndex(26) == kPpbizon);
     CHECK(ProfileForDefIndex(33) == kMp7);
     CHECK(ProfileForDefIndex(34) == kMp9);
-    CHECK(ProfileForDefIndex(25) == kShotgun);
-    CHECK(ProfileForDefIndex(27) == kShotgun);
-    CHECK(ProfileForDefIndex(29) == kShotgun);
 
-    // Shotguns share one profile, snipers and SMGs do not.
+    // Snipers and SMGs have individual profiles.
     CHECK(ProfileForDefIndex(9) != ProfileForDefIndex(40));
     CHECK(ProfileForDefIndex(33) != ProfileForDefIndex(34));
+
+    // Legacy / hidden selections sanitize to visible profiles.
+    CHECK(SanitizeSelectedProfile(kShotgun) == kNova);
+    CHECK(SanitizeSelectedProfile(kPistols) == kPistols);
+    CHECK(GroupOf(kPistols) == kGrpPistols && GroupOf(kDeagle) == kGrpPistols && GroupOf(kR8) == kGrpPistols);
+    CHECK(SanitizeSelectedProfile(kAk47) == kAk47);
 
     // AUG/SG553 intentionally have no profile and must never fall into a rifle.
     CHECK(ProfileForDefIndex(8) == -1);

@@ -4,6 +4,7 @@
 // Header-only: положить рядом с Preview3D.h/.cpp.
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <cstdint>
 
@@ -109,6 +110,47 @@ public:
         return true;
     }
 
+    // Same as upload() but for a p3d::Stage (feature studio diorama).
+    // hardAlpha defaults to false: the studio composites over a dark card.
+    bool uploadStage(ID3D11DeviceContext* context, const Stage& stage, bool hardAlpha = false)
+    {
+        if (!m_tex || !context) return false;
+        if (stage.width() != m_width || stage.height() != m_height) return false;
+
+        D3D11_MAPPED_SUBRESOURCE mapped = {};
+        if (FAILED(context->Map(m_tex, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) return false;
+
+        const std::uint8_t* src = stage.pixels();
+        const std::size_t rowBytes = static_cast<std::size_t>(m_width) * 4u;
+
+        for (int y = 0; y < m_height; ++y) {
+            std::uint8_t* dst = static_cast<std::uint8_t*>(mapped.pData)
+                              + static_cast<std::size_t>(y) * mapped.RowPitch;
+            const std::uint8_t* s = src + static_cast<std::size_t>(y) * rowBytes;
+            if (!hardAlpha) {
+                std::memcpy(dst, s, rowBytes);
+                continue;
+            }
+            for (int x = 0; x < m_width; ++x) {
+                const std::uint8_t a = s[x * 4 + 3];
+                if (a < 128) {
+                    dst[x * 4 + 0] = 0;
+                    dst[x * 4 + 1] = 0;
+                    dst[x * 4 + 2] = 0;
+                    dst[x * 4 + 3] = 0;
+                } else {
+                    dst[x * 4 + 0] = s[x * 4 + 0];
+                    dst[x * 4 + 1] = s[x * 4 + 1];
+                    dst[x * 4 + 2] = s[x * 4 + 2];
+                    dst[x * 4 + 3] = 255;
+                }
+            }
+        }
+
+        context->Unmap(m_tex, 0);
+        return true;
+    }
+
     ID3D11ShaderResourceView* srv() const { return m_srv; }
     int width()  const { return m_width; }
     int height() const { return m_height; }
@@ -128,8 +170,8 @@ inline ImVec2 drawCharacterPreview(const char* id,
                                    ID3D11Device* device,
                                    ID3D11DeviceContext* context,
                                    const ImVec2& size = ImVec2(260.0f, 320.0f),
-                                   float maxRenderSide = 384.0f,
-                                   bool  hardAlpha = true,
+                                   float maxRenderSide = 640.0f,
+                                   bool  hardAlpha = false,
                                    bool  blockCameraInput = false)
 {
     ImGuiIO& io = ImGui::GetIO();
@@ -143,13 +185,6 @@ inline ImVec2 drawCharacterPreview(const char* id,
     const bool hovered = ImGui::IsItemHovered();
     const bool active  = ImGui::IsItemActive();
 
-    // внутреннее разрешение ограничено — растеризация идёт на CPU
-    const float longest = std::max(w, h);
-    const float scale   = (maxRenderSide > 0.0f && longest > maxRenderSide)
-                        ? maxRenderSide / longest : 1.0f;
-    const int rw = static_cast<int>(std::max(64.0f, w * scale));
-    const int rh = static_cast<int>(std::max(64.0f, h * scale));
-
     Input input;
     if (active && !blockCameraInput) {
         input.dragX = io.MouseDelta.x;
@@ -158,20 +193,20 @@ inline ImVec2 drawCharacterPreview(const char* id,
     if (hovered && !blockCameraInput && io.MouseWheel != 0.0f)
         input.wheel = io.MouseWheel;
 
-    // throttle CPU raster: ~12 fps idle, full rate while dragging
-    static float s_accum = 0.0f;
-    const bool interacting = active || input.wheel != 0.0f;
-    s_accum += io.DeltaTime;
-    const bool due = interacting || s_accum >= 0.083f; // ~12 Hz
+    // Output resolution follows the actual panel size (DPI / guiScale aware).
+    // maxRenderSide is only a safety cap; 0 selects the 640 px default.
+    const float longest = std::max(w, h);
+    const float cap = (maxRenderSide > 0.0f) ? maxRenderSide : 640.0f;
+    const float scale = (longest > cap) ? cap / longest : 1.0f;
+    const int rw = static_cast<int>(std::max(64.0f, std::round(w * scale)));
+    const int rh = static_cast<int>(std::max(64.0f, std::round(h * scale)));
 
-    if (due) {
-        s_accum = 0.0f;
-        // hard cap internal res for menu FPS
-        const int crw = std::min(rw, 180);
-        const int crh = std::min(rh, 220);
-        preview.resize(crw, crh);
-        preview.update(interacting ? io.DeltaTime : 0.083f, input);
-        if (texture.ensure(device, crw, crh))
+    preview.resize(rw, rh);
+    // CPU raster only when the view/size/tint/skeleton changed (or while
+    // rotating/zooming); idle frames reuse the existing texture for free.
+    const bool refreshed = preview.update(io.DeltaTime, input);
+    if (refreshed) {
+        if (texture.ensure(device, rw, rh))
             texture.upload(context, preview, hardAlpha);
     }
 

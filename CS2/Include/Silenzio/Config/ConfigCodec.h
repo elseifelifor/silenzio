@@ -12,7 +12,8 @@ namespace Silenzio {
 
 struct OverlayConfig;
 
-constexpr int kConfigSchemaVersion = 4;
+constexpr int kConfigSchemaVersion = 10;
+constexpr int kConfigShortCodeLen = 8;
 
 enum class CodecStatus {
     Ok = 0,
@@ -40,6 +41,12 @@ CodecStatus DecodeConfigCode(const std::string& code, OverlayConfig& out,
                              std::string& error);
 
 const char* CodecStatusName(CodecStatus st);
+
+// Short display/share code (exactly 8 characters, base32, uppercase). Derived
+// deterministically from the schema version + checksum of the canonical text,
+// so identical settings always produce an identical 8-character code. The full
+// SLZ1- code stays the lossless transport and is kept in the config library.
+std::string ConfigShortCode(const std::string& fullCode);
 
 // Re-encodes canonical text into a share code. Returns false when the text
 // does not parse. Lets ConfigManager stay independent of OverlayConfig's full

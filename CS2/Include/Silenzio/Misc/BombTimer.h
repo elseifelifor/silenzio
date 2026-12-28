@@ -33,6 +33,7 @@ struct Input {
     bool   hasDefuser     = false; // defuser kit of the defusing player
     bool   defused        = false; // optional end-of-round status
     bool   exploded       = false; // optional end-of-round status
+    int    bombSite       = -1;    // 0 = A, 1 = B, -1 = unknown (m_nBombSite)
 };
 
 struct Status {
@@ -41,7 +42,14 @@ struct Status {
     bool   defuseWillFail = false; // defuse takes longer than the bomb timer
     bool   lowTime = false;        // red highlight when remaining <= 5s
     bool   valid = false;          // false for Absent
+    int    bombSite = -1;          // 0 = A, 1 = B, -1 = unknown
 };
+
+inline const char* SiteLabel(int site, bool ru) {
+    if (site == 0) return ru ? "ПЛЕНТ A" : "PLANT A";
+    if (site == 1) return ru ? "ПЛЕНТ B" : "PLANT B";
+    return "";
+}
 
 inline double EffectiveDefuseDuration(bool hasDefuser) {
     return hasDefuser ? kDefuseSecondsKit : kDefuseSecondsNoKit;
@@ -81,6 +89,7 @@ inline double RawDefuseRemaining(const Input& in) {
 
 inline Status Evaluate(const Input& in) {
     Status out;
+    out.bombSite = (in.bombSite == 0 || in.bombSite == 1) ? in.bombSite : -1;
     if (!in.planted) {
         if (in.defused) {
             out.state = State::Defused;

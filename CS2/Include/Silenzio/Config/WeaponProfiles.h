@@ -1,6 +1,6 @@
 #pragma once
-// Silenzio - Config/WeaponProfiles.h : stable weapon profile ids and the
-// defindex -> profile table shared by the GUI and the runtime.
+// Silenzio - Config/WeaponProfiles.h : stable weapon profile ids, display groups,
+// per-weapon icon asset slugs and the defindex -> profile table shared by GUI/runtime.
 //
 // Profile ids are persisted in configs/codes. Never renumber existing ids;
 // append new profiles before kProfileCount instead.
@@ -11,7 +11,7 @@ namespace Silenzio {
 namespace WeaponProfiles {
 
 enum ProfileId : int {
-    kPistols = 0,   // all pistols except Deagle / R8
+    kPistols = 0,   // legacy hidden (generic pistols are no longer used)
     kAk47,
     kFamas,
     kGalil,
@@ -30,10 +30,40 @@ enum ProfileId : int {
     kUmp45,
     kP90,
     kPpbizon,
-    kShotgun,       // Nova / XM1014 / MAG-7 / Sawed-Off share one profile
+    kShotgun,       // legacy hidden shared shotgun profile (migrated to kNova..)
     kDeagle,
     kR8,
+    kNova,
+    kXm1014,
+    kMag7,
+    kSawedOff,
     kProfileCount
+};
+
+// Display groups, in the order shown in every weapon selector.
+enum GroupId : int {
+    kGrpHidden = -1,
+    kGrpPistols = 0,
+    kGrpSmgs,
+    kGrpMachineGuns,
+    kGrpRifles,
+    kGrpSnipers,
+    kGrpShotguns,
+    kGrpCount
+};
+
+struct GroupInfo {
+    const char* nameRU;
+    const char* nameEN;
+};
+
+inline constexpr GroupInfo kGroups[kGrpCount] = {
+    { "Пистолеты",           "Pistols"        },
+    { "ПП",                  "SMGs"           },
+    { "Пулемёты",            "Machine guns"   },
+    { "Винтовки",            "Rifles"         },
+    { "Снайперские винтовки","Sniper rifles"  },
+    { "Дробовики",           "Shotguns"       },
 };
 
 struct Profile {
@@ -41,31 +71,38 @@ struct Profile {
     const char* key;
     const char* nameRU;
     const char* nameEN;
+    int         group;
+    const char* icon;   // asset slug: Resources/weapons/<icon>.png
 };
 
+// Indexed by profile id: kProfiles[i].id == i always.
 inline constexpr Profile kProfiles[kProfileCount] = {
-    { kPistols, "pistols",  "Пистолеты",    "Pistols"       },
-    { kAk47,    "ak47",     "AK-47",        "AK-47"         },
-    { kFamas,   "famas",    "FAMAS",        "FAMAS"         },
-    { kGalil,   "galil",    "Galil AR",     "Galil AR"      },
-    { kM249,    "m249",     "M249",         "M249"          },
-    { kM4A4,    "m4a4",     "M4A4",         "M4A4"          },
-    { kNegev,   "negev",    "Negev",        "Negev"         },
-    { kM4A1S,   "m4a1s",    "M4A1-S",       "M4A1-S"        },
-    { kAwp,     "awp",      "AWP",          "AWP"           },
-    { kSsg08,   "ssg08",    "SSG 08",       "SSG 08"        },
-    { kScar20,  "scar20",   "SCAR-20",      "SCAR-20"       },
-    { kG3sg1,   "g3sg1",    "G3SG1",        "G3SG1"         },
-    { kMp9,     "mp9",      "MP9",          "MP9"           },
-    { kMac10,   "mac10",    "MAC-10",       "MAC-10"        },
-    { kMp7,     "mp7",      "MP7",          "MP7"           },
-    { kMp5sd,   "mp5sd",    "MP5-SD",       "MP5-SD"        },
-    { kUmp45,   "ump45",    "UMP-45",       "UMP-45"        },
-    { kP90,     "p90",      "P90",          "P90"           },
-    { kPpbizon, "ppbizon",  "PP-Bizon",     "PP-Bizon"      },
-    { kShotgun, "shotgun",  "Дробовики",    "Shotguns"      },
-    { kDeagle,  "deagle",   "Desert Eagle", "Desert Eagle"  },
-    { kR8,      "r8",       "R8 Revolver",  "R8 Revolver"   },
+    { kPistols, "pistols",  "Пистолеты",          "Pistols"         , kGrpPistols,     "glock" },
+    { kAk47,    "ak47",     "AK-47",              "AK-47"           , kGrpRifles,      "ak47" },
+    { kFamas,   "famas",    "FAMAS",              "FAMAS"           , kGrpRifles,      "famas" },
+    { kGalil,   "galil",    "Galil AR",           "Galil AR"        , kGrpRifles,      "galilar" },
+    { kM249,    "m249",     "M249",               "M249"            , kGrpMachineGuns, "m249" },
+    { kM4A4,    "m4a4",     "M4A4",               "M4A4"            , kGrpRifles,      "m4a1" },
+    { kNegev,   "negev",    "Negev",              "Negev"           , kGrpMachineGuns, "negev" },
+    { kM4A1S,   "m4a1s",    "M4A1-S",             "M4A1-S"          , kGrpRifles,      "m4a1_silencer" },
+    { kAwp,     "awp",      "AWP",                "AWP"             , kGrpSnipers,     "awp" },
+    { kSsg08,   "ssg08",    "SSG 08",             "SSG 08"          , kGrpSnipers,     "ssg08" },
+    { kScar20,  "scar20",   "SCAR-20",            "SCAR-20"         , kGrpSnipers,     "scar20" },
+    { kG3sg1,   "g3sg1",    "G3SG1",              "G3SG1"           , kGrpSnipers,     "g3sg1" },
+    { kMp9,     "mp9",      "MP9",                "MP9"             , kGrpSmgs,        "mp9" },
+    { kMac10,   "mac10",    "MAC-10",             "MAC-10"          , kGrpSmgs,        "mac10" },
+    { kMp7,     "mp7",      "MP7",                "MP7"             , kGrpSmgs,        "mp7" },
+    { kMp5sd,   "mp5sd",    "MP5-SD",             "MP5-SD"          , kGrpSmgs,        "mp5sd" },
+    { kUmp45,   "ump45",    "UMP-45",             "UMP-45"          , kGrpSmgs,        "ump45" },
+    { kP90,     "p90",      "P90",                "P90"             , kGrpSmgs,        "p90" },
+    { kPpbizon, "ppbizon",  "PP-Bizon",           "PP-Bizon"        , kGrpSmgs,        "bizon" },
+    { kShotgun, "shotgun",  "Дробовики",          "Shotguns"        , kGrpHidden,      "xm1014" },
+    { kDeagle,  "deagle",   "Desert Eagle",       "Desert Eagle"    , kGrpPistols,     "deagle" },
+    { kR8,      "r8",       "R8 Revolver",        "R8 Revolver"     , kGrpPistols,     "revolver" },
+    { kNova,    "nova",     "Nova",               "Nova"            , kGrpShotguns,    "nova" },
+    { kXm1014,  "xm1014",   "XM1014",             "XM1014"          , kGrpShotguns,    "xm1014" },
+    { kMag7,    "mag7",     "MAG-7",              "MAG-7"           , kGrpShotguns,    "mag7" },
+    { kSawedOff,"sawedoff", "Sawed-Off",          "Sawed-Off"       , kGrpShotguns,    "sawedoff" },
 };
 
 struct DefIndexEntry {
@@ -75,7 +112,9 @@ struct DefIndexEntry {
 };
 
 inline constexpr DefIndexEntry kDefIndexTable[] = {
-    // pistols
+    // Pistols: generic pistol profile plus separate Desert Eagle / R8 Revolver.
+    { 1,  kDeagle,  "Desert Eagle" },
+    { 64, kR8,      "R8 Revolver" },
     { 4,  kPistols, "Glock-18" },
     { 3,  kPistols, "Five-SeveN" },
     { 32, kPistols, "P2000" },
@@ -84,16 +123,14 @@ inline constexpr DefIndexEntry kDefIndexTable[] = {
     { 30, kPistols, "Tec-9" },
     { 61, kPistols, "USP-S" },
     { 63, kPistols, "CZ75-Auto" },
-    { 1,  kDeagle,  "Desert Eagle" },
-    { 64, kR8,      "R8 Revolver" },
     // rifles / machine guns
     { 7,  kAk47,    "AK-47" },
     { 10, kFamas,   "FAMAS" },
     { 13, kGalil,   "Galil AR" },
     { 16, kM4A4,    "M4A4" },
     { 60, kM4A1S,   "M4A1-S" },
-    { 8,  -1,        "AUG" },          // no profile: never falls into another rifle
-    { 39, -1,        "SG 553" },       // no profile: never falls into another rifle
+    { 8,  -1,       "AUG" },          // no profile: never falls into another rifle
+    { 39, -1,       "SG 553" },       // no profile: never falls into another rifle
     { 14, kM249,    "M249" },
     { 28, kNegev,   "Negev" },
     // snipers: one profile each
@@ -109,11 +146,11 @@ inline constexpr DefIndexEntry kDefIndexTable[] = {
     { 24, kUmp45,   "UMP-45" },
     { 19, kP90,     "P90" },
     { 26, kPpbizon, "PP-Bizon" },
-    // shotguns share one profile
-    { 35, kShotgun, "Nova" },
-    { 25, kShotgun, "XM1014" },
-    { 27, kShotgun, "MAG-7" },
-    { 29, kShotgun, "Sawed-Off" },
+    // shotguns: one profile each
+    { 35, kNova,    "Nova" },
+    { 25, kXm1014,  "XM1014" },
+    { 27, kMag7,    "MAG-7" },
+    { 29, kSawedOff,"Sawed-Off" },
 };
 
 inline constexpr int kDefIndexCount = static_cast<int>(
@@ -146,6 +183,34 @@ inline const char* NameEN(int id) {
 
 inline const char* Name(int id, bool ru) {
     return ru ? NameRU(id) : NameEN(id);
+}
+
+inline int GroupOf(int id) {
+    const Profile* p = ProfileById(id);
+    return p ? p->group : kGrpHidden;
+}
+
+inline const char* Icon(int id) {
+    const Profile* p = ProfileById(id);
+    return p ? p->icon : "";
+}
+
+inline const char* GroupName(int group, bool ru) {
+    if (group < 0 || group >= kGrpCount) return "";
+    return ru ? kGroups[group].nameRU : kGroups[group].nameEN;
+}
+
+// Hidden legacy profiles (generic pistols / shared shotguns) are not offered in
+// the selector; only profiles assigned to a visible group can be edited.
+inline bool IsSelectableProfile(int id) {
+    const int g = GroupOf(id);
+    return g >= 0 && g < kGrpCount;
+}
+
+inline int SanitizeSelectedProfile(int id) {
+    if (IsSelectableProfile(id)) return id;
+    if (id == kShotgun) return kNova;   // shared shotgun -> Nova
+    return kAk47;
 }
 
 // Old schema v3 had 14 slots in this order:

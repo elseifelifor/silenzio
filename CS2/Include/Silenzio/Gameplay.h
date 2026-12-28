@@ -50,7 +50,11 @@ inline EspConfig MakeEspConfig(const OverlayConfig& rc, const Matrix4x4& vm, int
     EspConfig ec;
     ec.enabled       = FeatOn(rc.espEnabled, BindSlot::Esp, rc.bindEsp);
     ec.localTeam     = 0; // filled by EspSystem::Update
-    ec.onlyVisible   = Silenzio::TrustedMode::EffectiveEspOnlyVisible(rc.espOnlyVisible, rc.trustedMode);
+    {
+        const bool onlyVisKey = EvalKeyBind(BindSlot::EspOnlyVisible, rc.bindEspOnlyVisible);
+        ec.onlyVisible = Silenzio::TrustedMode::EffectiveEspOnlyVisible(
+            rc.espOnlyVisible && onlyVisKey, rc.trustedMode);
+    }
     ec.showBox       = rc.espBox;
     ec.showSkeleton  = rc.espSkeleton;
     ec.showHead      = rc.espHead;
@@ -58,14 +62,27 @@ inline EspConfig MakeEspConfig(const OverlayConfig& rc, const Matrix4x4& vm, int
     ec.showName      = rc.espName;
     ec.showWeapon    = rc.espWeapon;
     ec.showDistance  = rc.espDistance;
-    ec.showSnapline  = false;
+    ec.showSnapline  = rc.espSnapline; // restored (was forced off)
+    ec.boxStyle      = rc.espBoxStyle;
+    ec.tracerStyle   = rc.espTracerStyle;
+    ec.showTracers   = rc.espTracers;
+    ec.trackerDot    = rc.espTrackerDot;
+    ec.useVisColors  = rc.espUseVisColors;
+    ec.showArmor     = rc.espArmor;
+    ec.showFlags     = rc.espFlags;
+    ec.healthPlacement = EspHealthLeft; // fixed anchor; offset dragged in preview
+    ec.healthStyle     = rc.espHealthStyle;
     // FOV circle radius comes from the same AimMath conversion the aimbot uses.
     ec.showFovCircle = rc.aimbotDrawFov;
     ec.fovRadiusPx   = AimMath::FovDegToPx(&vm.m[0][0], rc.aimbotFov, screenW);
     for (int i = 0; i < 4; ++i) ec.fovColor[i] = rc.accentColor[i];
     for (int i = 0; i < 4; ++i) {
         ec.espColor[i]      = rc.espBoxColor[i];
+        ec.espOccColor[i]   = rc.espOccColor[i];
         ec.skelColor[i]     = rc.espSkelColor[i];
+        ec.skelOccColor[i]  = rc.espSkelOccColor[i];
+        ec.trackerColor[i]  = rc.espTrackerColor[i];
+        ec.trackerOccColor[i] = rc.espTrackerColor[i];
         ec.nameColor[i]     = rc.espNameColor[i];
         ec.weaponColor[i]   = rc.espWeaponColor[i];
         ec.chamsColor[i]    = rc.chamsVisColor[i];
@@ -91,6 +108,11 @@ inline EspConfig MakeEspConfig(const OverlayConfig& rc, const Matrix4x4& vm, int
     ec.soundEspThickness  = rc.soundEspThickness;
     ec.soundEspRingCount  = rc.soundEspRingCount;
     ec.soundEspFill       = rc.soundEspFill;
+    ec.soundEspStyle      = rc.soundEspStyle;
+    ec.soundEspFadeIn     = rc.soundEspFadeIn;
+    ec.soundEspStartScale = rc.soundEspStartScale;
+    ec.soundEspEndScale   = rc.soundEspEndScale;
+    ec.soundEspStagger    = rc.soundEspStagger;
     for (int i = 0; i < 4; ++i) ec.soundEspColor[i] = rc.soundEspColor[i];
     return ec;
 }
@@ -120,6 +142,7 @@ inline void UpdateChams(EspSystem& esp, const EspConfig& ecfg) {
     targets.reserve(16);
     for (const auto& p : esp.Players()) {
         if (!p.valid || p.health <= 0 || !p.pawn) continue;
+        if (ecfg.onlyVisible && !p.visible) continue;
         const bool  visible = p.visible;
         const int   style   = visible ? ecfg.chamsMode : ecfg.chamsOccMode;
         const float* col    = visible ? ecfg.chamsColor : ecfg.chamsOccColor;
@@ -162,7 +185,10 @@ inline void UpdateChams(EspSystem& esp, const EspConfig& ecfg) {
     chamsWasOn = true;
 }
 
-// Radar: set m_bSpotted on enemies while on, clear once when it turns off.
+// Radar: mark live enemies as spotted for the game's own radar. Only the
+// m_bSpotted bool is written - never m_bSpottedByMask, because the local bit in
+// that mask is the authoritative visibility source for ESP/Aimbot/Triggerbot
+// (writing it would make every enemy look visible). Cleared once when off.
 inline void UpdateRadar(const EspSystem& esp, const Memory::Process& proc,
                         uintptr_t clientBase, const OverlayConfig& rc,
                         const Offsets& offs) {
@@ -170,12 +196,14 @@ inline void UpdateRadar(const EspSystem& esp, const Memory::Process& proc,
     const bool on = FeatOn(rc.radarHack, BindSlot::Radar, rc.bindRadar);
     if (on) {
         const int localTeam = esp.LocalTeam();
-        for (auto& p : esp.Players()) {
-            if (!p.valid || p.health <= 0) continue;
-            if (!IsEnemyTeam(localTeam, p.team)) continue;
-            proc.Write<bool>(p.pawn + off::m_entitySpottedState + off::m_bSpotted, true);
+        if (!esp.Players().empty()) {
+            for (const auto& p : esp.Players()) {
+                if (!p.valid || p.health <= 0) continue;
+                if (!IsEnemyTeam(localTeam, p.team)) continue;
+                proc.Write<bool>(p.pawn + bo::m_entitySpottedState + bo::m_bSpotted, true);
+            }
+            radarWasOn = true;
         }
-        radarWasOn = true;
     } else if (radarWasOn) {
         esp.ClearSpotted(proc, clientBase, offs);
         radarWasOn = false;

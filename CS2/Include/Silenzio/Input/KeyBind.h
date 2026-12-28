@@ -75,6 +75,7 @@ enum class BindSlot : int {
     Aimbot,
     Triggerbot,
     Esp,
+    EspOnlyVisible,
     Chams,
     SoundEsp,
     Bhop,

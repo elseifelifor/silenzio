@@ -2,6 +2,7 @@
 
 #include <windows.h>
 #include <d3d11.h>
+#include <dcomp.h>
 #include <atomic>
 #include <cstdint>
 #include <cstring>
@@ -10,9 +11,12 @@
 #include "Silenzio/Input/KeyBind.h"
 #include "Silenzio/Combat/AimActivation.h"
 #include "Silenzio/Config/WeaponProfiles.h"
+#include "Silenzio/Skins/SkinCatalog.h"
 #include "Silenzio/Gui/HudLayout.h"
 #include "Silenzio/Gui/SearchIndex.h"
+#include "Silenzio/Gui/LiquidGlass.h"
 #include "Silenzio/Config/ConfigManager.h"
+#include "Silenzio/Nn/SelfTraining.h"
 
 #include <string>
 #include <vector>
@@ -32,12 +36,32 @@ struct ImFont;
 #define ICON_FA_SLIDERS     "\xef\x87\x9e"  // U+F1DE
 #define ICON_FA_SEARCH      "\xef\x80\x82"  // U+F002
 #define ICON_FA_POWER       "\xef\x80\x91"  // U+F011 power-off
+#define ICON_FA_BOMB        "\xef\x87\xa2"  // U+F1E2 bomb
+#define ICON_FA_STOPWATCH   "\xef\x8b\xb2"  // U+F2F2 stopwatch
+#define ICON_FA_EXPLOSION   "\xee\x93\xa9"  // U+E4E9 explosion
+#define ICON_FA_CLOCK       "\xef\x80\x97"  // U+F017 clock
+#define ICON_FA_SKULL       "\xef\x95\x8c"  // U+F54C skull
+#define ICON_FA_ROCKET      "\xef\x84\xb5"  // U+F135 rocket
+#define ICON_FA_PAINTBRUSH  "\xef\x87\xbc"  // U+F1FC paintbrush
+#define ICON_FA_CHECK       "\xef\x80\x8c"  // U+F00C check
 
 namespace Silenzio {
+
+namespace Studio { struct Host; }
+
+// Material chams settings per group (enemy/team/bomb/items/local/weapon).
+struct MatChamsGroupCfg {
+    int   material = 0; // 0 Flat, 1 Glow, 2 Hologram, 3 Metallic
+    bool  visibleEnabled = false;
+    float visibleColor[4] = { 1.f, 0.3f, 0.45f, 1.f };
+    bool  hiddenEnabled = false;
+    float hiddenColor[4]  = { 0.65f, 0.3f, 1.f, 1.f };
+};
 
 struct OverlayConfig {
     bool  showMenu      = true;
     bool  darkTheme     = true;
+    bool  liquidGlassMenu = false; // GUI/menu Liquid Glass style (Classic when off/fallback)
     float guiScale      = 1.0f;   // menu/UI scale, 1.0 = 100% (presets 85/100/115/130%)
     bool  trustedMode   = false;  // effective-value reductions, see Config/TrustedMode.h
 
@@ -52,8 +76,18 @@ struct OverlayConfig {
     bool  espWeapon        = false;
     bool  espDistance      = false;
     bool  espSnapline      = false;
+    bool  espTracers       = false;   // center-to-player tracer (reference style)
+    int   espBoxStyle      = 0;       // 0 Full, 1 Corners, 2 Rounded, 3 Filled
+    int   espTracerStyle   = 0;       // 0 legacy bottom snapline, 1 center tracer
+    bool  espTrackerDot    = true;
+    bool  espUseVisColors  = false;
+    bool  espArmor         = false;
+    bool  espFlags         = false;
     float espBoxColor[4]   = { 0.95f, 0.20f, 0.22f, 1.f };
+    float espOccColor[4]   = { 0.95f, 0.20f, 0.22f, 1.f };
     float espSkelColor[4]  = { 1.f, 1.f, 1.f, 1.f };
+    float espSkelOccColor[4] = { 1.f, 1.f, 1.f, 1.f };
+    float espTrackerColor[4] = { 1.f, 1.f, 1.f, 1.f };
     float espNameColor[4]  = { 1.f, 1.f, 1.f, 1.f };
     float espWeaponColor[4]= { 0.85f, 0.85f, 0.90f, 1.f };
     // Shared element offsets (normalized + fixed px); all zero = default layout.
@@ -74,18 +108,73 @@ struct OverlayConfig {
     int   chamsVisStyle    = 0; // 0 flat 1 shaded 2 wire 3 glow 4 metallic
     int   chamsOccStyle    = 0;
 
+    // ---- Material chams (reference-style DrawArray hook + own materials) ----
+    bool matChamsEnabled = false;
+    MatChamsGroupCfg matChams[6]; // 0 enemy, 1 team, 2 bomb, 3 items, 4 local, 5 weapon
+
+    // ---- Extra visual removals / outline glow (reference Visuals) ----
+    bool  noSmoke = false;
+    bool  noScopeOverlay = false;
+    bool  noScopeBlur = false;
+    float flashMaxAlpha = 0.f; // 0..255, used by noFlash
+    bool  glowBomb = false;
+    bool  glowItems = false;
+    bool  glowUtility = false;
+    bool  glowDroppedBomb = false;
+    bool  glowThrown = false;
+
+    // ---- View: FOV / third person / viewmodel (reference ViewRuntime) ----
+    bool  viewFovEnabled = false;
+    int   viewFov = 90;                 // 60..140
+    bool  viewThirdPerson = false;
+    int   viewThirdPersonKey = 0;       // VK code, 0 = none
+    int   viewThirdPersonMode = 0;      // 0 toggle, 1 hold, 2 always
+    bool  viewThirdPersonScopedOff = true;
+    bool  viewmodelEnabled = false;
+    float viewmodelFov = 68.f;          // 40..120
+    float viewmodelX = 0.f;
+    float viewmodelY = 0.f;
+    float viewmodelZ = 0.f;
+
+    // ---- Kill effects / hit effects / self aura (reference KillFx) ----
+    bool  killEffects = false;
+    int   killEffect = 0;          // 0 Ashes .. 16 No gravity
+    float killEffectGravity = 0.25f;
+    bool  hitmarkerWorld = true;
+    bool  hitmarkerDamage = true;
+    float hitmarkerDuration = 0.45f;
+    float hitmarkerSize = 10.f;
+    float hitmarkerColor[4] = { 1.f, 1.f, 1.f, 1.f };
+    float hitmarkerKillColor[4] = { 1.f, 0.25f, 0.25f, 1.f };
+    bool  selfEffect = false;
+    int   selfEffectIndex = 0;     // 0 Electric .. 12 Trail
+
+    // ---- World ESP: grenades + dropped items (reference WorldEsp) ----
+    bool  worldEspGrenades = false;
+    bool  worldEspGrenadeTrails = true;
+    bool  worldEspGrenadeTimers = true;
+    bool  worldEspGrenadeLanding = true;
+    bool  worldEspGrenadeSmokeArea = true;
+    bool  worldEspGrenadeFireArea = true;
+    bool  worldEspGrenadeNames = true;
+    bool  worldEspItems = false;
+    bool  worldEspItemWeapons = true;
+    bool  worldEspItemUtility = true;
+    bool  worldEspItemBomb = true;
+    bool  worldEspItemKits = true;
+    bool  worldEspItemNames = true;
+    bool  worldEspItemAmmo = true;
+
     // ---- Aimbot ----
     bool  aimbotEnabled = false;
+    int   aimVariant    = 0; // 0 = classic (current), 1 = gentle aim assist
     AimActivation aimActivation = AimActivation::OnKey; // Always / OnKey / OnAttack
     KeyBind aimBind { VK_XBUTTON2, BindMode::Hold };
     KeyBind triggerBind { VK_XBUTTON1, BindMode::Hold };
     bool  aimbotDrawFov = false;
     bool  aimbotDrawTarget = false;
     bool  aimbotFlashCheck = false;
-    // Visibility is opt-in: when on, only targets the game reports as spotted are used.
-    // Off by default so aim/trigger keep working if the spotted bitmask is unavailable.
-    bool  aimbotOnlyVisible = false;
-    bool  triggerOnlyVisible = false;
+    // Visibility is always enforced (CombatVisibility): no user override flags.
     float aimbotFov     = 5.f;   // degrees, radius from the crosshair
     float aimbotSmooth  = 3.f;
     int   aimbotBone    = 0;     // 0 nearest 1 head 2 body
@@ -118,11 +207,20 @@ struct OverlayConfig {
     // The UI selection only chooses which profile is being edited; runtime
     // Triggerbot / RCS resolve the profile from the actually held weapon.
     static constexpr int kWeaponCount = WeaponProfiles::kProfileCount;
+    // Per-weapon Aimbot profile: follows the held weapon at runtime; the UI
+    // selection only chooses which profile is being edited.
+    struct AimWeaponCfg {
+        float smooth           = 3.f;
+        float fov              = 5.f;
+        float targetSwitchDelay= 0.f;
+        int   hitboxMask       = 1;  // 1=Head 2=Body 4=Legs 8=Arms
+    };
     struct TriggerWeaponCfg {
         bool  useAim       = false;
         bool  sticky       = false;
-        float delayBeforeMs= 0.f;
+        float delayBeforeMs= 30.f;
         float delayAfterMs = 50.f;
+        float sprayHoldMs  = 400.f; // automatic spray hold duration
     };
     struct RcsCfg {
         float strengthX    = 100.f;
@@ -133,13 +231,16 @@ struct OverlayConfig {
         float errorHz      = 1.2f; // wander frequency, Hz
         float errorJitter  = 0.f;  // extra random per-frame jitter, degrees @ 60 Hz
     };
+    static constexpr int kAimWeaponCount  = kWeaponCount;
     static constexpr int kTrigWeaponCount = kWeaponCount;
     static constexpr int kRcsWeaponCount  = kWeaponCount;
 
+    AimWeaponCfg     aimWeapons[kWeaponCount]{};
     TriggerWeaponCfg triggerWeapons[kWeaponCount]{};
     RcsCfg           rcsWeapons[kWeaponCount]{};
     int   weaponSelected       = WeaponProfiles::kAk47; // editing selection only
     bool  triggerMaster        = false; // global triggerbot switch, independent of UI weapon
+    int   triggerFireMode      = 0;     // 0=crosshair target, 1=100% hit chance
     bool  rcsMaster            = false; // global recoil-control switch
     int   triggerHitboxMask    = 1;
     TriggerWeaponCfg triggerClipboard{};
@@ -152,9 +253,16 @@ struct OverlayConfig {
     bool  noFlash       = false;
     bool  obsBypass     = false;
 
+    // ---- Misc -> General: melee / matchmaking helpers ----
+    bool  knifeBot          = false; // knife: stab when it kills, otherwise slash
+    bool  zeusBot           = false; // taser: fire at visible enemy in range/FOV
+    bool  autoAcceptMatch   = false; // accept matchmaking prompt when detected
+    bool  cancelMatchButton = false; // cancel matchmaking before the match starts
+
     // ---- Per-module binds (vk == 0 = unbound / always while enabled) ----
     KeyBind bindMenu       { VK_DELETE, BindMode::Hold }; // global, works before attach
     KeyBind bindEsp        {};
+    KeyBind bindEspOnlyVisible  {};
     KeyBind bindChams      {};
     KeyBind bindSoundEsp   {};
     KeyBind bindBhop       {};
@@ -182,8 +290,15 @@ struct OverlayConfig {
     float soundEspRadius     = 26.f;   // ring radius, game units
     float soundEspDuration   = 0.85f;  // ring lifetime, seconds
     float soundEspThickness  = 2.0f;   // line width, px
-    int   soundEspRingCount  = 2;      // rings per footstep (1..3)
-    bool  soundEspFill       = false;  // soft disc under the ring
+    int   soundEspRingCount  = 1;      // Ripple rings per step (1..3)
+    bool  soundEspFill       = false;
+    int   soundEspStyle      = 0;      // 0 contour 1 fill 2 ripple
+    float soundEspFadeIn     = 0.12f;  // fade-in seconds
+    float soundEspStartScale = 0.35f;
+    float soundEspEndScale   = 1.25f;
+    float soundEspStagger    = 0.08f;  // ripple stagger, seconds
+    int   espHealthPlacement = 0;      // 0 left 1 right 2 above 3 below
+    int   espHealthStyle     = 0;      // 0 bar 1 text plaque
 
     // extra visuals
     bool  hitmarker         = true;
@@ -195,19 +310,75 @@ struct OverlayConfig {
     bool  spectatorList     = false;
     bool  grenadeTrajectory = false;
 
+    // ---- Skins (paint kit only) ----
+    bool  skinsEnabled   = false; // runtime application master switch (default off)
+    int   skinPreviewTeam = Silenzio::Skins::kTeamCT; // 1=CT 2=T preview team
+    int   skinAgentCT    = 0; // local agent index in the CT agent list
+    int   skinAgentT      = 0; // local agent index in the T agent list
+    // Selected paint kit per stable SkinWeaponId (0 = default / no skin).
+    int   skinSelections[Silenzio::Skins::kWeaponCount]{};
+    // Per-weapon float / pattern seed (like the reference skin changer).
+    float skinWear[Silenzio::Skins::kWeaponCount]{};
+    int   skinSeed[Silenzio::Skins::kWeaponCount]{};
+    int   skinsWeaponSelected = 0; // UI selection only (not serialized)
+
+    // ---- AI policy runtime (section 10) ----
+    // Weights are never stored in the config/share code: only model ids/hashes.
+    bool  aiAimEnabled      = false;
+    bool  aiRecoilEnabled   = false;
+    bool  aiTriggerEnabled  = false;
+    int   aiAimMode         = 0;   // 0 analytic, 1 NN, 2 blend
+    int   aiRecoilMode      = 0;   // 0 analytic, 1 NN, 2 blend
+    float aiAimBlend        = 0.5f; // 0..1 NN weight in blend mode
+    float aiRecoilBlend     = 0.5f;
+    float aiTriggerThreshold= 0.5f; // trigger head probability threshold
+    char  aiAimModelId[64]     = "default_aim";
+    char  aiRecoilModelId[64]  = "default_recoil";
+    char  aiTriggerModelId[64] = "default_trigger";
+    char  aiAimModelHash[64]   = "";
+    char  aiRecoilModelHash[64]= "";
+    char  aiTriggerModelHash[64]="";
+    char  aiStyleId[64]     = "average_pro";
+    bool  aiRecordSelf      = false; // compact combat features -> .slzt (no network)
+    bool  aiAutoTrain       = false;
+    bool  aiAutoPromote     = false; // default off: manual approval
+    int   aiStreamQualityCap= 720;   // 360..2160
+    int   aiStreamBufferMb  = 64;    // bounded RAM ring buffer
+    bool  aiKeepFeaturesInMemory = true; // memory-only: do not persist .slzt
+    bool  aiShadowMode      = false; // compute candidate actions, never send input
+    bool  aiCalibrated      = false; // FOV/sensitivity/frame-capture calibration done
+    float aiCalibFovDeg     = 90.f;
+    float aiCalibSensitivity= 1.f;
+    int   aiComputeDevice   = 0;     // 0 CPU, 1 GPU
+    int   aiThreads         = 2;
+    // Video links are session-only and deliberately NOT part of OverlayConfig serialization.
+
     int   lang          = 0; // 0=RU 1=EN
-    int   activeTab     = 0; // 0=Aimbot 1=Visual 2=Recoil 3=Misc 4=Configs 5=Settings
+    int   activeTab     = 0; // 0=Aimbot 1=Visual 2=Recoil 3=Misc 4=Configs 5=Skins 6=Settings
     int   visualSubTab  = 0; // 0=enemies 1=chams 2=weapons 3=world 4=HUD
+    int   miscSubTab    = 0; // 0=movement 1=grenades 2=other (section 11)
 
     bool  showWatermark = false;
     char  watermarkNick[32] = "silenzio";
     bool  showBindsHud   = false;
     bool  showBombTimer  = false;
+    // Additional reference-style overlay widgets.
+    bool  velocityGraph = false;
+    int   velocitySampleRate = 35;
+    float velocitySampleLength = 5.f;
+    float velocityPosX = 40.f;
+    float velocityPosY = 40.f;
+    bool  radarOverlay = false;
+    bool  radarOverlayNoRotate = false;
+    bool  radarOverlayTeam = true;
+    float radarOverlayRange = 2000.f;
+    float radarPosX = 300.f;
+    float radarPosY = 40.f;
     bool  hudLiquidGlass = false; // HUD card glass style, off by default
     HudLayout hudLayout  = DefaultHudLayout();
 
-    int   colorPreset   = 1;
-    float accentColor[4] = { 0.10f, 0.78f, 0.74f, 1.f };
+    int   colorPreset   = 0;
+    float accentColor[4] = { 26.f / 255.f, 199.f / 255.f, 189.f / 255.f, 1.f };
 };
 
 class Renderer {
@@ -227,14 +398,27 @@ public:
 
     bool IsRunning() const { return running_.load(); }
     void RequestQuit()     { running_.store(false);  }
+    bool IsQuitAnimating() const { return shatterActive_; }
 
     HWND                 Hwnd()   const { return hwnd_;   }
     ID3D11Device*        Device() const { return device_; }
     ID3D11DeviceContext* Ctx()    const { return ctx_;    }
     int Width()  const { return width_;  }
     int Height() const { return height_; }
+    bool LiquidGlassActive() const { return liquidGlassActive_; }
+    void SetOverlayActive(bool active);
+    float MenuRectX() const { return menuRectX_; }
+    float MenuRectY() const { return menuRectY_; }
+    float MenuRectW() const { return menuRectW_; }
+    float MenuRectH() const { return menuRectH_; }
 
     OverlayConfig cfg;
+
+    // Undo/redo of config actions (Ctrl+Z / Ctrl+Y). Snapshots ignore UI-only state.
+    std::vector<OverlayConfig> undoStack_;
+    std::vector<OverlayConfig> redoStack_;
+    OverlayConfig undoPrev_{};
+    bool undoPrevValid_ = false;
 
     void PushToast(const char* msg, float seconds = 2.f);
     bool SaveConfig(const char* path = nullptr);
@@ -258,6 +442,9 @@ private:
     void ApplyAccent();
     void ApplyColorPreset(int preset);
     void DrawMenu();
+    void ApplyMenuAnimToDrawData();
+    void StartQuitShatter();
+    void DrawQuitShatter();
     void DrawBrand();
     void DrawHeaderTabs(bool ru, float fillW);
     void DrawToolbar(bool ru);
@@ -267,6 +454,8 @@ private:
     void DrawHudLayer();
     void DrawToasts();
     void DrawTabAimbot(bool ru);
+    void DrawAimbotPanel(bool ru);
+    void DrawTriggerbotPanel(bool ru);
     void DrawTabVisual(bool ru);
     void DrawEspEnemies(bool ru);
     void DrawEspWeapons(bool ru);
@@ -279,11 +468,17 @@ private:
     void DrawTabMisc(bool ru);
     void DrawTabSettings(bool ru);
     void DrawTabConfigs(bool ru);
+    void DrawTabSkins(bool ru);
+    void DrawTabStudio(bool ru);
+    friend struct Studio::Host;
     void SelectSearchResult(int resultIndex, bool ru);
     void SearchAnchor(const char* id);
     void ApplyLoadedConfig(const OverlayConfig& c);
     void InitConfigLibrary();
     void TickConfigAutosave(float dt);
+    void HandleUndoShortcuts();
+    void TrackUndoState();
+    void ApplyUndoSnapshot(const OverlayConfig& snap);
     void DrawWeaponSelector(const char* id, int* selected, bool ru, float width);
     bool CompactColorEdit(const char* label, float col[4]);
     bool ToggleRow(const char* label, bool* v, float* color = nullptr,
@@ -293,11 +488,6 @@ private:
                             const char* format = "%.3f");
     bool MinimalSliderInt(const char* label, int* value, int min, int max,
                           const char* format = "%d");
-    // Shared weapon picker used by the aimbot, trigger and recoil tabs. `enabledFlags`
-    // may be null; when present a dot marks weapons that already have a profile.
-    void WeaponPicker(const char* id, int* selected, bool ru,
-                      const bool* enabledFlags, float width);
-
     static LRESULT CALLBACK WndProc(HWND, UINT, WPARAM, LPARAM);
 
     HWND                     hwnd_      = nullptr;
@@ -316,11 +506,29 @@ private:
     bool   themeApplied_ = false;
     bool   lastDark_     = true;
     float  lastScale_    = 1.0f;
+    bool   dcompActive_  = false;
+    IDCompositionDevice* dcompDevice_ = nullptr;
+    IDCompositionTarget* dcompTarget_ = nullptr;
+    IDCompositionVisual* dcompVisual_ = nullptr;
+    LiquidGlass liquidGlass_;
+    bool   overlayHidden_ = false;
+    bool   liquidGlassActive_    = false;
+    bool   liquidGlassInitTried_ = false;
+    // Smooth theme/palette transition flash + modal fade.
+    float  themeFlash_ = 0.f;
+    float  themeFlashStrength_ = 1.f;
+    float  themeFlashColor_[4] = { 0.f, 0.f, 0.f, 1.f };
+    bool   lastDrawnValid_ = false;
+    bool   lastDrawnDark_ = true;
+    float  lastDrawnAccent_[4] = { 0.f, 0.f, 0.f, 1.f };
+    float  modalAnim_ = 0.f;
     bool   menuWasOpen_  = false;
     bool   menuCentered_ = false;
     bool   menuUserMoved_ = false;
     float  menuCenterX_ = 0.f;
     float  menuCenterY_ = 0.f;
+
+    int   aimSubTab_ = 0; // 0=Aimbot 1=Triggerbot sub-tab (top-level Aimbot tab)
 
     bool  searchActive_ = false;
     char  searchBuf_[96] = {};
@@ -355,11 +563,64 @@ private:
     bool          cfgInitialized_ = false;
     bool          cfgRenameOpen_ = false;
 
+    // Settings -> AI training session state (video links are session-only and
+    // deliberately never serialized into OverlayConfig/share codes).
+    struct AiLink {
+        std::string url;
+        std::string style;
+    };
+    std::vector<AiLink> aiLinks_;
+    char aiLinkInput_[512] = {};
+    char aiLinkStyle_[64] = "pro";
+    bool aiTrainingRunning_ = false;
+    bool aiTrainingPaused_ = false;
+    float aiTrainingProgress_ = 0.f;
+    float aiTrainingTimer_ = 0.f;
+    int  aiFramesProcessed_ = 0;
+    float aiFramesPerSec_ = 0.f;
+    float aiBufferUsedMb_ = 0.f;
+    std::vector<std::string> aiLogs_;
+    bool aiHasMetrics_ = false;
+    Silenzio::Nn::CandidateMetrics aiMetrics_{};
+    std::vector<Silenzio::Nn::ModelRegistryEntry> aiModels_;
+    int  aiSelectedModel_ = -1;
+    std::string aiRollbackId_;
+    std::string aiRollbackModelId_;
+    std::string aiRollbackModelHash_;
+    std::string aiRollbackStyle_;
+    float aiModelScanTimer_ = 0.f;
+
     // HUD drag / edit mode state.
     int   hudDragElem_ = -1;
     float hudDragOffX_ = 0.f;
     float hudDragOffY_ = 0.f;
-    float menuRectX_ = -1.f, menuRectY_ = -1.f, menuRectW_ = 0.f, menuRectH_ = 0.f;
+    float  menuRectX_ = -1.f, menuRectY_ = -1.f, menuRectW_ = 0.f, menuRectH_ = 0.f;
+
+    // Menu open/close animation (0 = hidden, 1 = fully shown). Applied as a
+    // vertex transform (scale + slide + fade) over the menu's draw lists so it
+    // covers custom-drawn backgrounds, child windows, popups and widgets alike.
+    float  menuAnim_ = 0.f;
+    bool   menuAnimClosing_ = false;
+
+    // "Quit client" glass-shatter animation.
+    struct ShatterPt { float x = 0.f, y = 0.f; };
+    struct ShatterShard {
+        std::vector<ShatterPt> pts;
+        float cx = 0.f, cy = 0.f;
+        float dirx = 0.f, diry = 0.f;
+        float speed = 0.f, angVel = 0.f;
+        float alphaMul = 1.f;
+        int   shade = 0;
+        int   hi = 0;
+    };
+    struct ShatterSpark { float x = 0.f, y = 0.f, vx = 0.f, vy = 0.f, size = 0.f, life = 0.f; };
+    bool   shatterActive_ = false;
+    float  shatterT_ = 0.f;
+    float  shatterOriginX_ = 0.f, shatterOriginY_ = 0.f;
+    std::vector<ShatterShard> shatterShards_;
+    std::vector<ShatterSpark> shatterSparks_;
+    float  powerBtnX_ = 0.f, powerBtnY_ = 0.f;
+    bool   powerBtnValid_ = false;
 
     static constexpr int kMaxToasts = 6;
     struct Toast {

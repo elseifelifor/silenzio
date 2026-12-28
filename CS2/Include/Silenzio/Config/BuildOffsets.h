@@ -62,6 +62,10 @@ constexpr uintptr_t m_bPredictable       = 0x569;  // bool, [DUMP]
 constexpr uintptr_t m_hController        = 0x14BC; // CHandle<CBasePlayerController>, [DUMP]
 constexpr uintptr_t m_flFlashDuration    = 0x1510; // float, C_CSPlayerPawnBase, [DUMP] verified live
 constexpr uintptr_t m_flFOVSensitivityAdjust = 0x149C; // float, [DUMP] verified live, scope FOV factor
+// ---- local pawn motion (verified live 2026-12-24 against the running build) ----
+constexpr uintptr_t m_vecVelocity       = 0x430;  // Vector, C_BaseEntity, [DUMP] verified live
+constexpr uintptr_t m_fFlags            = 0x3F4;  // uint32, C_BaseEntity (bit 0 = on ground), [DUMP] verified live
+constexpr uintptr_t m_angEyeAngles      = 0x3630; // QAngle (pitch, yaw, roll), C_CSPlayerPawn, [DUMP] verified live
 
 // ---- smoke grenade projectile (C_SmokeGrenadeProjectile) -------------------------
 // [DUMP], NOT verified live. A wrong offset simply yields no smoke spheres; the gate
@@ -197,22 +201,27 @@ constexpr int kDeagle = 1, kElite = 2, kFiveSeven = 3, kGlock = 4, kAwp = 9,
               kBizon = 26, kMag7 = 27, kNegev = 28, kSawedOff = 29, kTec9 = 30,
               kP2000 = 32, kMp7 = 33, kMp9 = 34, kNova = 35, kP250 = 36,
               kScar20 = 38, kSg553 = 39, kSsg08 = 40, kM4A1S = 60, kUspS = 61,
-              kCz75 = 63, kR8 = 64, kAug = 8;
+              kCz75 = 63, kR8 = 64, kAug = 8, kG3sg1 = 11;
 } // namespace defidx
 
 // ---- planted C4 / bomb timer -------------------------------------------------------
-// No confirmed dump yet: every field stays kUnset and the layout guard is false,
-// so the bomb timer runtime read is disabled and the HUD shows "unavailable".
-// When a dump confirms the layout, fill the offsets and flip the guard.
-constexpr bool kPlantedC4LayoutVerified = false;
-constexpr uintptr_t C_PlantedC4_m_flC4Blow            = kUnset; // float absolute game time
-constexpr uintptr_t C_PlantedC4_m_flDefuseCountDown   = kUnset; // float absolute game time
-constexpr uintptr_t C_PlantedC4_m_flDefuseLength      = kUnset; // float duration (10 / 5)
-constexpr uintptr_t C_PlantedC4_m_bBeingDefused       = kUnset; // bool
-constexpr uintptr_t C_PlantedC4_m_bBombTicking        = kUnset; // bool
-constexpr uintptr_t C_PlantedC4_m_bBombDefused        = kUnset; // bool
-constexpr uintptr_t C_BasePlayerPawn_m_bHasDefuser    = kUnset; // bool (local player)
-constexpr uintptr_t dwGlobalVars_curtime              = kUnset; // float (global vars)
+// Layout from cs2-dumper (client.dll schema 2026-12-08, same dump as the other
+// verified offsets in this file). If a future CS2 update moves these fields the
+// reader fails closed (plausibility guards) and the HUD simply hides the timer.
+constexpr uintptr_t dwPlantedC4                         = 0x24C4F68; // RVA, C_PlantedC4*
+constexpr uintptr_t dwGlobalVars_curtime                = 0x30;      // float, inside CGlobalVarsBase
+constexpr bool kPlantedC4LayoutVerified                 = true;
+constexpr uintptr_t C_PlantedC4_m_bBombTicking          = 0x1288;    // bool
+constexpr uintptr_t C_PlantedC4_m_nBombSite             = 0x128C;    // int32: 0 = A, 1 = B [DUMP cs2-dumper 2026-12-08]
+constexpr uintptr_t C_PlantedC4_m_flC4Blow              = 0x12B8;    // GameTime_t (absolute)
+constexpr uintptr_t C_PlantedC4_m_bHasExploded          = 0x12BD;    // bool
+constexpr uintptr_t C_PlantedC4_m_bBeingDefused         = 0x12C4;    // bool
+constexpr uintptr_t C_PlantedC4_m_flDefuseLength        = 0x12D4;    // float (10 / 5 s)
+constexpr uintptr_t C_PlantedC4_m_flDefuseCountDown     = 0x12D8;    // GameTime_t (absolute)
+constexpr uintptr_t C_PlantedC4_m_bBombDefused          = 0x12DC;    // bool
+constexpr uintptr_t C_PlantedC4_m_hBombDefuser          = 0x12E0;    // CHandle<C_CSPlayerPawn>
+constexpr uintptr_t C_BasePlayerPawn_m_pItemServices    = 0x12F8;    // CCSPlayer_ItemServices*
+constexpr uintptr_t CCSPlayer_ItemServices_m_bHasDefuser= 0x48;      // bool
 
 } // namespace bo
 } // namespace Silenzio

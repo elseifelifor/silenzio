@@ -9,6 +9,8 @@
 
 #include "Silenzio/Silenzio.h"
 #include "Silenzio/ESP/EspDraw.h"
+#include "Silenzio/ESP/StepAccumulator.h"
+#include "Silenzio/ESP/SoundEsp.h"
 #include "Silenzio/Combat/TeamFilter.h"
 #include "Silenzio/Misc/GameState.h"
 
@@ -22,25 +24,30 @@ bool  s_lastValid[128]{};
 float s_stepPhase[128]{};
 double s_qpcFreq = 0.0;
 
-// Sound ESP footsteps — a ring pool per slot, so overlapping steps never cut
-// each other off. Each entry is the world-time the ring was spawned.
+// Sound ESP footsteps — one pool entry per audible step event (overlapping
+// steps are preserved). Ripple style derives extra staggered rings from the
+// event's ring count instead of spawning hidden extra events.
 constexpr int kRingPool = 16;
 double s_ringStart[128][kRingPool];
 Vec3   s_ringPos[128][kRingPool];
+int    s_ringCount[128][kRingPool];
 int    s_ringHead[128]{};
-float  s_stride[128]{};
+StepAccumulator s_stepAcc[128];
 
-void SpawnStepRings(int slot, double now, int count, float duration, const Vec3& pos) {
+void SpawnStepEvent(int slot, double now, int rings, const Vec3& pos) {
     if (slot < 0 || slot >= 128) return;
-    if (count < 1) count = 1;
-    if (count > 3) count = 3;
-    // Extra rings of the same step are staggered: ring i starts i * spacing later.
-    // They all share the footprint position so the burst expands from the same spot.
-    for (int i = 0; i < count; ++i) {
-        const int idx = s_ringHead[slot];
-        s_ringStart[slot][idx] = now + (double)i * (duration * 0.18);
-        s_ringPos[slot][idx] = pos;
-        s_ringHead[slot] = (s_ringHead[slot] + 1) % kRingPool;
+    rings = std::clamp(rings, 1, 3);
+    const int idx = s_ringHead[slot];
+    s_ringStart[slot][idx] = now;
+    s_ringPos[slot][idx] = pos;
+    s_ringCount[slot][idx] = rings;
+    s_ringHead[slot] = (s_ringHead[slot] + 1) % kRingPool;
+}
+
+void ResetSoundEspState() {
+    for (int s = 0; s < 128; ++s) {
+        for (int e = 0; e < kRingPool; ++e) { s_ringStart[s][e] = 0.0; s_ringCount[s][e] = 1; }
+        s_stepAcc[s] = {};
     }
 }
 
@@ -53,14 +60,24 @@ double NowSec() {
     return (double)n.QuadPart / s_qpcFreq;
 }
 
-// bone indices for a standard CS2 humanoid
-constexpr int kBoneIndex[16] = {
-    6, 5, 4, 2, 0,     // head neck spine2 spine pelvis
-    8, 9, 10,          // L arm
-    13, 14, 15,        // R arm
-    22, 23, 24,        // L leg
-    25, 26             // R thigh / calf
-};
+// Extra flag fields not present in BuildOffsets.h. Values taken from the reference
+// project's cs2 schema dump (same 2026-12 generation); every read is plausibility
+// checked, so a moved field just fails safe (flag stays off).
+constexpr uintptr_t kM_ArmorValue  = 0x1ED0; // int32, C_CSPlayerPawn
+constexpr uintptr_t kM_bIsScoped   = 0x1EA0; // bool,  C_CSPlayerPawn
+constexpr uintptr_t kM_bIsDefusing = 0x1EA2; // bool,  C_CSPlayerPawn
+constexpr uintptr_t kM_bInReload   = 0x1A3C; // bool,  C_CSWeaponBase
+constexpr int       kDefIndexC4    = 49;     // weapon_c4
+
+// Default colors used to detect whether the optional occluded colors were changed.
+constexpr float kDefaultEspColor[4]  = { 1.f, 0.25f, 0.25f, 1.f };
+constexpr float kDefaultSkelColor[4] = { 1.f, 1.f, 1.f, 1.f };
+
+bool ColorDiffers(const float a[4], const float b[4]) {
+    for (int i = 0; i < 4; ++i)
+        if (std::fabs(a[i] - b[i]) > 0.0005f) return true;
+    return false;
+}
 
 uintptr_t ResolveBoneArray(const Memory::Process& proc, uintptr_t pawnPtr) {
     const uintptr_t sceneNode = proc.Read<uintptr_t>(pawnPtr + bo::m_pGameSceneNode);
@@ -251,6 +268,42 @@ void EspSystem::ProjectToScreen(int W, int H) {
         p.onScreen = finite && p.boxW > 0.f && p.boxH > 0.f &&
                      maxX >= 0.f && minX <= static_cast<float>(W) &&
                      maxY >= 0.f && minY <= static_cast<float>(H);
+
+        // Reference tracer endpoint: feet/origin projected when in front, otherwise
+        // the view-space direction pushed to the screen edge (margin 10).
+        {
+            const AimMath::ScreenPoint tp = AimMath::ProjectPoint(
+                vm, p.origin.x, p.origin.y, p.origin.z, W, H);
+            if (tp.ok) {
+                p.tracerSx = tp.x;
+                p.tracerSy = tp.y;
+                p.tracerOk = true;
+            } else {
+                const Vec3 dir = { p.origin.x - localOrigin_.x,
+                                   p.origin.y - localOrigin_.y,
+                                   p.origin.z - localOrigin_.z };
+                Vec3 viewDir{};
+                viewDir.x = vm[0] * dir.x + vm[1] * dir.y + vm[2] * dir.z;
+                viewDir.y = vm[4] * dir.x + vm[5] * dir.y + vm[6] * dir.z;
+                viewDir.z = vm[8] * dir.x + vm[9] * dir.y + vm[10] * dir.z;
+                if (viewDir.z > 0.f) { viewDir.x = -viewDir.x; viewDir.y = -viewDir.y; }
+                const float len = std::sqrt(viewDir.x * viewDir.x + viewDir.y * viewDir.y);
+                if (len > 0.001f) { viewDir.x /= len; viewDir.y /= len; }
+                else { viewDir.x = 0.f; viewDir.y = -1.f; }
+                const float halfW = static_cast<float>(W) * 0.5f;
+                const float halfH = static_cast<float>(H) * 0.5f;
+                const float margin = 10.f;
+                float tx = halfW + viewDir.x * halfW;
+                float ty = halfH - viewDir.y * halfH;
+                const float maxXc = (halfW * 2.f > margin) ? (static_cast<float>(W) - margin) : tx;
+                const float maxYc = (halfH * 2.f > margin) ? (static_cast<float>(H) - margin) : ty;
+                tx = std::max(margin, std::min(tx, maxXc));
+                ty = std::max(margin, std::min(ty, maxYc));
+                p.tracerSx = tx;
+                p.tracerSy = ty;
+                p.tracerOk = true;
+            }
+        }
     }
 
     // dropped weapons
@@ -286,6 +339,7 @@ void EspSystem::Update(const Memory::Process& proc,
     players_.clear();
     worldItems_.clear();
     localTeam_ = 0;
+    localSlot_ = -1;
     if (!proc.IsAttached() || clientBase == 0) return;
 
     static double s_prevT = 0.0;
@@ -298,10 +352,7 @@ void EspSystem::Update(const Memory::Process& proc,
     // Turning Sound ESP off must drop pending footprints, otherwise stale rings
     // would pop back in the moment it is re-enabled.
     static bool s_soundEspWasOn = false;
-    if (s_soundEspWasOn && !cfg.soundEsp) {
-        for (int s = 0; s < 128; ++s)
-            for (int e = 0; e < kRingPool; ++e) s_ringStart[s][e] = 0.0;
-    }
+    if (s_soundEspWasOn && !cfg.soundEsp) ResetSoundEspState();
     s_soundEspWasOn = cfg.soundEsp;
 
     proc.Read(clientBase + offs.dwViewMatrix, viewMatrix_);
@@ -337,20 +388,23 @@ void EspSystem::Update(const Memory::Process& proc,
         const uintptr_t p = GameState::ResolveHandle(proc, entityList, h);
         if (p && p == localPawn_) { localIndex = i - 1; break; }
     }
+    localSlot_ = localIndex;
 
-    uint64_t localMask = 0;
-    if (localIndex >= 0)
-        proc.Read(localPawn_ + bo::m_entitySpottedState + bo::m_bSpottedByMask, localMask);
-
-    // Bit N of the enemy mask = "spotted by the player at 0-based controller slot N".
-    auto SpottedBy = [localIndex](uint64_t enemyMask, uint64_t selfMask, int enemySlot) {
-        const int enemyBit = enemySlot - 1;
-        if (localIndex >= 0 && localIndex < 64 &&
-            (enemyMask & (uint64_t(1) << localIndex))) return true;
-        if (enemyBit >= 0 && enemyBit < 64 &&
-            (selfMask & (uint64_t(1) << enemyBit))) return true;
-        return false;
+    // Visibility uses ONLY the local player's bit in the enemy's own mask.
+    // The reverse/self mask must never mark an enemy as visible.
+    auto LocalSpotted = [localIndex](uint64_t enemyMask) {
+        if (localIndex < 0 || localIndex >= 64) return false;
+        return (enemyMask & (uint64_t(1) << localIndex)) != 0;
     };
+    static bool s_visDiagLogged = false;
+    if (cfg.onlyVisible && localIndex < 0) {
+        if (!s_visDiagLogged) {
+            s_visDiagLogged = true;
+            Log("esp: only-visible fail-closed: local controller slot unavailable");
+        }
+    } else if (localIndex >= 0) {
+        s_visDiagLogged = false;
+    }
 
     for (int i = 1; i < 64; ++i) {
         const uintptr_t controller = GameState::EntityByIndex(proc, entityList, i);
@@ -389,14 +443,50 @@ void EspSystem::Update(const Memory::Process& proc,
         const char* wname = WeaponNameForDefIndex(def);
         snprintf(pl.weapon, sizeof(pl.weapon), "%s", wname);
 
+        // ---- optional player flags (all reads fail-safe to off) ----
+        pl.hasC4 = (def == kDefIndexC4);
+        {
+            int armor = 0;
+            if (ReadPlausible<int>(proc, pawnPtr + kM_ArmorValue, 0, 100, armor))
+                pl.armor = armor;
+            uint8_t b = 0;
+            if (ReadPlausible<uint8_t>(proc, pawnPtr + kM_bIsScoped, 0, 1, b))
+                pl.scoped = (b != 0);
+            b = 0;
+            if (ReadPlausible<uint8_t>(proc, pawnPtr + kM_bIsDefusing, 0, 1, b))
+                pl.defusing = (b != 0);
+            float flash = 0.f;
+            if (ReadPlausible<float>(proc, pawnPtr + bo::m_flFlashDuration, 0.f, 20.f, flash))
+                pl.flashed = flash > 0.05f;
+            const uintptr_t itemServices = proc.Read<uintptr_t>(pawnPtr + bo::C_BasePlayerPawn_m_pItemServices);
+            if (GameState::PlausiblePtr(itemServices)) {
+                b = 0;
+                if (ReadPlausible<uint8_t>(proc, itemServices + bo::CCSPlayer_ItemServices_m_bHasDefuser, 0, 1, b)) {
+                    pl.hasDefuser = (b != 0);
+                    pl.hasKit = pl.hasDefuser;
+                }
+            }
+            const uintptr_t wsvc = proc.Read<uintptr_t>(pawnPtr + bo::C_BasePlayerPawn_m_pWeaponServices);
+            if (GameState::PlausiblePtr(wsvc)) {
+                uint32_t hWeapon = 0;
+                if (proc.Read(wsvc + bo::CPlayer_WeaponServices_m_hActiveWeapon, hWeapon)) {
+                    const uintptr_t weapon = GameState::ResolveHandle(proc, entityList, hWeapon);
+                    if (GameState::PlausiblePtr(weapon)) {
+                        b = 0;
+                        if (ReadPlausible<uint8_t>(proc, weapon + kM_bInReload, 0, 1, b))
+                            pl.reloading = (b != 0);
+                    }
+                }
+            }
+        }
+
         pl.spotted = proc.Read<bool>(pawnPtr + bo::m_entitySpottedState + bo::m_bSpotted);
         uint64_t enemyMask = 0;
-        proc.Read(pawnPtr + bo::m_entitySpottedState + bo::m_bSpottedByMask, enemyMask);
+        const bool maskOk = proc.Read(pawnPtr + bo::m_entitySpottedState + bo::m_bSpottedByMask, enemyMask);
         pl.slot = i;
-        pl.visible = SpottedBy(enemyMask, localMask, i);
-        // If our own controller slot could not be resolved the bitmask is unusable; fall
-        // back to the engine's global spotted flag so visibility still tracks the game.
-        if (localIndex < 0) pl.visible = pl.spotted;
+        pl.visibleDataOk = (localIndex >= 0 && localIndex < 64 && maskOk);
+        // Fail closed: missing mask/slot never falls back to global m_bSpotted.
+        pl.visible = pl.visibleDataOk && LocalSpotted(enemyMask);
 
         // feet: m_vOldOrigin is stable while walking; absOrigin can swim if offsets drift
         pl.origin = proc.Read<Vec3>(pawnPtr + bo::m_vOldOrigin);
@@ -435,26 +525,26 @@ void EspSystem::Update(const Memory::Process& proc,
                 const float dy = pl.origin.y - s_lastOrigin[slot][1];
                 const float dz = pl.origin.z - s_lastOrigin[slot][2];
                 const float dist = std::sqrt(dx*dx + dy*dy);
-                pl.speed = dist / dtMove;
+                pl.speed = (dtMove > 0.001f) ? (dist / dtMove) : 0.f;
                 const bool inRange = pl.distance * 39.37f <= cfg.soundEspMaxDist;
                 pl.isMoving = pl.speed >= cfg.soundEspMinSpeed && inRange;
-                if (pl.isMoving) {
+                if (pl.isMoving && cfg.soundEsp) {
                     s_stepPhase[slot] = 1.f;
-                    // spawn a footprint every ~stride units of travel
-                    s_stride[slot] += dist;
-                    if (cfg.soundEsp && s_stride[slot] >= 58.f && fabsf(dz) < 30.f) {
-                        s_stride[slot] = 0.f;
+                    // A real step event fires only after the accumulated horizontal
+                    // travel reaches the stride threshold; teleports/high dz reset it.
+                    if (AccumulateStep(s_stepAcc[slot], dx, dy, dz, dtMove, 58.f, 0.14f, 256.f, 30.f)) {
                         Vec3 pos = pl.origin;
-                        // use the foot/pelvis bone when available so the ring is on the ground
                         if (pl.hasBones && pl.boneOk[4]) pos = pl.boneW[4];
                         pos.z -= 2.f;
-                        SpawnStepRings(slot, nowT, cfg.soundEspRingCount, cfg.soundEspDuration, pos);
+                        const int style = cfg.soundEspStyle;
+                        const int rings = (style == 2) ? cfg.soundEspRingCount : 1;
+                        SpawnStepEvent(slot, nowT, rings, pos);
                     }
                 } else {
+                    s_stepAcc[slot] = {};
                     s_stepPhase[slot] = (s_stepPhase[slot] > 0.f)
                         ? s_stepPhase[slot] - dtMove * 2.2f : 0.f;
                     if (s_stepPhase[slot] < 0.f) s_stepPhase[slot] = 0.f;
-                    s_stride[slot] = 0.f;
                 }
                 pl.stepPhase = s_stepPhase[slot];
             }
@@ -464,13 +554,14 @@ void EspSystem::Update(const Memory::Process& proc,
             s_lastValid[slot] = true;
         }
 
-        // head + full skeleton, one bone-array resolve per player
+        // head + full skeleton (19 slots), one bone-array resolve per player
         const uintptr_t boneArr = ResolveBoneArray(proc, pawnPtr);
         if (boneArr) {
             int ok = 0;
-            for (int bi = 0; bi < Player::kMaxBones; ++bi) {
+            const int boneSlots = std::min(Player::kMaxBones, bo::boneSlotCount);
+            for (int bi = 0; bi < boneSlots; ++bi) {
                 Vec3 bp{};
-                if (ReadBonePos(proc, boneArr, kBoneIndex[bi], bp)) {
+                if (ReadBonePos(proc, boneArr, bo::boneSlotToGame[bi], bp)) {
                     pl.boneW[bi]  = bp;
                     pl.boneOk[bi] = true;
                     ++ok;
@@ -732,18 +823,20 @@ void EspSystem::ClearSpotted(const Memory::Process& proc,
     if (!proc.IsAttached() || !clientBase) return;
     const uintptr_t entityList = proc.Read<uintptr_t>(clientBase + offs.dwEntityList);
     if (!GameState::PlausiblePtr(entityList)) return;
-
     for (int i = 1; i < 64; ++i) {
         const uintptr_t controller = GameState::EntityByIndex(proc, entityList, i);
         if (!controller) continue;
-
         uint32_t pawnHandle = 0;
         if (!proc.Read(controller + bo::m_hPlayerPawn, pawnHandle)) continue;
         if (!pawnHandle || pawnHandle == 0xFFFFFFFFu) continue;
-
         const uintptr_t pawnPtr = GameState::ResolveHandle(proc, entityList, pawnHandle);
         if (!pawnPtr || pawnPtr == localPawn_) continue;
 
+        uint8_t tb = 0;
+        if (ReadPlausible<uint8_t>(proc, pawnPtr + bo::m_iTeamNum, 0, 3, tb)) {
+            if (!IsEnemyTeam(localTeam_, static_cast<int>(tb))) continue;
+        }
+        // Never touch m_bSpottedByMask here: it carries real visibility bits.
         proc.Write<bool>(pawnPtr + bo::m_entitySpottedState + bo::m_bSpotted, false);
     }
 }
@@ -770,6 +863,18 @@ void EspSystem::Draw(ImDrawList* dl,
     const ImU32 colSkel = toU32(cfg.skelColor);
     const ImU32 colWpn  = toU32(cfg.weaponColor);
 
+    // Optional visible/invisible split: only active when enabled explicitly or when
+    // the occluded color was changed from its default (which equals the main one).
+    auto colorSet = [](const float c[4]) { return c[3] > 0.0005f; };
+    const bool espOccOn  = cfg.useVisColors || ColorDiffers(cfg.espOccColor, kDefaultEspColor);
+    const bool skelOccOn = cfg.useVisColors || ColorDiffers(cfg.skelOccColor, kDefaultSkelColor);
+    const ImU32 colEspOcc  = espOccOn  ? toU32(cfg.espOccColor)  : 0;
+    const ImU32 colSkelOcc = skelOccOn ? toU32(cfg.skelOccColor) : 0;
+    const ImU32 colTracker    = colorSet(cfg.trackerColor)    ? toU32(cfg.trackerColor)    : 0;
+    const ImU32 colTrackerOcc = colorSet(cfg.trackerOccColor) ? toU32(cfg.trackerOccColor) : 0;
+    const ImU32 colTracer     = colorSet(cfg.tracerColor)     ? toU32(cfg.tracerColor)     : 0;
+    const ImU32 colTracerOcc  = colorSet(cfg.tracerOccColor)  ? toU32(cfg.tracerOccColor)  : 0;
+
     for (const auto& p : players_) {
         if (!p.valid || !p.onScreen) continue;
         if (cfg.onlyVisible && !p.visible) continue;
@@ -779,6 +884,8 @@ void EspSystem::Draw(ImDrawList* dl,
         view.boxW = p.boxW; view.boxH = p.boxH;
         view.sx = p.sx; view.sy = p.sy;
         view.health = p.health;
+        view.healthPlacement = cfg.healthPlacement;
+        view.healthStyle = cfg.healthStyle;
         view.name = p.name;
         view.weapon = p.weapon;
         view.distance = p.distance;
@@ -787,6 +894,18 @@ void EspSystem::Draw(ImDrawList* dl,
         view.boneOk = p.boneOk;
         view.boneCount = Player::kMaxBones;
         view.hasBones = p.hasBones;
+        view.visible = p.visible;
+        view.tracerX = p.tracerSx;
+        view.tracerY = p.tracerSy;
+        view.tracerOk = p.tracerOk;
+        view.armor = p.armor;
+        view.hasDefuser = p.hasDefuser;
+        view.hasKit = p.hasKit;
+        view.scoped = p.scoped;
+        view.defusing = p.defusing;
+        view.reloading = p.reloading;
+        view.flashed = p.flashed;
+        view.hasC4 = p.hasC4;
 
         EspDraw::PlayerStyle style;
         style.showBox = cfg.showBox;
@@ -803,6 +922,18 @@ void EspSystem::Draw(ImDrawList* dl,
         style.colName = IM_COL32(255, 255, 255, 255);
         style.colDistance = IM_COL32(255, 255, 255, 255);
         style.colHealthText = IM_COL32(255, 255, 255, 200);
+        style.boxStyle = cfg.boxStyle;
+        style.tracerStyle = cfg.tracerStyle;
+        style.showTracers = cfg.showTracers;
+        style.trackerDot = cfg.trackerDot;
+        style.showArmor = cfg.showArmor;
+        style.showFlags = cfg.showFlags;
+        style.colBoxOcc = colEspOcc;
+        style.colSkelOcc = colSkelOcc;
+        style.colTracker = colTracker;
+        style.colTrackerOcc = colTrackerOcc;
+        style.colTracer = colTracer ? colTracer : colEsp;
+        style.colTracerOcc = colTracerOcc ? colTracerOcc : colEspOcc;
 
         EspDraw::DrawPlayer(dl, view, style, cfg.layout, W, H);
     }
@@ -841,6 +972,12 @@ void EspSystem::DrawSoundEsp(ImDrawList* dl, int W, int H,
     const float thick = (cfg.soundEspThickness > 0.1f) ? cfg.soundEspThickness : 2.f;
     const float maxDistU = cfg.soundEspMaxDist;
     const double now = NowSec();
+    const int style = cfg.soundEspStyle;
+    const bool fillStyle = (style == 1) || (style == 0 && cfg.soundEspFill);
+    const float startScale = (cfg.soundEspStartScale > 0.01f) ? cfg.soundEspStartScale : 0.35f;
+    const float endScale = (cfg.soundEspEndScale > startScale) ? cfg.soundEspEndScale : 1.25f;
+    const float fadeIn = (cfg.soundEspFadeIn > 0.001f) ? cfg.soundEspFadeIn : 0.12f;
+    const float stagger = (cfg.soundEspStagger > 0.001f) ? cfg.soundEspStagger : 0.08f;
 
     const int cr = (int)(cfg.soundEspColor[0] * 255.f);
     const int cg = (int)(cfg.soundEspColor[1] * 255.f);
@@ -854,8 +991,7 @@ void EspSystem::DrawSoundEsp(ImDrawList* dl, int W, int H,
         if (!p.valid || p.slot < 0 || p.slot >= 128) continue;
         if (p.distance * 39.37f > maxDistU) continue;
 
-        // Rings expand from the spot where the step happened (not from the moving feet).
-        auto drawRing = [&](const Vec3& c, float rad, float a) {
+        auto drawRing = [&](const Vec3& c, float rad, float a, bool fill) {
             if (a <= 0.01f) return;
             int okN = 0;
             for (int s = 0; s < kSegs; ++s) {
@@ -865,8 +1001,7 @@ void EspSystem::DrawSoundEsp(ImDrawList* dl, int W, int H,
                 if (ok[s]) ++okN;
             }
             if (okN < 3) return;
-
-            if (cfg.soundEspFill) {
+            if (fill) {
                 float csx, csy;
                 if (WorldToScreen(viewMatrix_, c, csx, csy, W, H)) {
                     const ImVec2 cs(csx, csy);
@@ -895,18 +1030,21 @@ void EspSystem::DrawSoundEsp(ImDrawList* dl, int W, int H,
         for (int e = 0; e < kRingPool; ++e) {
             const double t0 = s_ringStart[p.slot][e];
             if (t0 <= 0.0) continue;
-            const double age = now - t0;
-            if (age < 0.0) continue;
-            const float t = (float)(age / dur);
-            if (t >= 1.f) { s_ringStart[p.slot][e] = 0.0; continue; }
-
-            // ease-out expansion + fade: the ring "breathes" out from the footprint
-            const float ease = 1.f - (1.f - t) * (1.f - t);
-            const float rad  = r * (0.30f + ease * 1.15f);
-            const float a    = (1.f - t) * (1.f - t) * baseA;
-            drawRing(s_ringPos[p.slot][e], rad, a);
+            const int rings = (style == 2) ? std::clamp(s_ringCount[p.slot][e], 1, 3) : 1;
+            const double totalLife = dur + (double)(rings - 1) * stagger;
+            if (now - t0 >= totalLife) { s_ringStart[p.slot][e] = 0.0; continue; }
+            for (int k = 0; k < rings; ++k) {
+                const double age = now - (t0 + (double)k * stagger);
+                if (age < 0.0) continue;
+                const SoundEsp::Anim a = SoundEsp::Evaluate((float)age, dur, fadeIn, startScale, endScale);
+                if (!a.alive || a.alpha <= 0.002f || a.scale <= 0.001f) continue;
+                drawRing(s_ringPos[p.slot][e], r * a.scale, a.alpha * baseA,
+                         fillStyle && k == 0);
+            }
         }
     }
 }
+
+void EspSystem::ResetSoundEsp() { ResetSoundEspState(); }
 
 } // namespace Silenzio

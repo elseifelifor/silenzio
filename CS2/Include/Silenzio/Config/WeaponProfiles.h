@@ -105,6 +105,60 @@ inline constexpr Profile kProfiles[kProfileCount] = {
     { kSawedOff,"sawedoff", "Sawed-Off",          "Sawed-Off"       , kGrpShotguns,    "sawedoff" },
 };
 
+// Horizontal icon selector order (aim / trigger / recoil configuration).
+// Weapon-specific profiles stay individual; everything else is grouped into a
+// category whose icon representatively shows the group and whose secondary row
+// lets the user pick the exact weapon profile. The order matches the CS2 weapon
+// strip: pistols (Glock), R8 Revolver, Desert Eagle, SMGs (MAC-10), Shotguns
+// (MAG-7), Rifles (AK-47), Scout (SSG 08), auto snipers (SCAR-20), AWP, then
+// machine guns (M249). Profile ids are untouched; this only defines UI order.
+struct SelectorEntry {
+    const char* tooltipRU;
+    const char* tooltipEN;
+    int         iconProfile;      // profile whose icon asset is drawn
+    int         primaryProfile;   // profile selected when the entry is clicked
+    int         profiles[8];      // profiles editable through this entry
+    int         profileCount;
+};
+
+inline constexpr SelectorEntry kSelector[] = {
+    { "Пистолеты",     "Pistols",       kPistols, kPistols, { kPistols }, 1 },
+    { "R8 Revolver",   "R8 Revolver",   kR8,      kR8,      { kR8 }, 1 },
+    { "Desert Eagle",  "Desert Eagle",  kDeagle,  kDeagle,  { kDeagle }, 1 },
+    { "ПП",            "SMGs",          kMac10,   kMac10,
+      { kMp9, kMac10, kMp7, kMp5sd, kUmp45, kP90, kPpbizon }, 7 },
+    { "Дробовики",     "Shotguns",      kMag7,    kMag7,
+      { kNova, kXm1014, kMag7, kSawedOff }, 4 },
+    { "Винтовки",      "Rifles",        kAk47,    kAk47,
+      { kAk47, kFamas, kGalil, kM4A4, kM4A1S }, 5 },
+    { "Scout",         "Scout",         kSsg08,   kSsg08,   { kSsg08 }, 1 },
+    { "Авто-снайперы", "Auto snipers",  kScar20,  kScar20,  { kScar20, kG3sg1 }, 2 },
+    { "AWP",           "AWP",           kAwp,     kAwp,     { kAwp }, 1 },
+    { "Пулемёты",      "Machine guns",  kM249,    kM249,    { kM249, kNegev }, 2 },
+};
+
+inline constexpr int kSelectorCount = static_cast<int>(
+    sizeof(kSelector) / sizeof(kSelector[0]));
+
+// Returns the selector entry containing the profile, or -1 when unknown.
+inline int SelectorIndexOfProfile(int id) {
+    for (int i = 0; i < kSelectorCount; ++i)
+        for (int j = 0; j < kSelector[i].profileCount; ++j)
+            if (kSelector[i].profiles[j] == id) return i;
+    return -1;
+}
+
+// True when the profile is a category entry with several weapon profiles.
+inline bool SelectorEntryIsCategory(const SelectorEntry& e) {
+    return e.profileCount > 1;
+}
+
+inline bool SelectorEntryContains(const SelectorEntry& e, int id) {
+    for (int j = 0; j < e.profileCount; ++j)
+        if (e.profiles[j] == id) return true;
+    return false;
+}
+
 struct DefIndexEntry {
     int         defindex;
     int         profile;   // -1 when the weapon intentionally has no profile

@@ -16,6 +16,8 @@ namespace Melee {
 // Item definition indices (game data, not memory offsets). Knives span the
 // standard knife defindex range; the Zeus/taser is defindex 31.
 constexpr int kZeusDefIndex = 31;
+constexpr int kKnifeDefaultCT = 42;
+constexpr int kKnifeDefaultT = 59;
 constexpr int kKnifeDefMin = 500;
 constexpr int kKnifeDefMax = 526;
 constexpr float kKnifeRange = 72.f;   // game units (heuristic, no offset)
@@ -25,7 +27,8 @@ constexpr float kZeusMaxAngleDeg = 25.f;
 constexpr float kStabLethalHealth = 65.f; // stab kills at/below this health
 
 inline bool IsKnifeDef(int defindex) {
-    return defindex >= kKnifeDefMin && defindex <= kKnifeDefMax;
+    return defindex == kKnifeDefaultCT || defindex == kKnifeDefaultT ||
+           (defindex >= kKnifeDefMin && defindex <= kKnifeDefMax);
 }
 inline bool IsZeusDef(int defindex) {
     return defindex == kZeusDefIndex;

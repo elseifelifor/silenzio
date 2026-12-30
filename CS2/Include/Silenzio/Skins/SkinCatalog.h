@@ -102,5 +102,13 @@ void ResetSharedForTests();
 // Parses "#rrggbb" into linear-ish 0..1 RGB. Returns false on bad input.
 bool ParseHexColor(const std::string& hex, float out[3]);
 
+// Knife / glove model type helpers shared by the runtime, GUI and config
+// sanitizer. Values are real CS2 item definition indices. 0 means automatic.
+bool IsSupportedKnifeType(int defIndex);
+bool IsSupportedGloveType(int defIndex);
+// Returns the glove type defindex a synthetic glove finish (950..965) belongs
+// to, or 0 when the id is not a synthetic glove finish.
+int GloveTypeForSynthetic(int syntheticId);
+
 } // namespace Skins
 } // namespace Silenzio

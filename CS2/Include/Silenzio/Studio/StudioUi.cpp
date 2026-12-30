@@ -121,7 +121,7 @@ void ForceDemoPreview(OverlayConfig& c) {
     c.triggerMaster = true;
     c.rcsMaster = true;
     c.espEnabled = true;
-    c.chamsEnabled = true;
+    c.matChamsEnabled = true;
     c.soundEsp = true;
     c.grenadeTrajectory = true;
     c.radarHack = true;
@@ -423,10 +423,7 @@ void SubHeader(const char* label) {
 }
 
 void HintText(const char* text) {
-    if (!text || !text[0]) return;
-    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-    ImGui::TextWrapped("%s", text);
-    ImGui::PopStyleColor();
+    (void)text;
 }
 
 bool ChipRow(const Host& h, const char* id, int* value, const char* const* labels,
@@ -899,13 +896,8 @@ void DrawPage(Renderer& r, bool ru) {
         ImGui::TextDisabled("%s", durBuf);
     }
 
-    // ---- description ----
-    if (desc && desc[0]) {
-        ImGui::SetCursorScreenPos(ImVec2(canvasPos.x, rowY + playAreaH + descGap));
-        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-        ImGui::TextWrapped("%s", desc);
-        ImGui::PopStyleColor();
-    }
+    (void)desc;
+    (void)descGap;
     ImGui::EndChild();
 
     ImGui::SameLine(0.f, gap);

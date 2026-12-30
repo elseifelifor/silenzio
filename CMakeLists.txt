@@ -34,6 +34,8 @@ add_executable(Silenzio
 
     "${ROOT}/CS2/Include/Silenzio/ESP/ESP.cpp"
     "${ROOT}/CS2/Include/Silenzio/ESP/OffsetDumper.cpp"
+    "${ROOT}/CS2/Include/Silenzio/ESP/GameRadar.cpp"
+    "${ROOT}/CS2/Include/Silenzio/ESP/AudioRuntime.cpp"
     "${ROOT}/CS2/Include/Silenzio/ESP/KillFx.cpp"
     "${ROOT}/CS2/Include/Silenzio/ESP/WorldEsp.cpp"
     "${ROOT}/CS2/Include/Silenzio/ESP/VisualsRuntime.cpp"
@@ -296,6 +298,12 @@ if(SILENZIO_BUILD_TESTS)
     silenzio_add_test(skins_runtime_test "${ROOT}/CS2/Tests/skins_runtime_test.cpp"
                       "${ROOT}/CS2/Include/Silenzio/Skins/SkinCatalog.cpp"
                       "${ROOT}/CS2/Include/Silenzio/Skins/SkinChanger.cpp")
+    silenzio_add_test(skins_gloves_test "${ROOT}/CS2/Tests/skins_gloves_test.cpp"
+                      "${ROOT}/CS2/Include/Silenzio/Skins/SkinCatalog.cpp"
+                      "${ROOT}/CS2/Include/Silenzio/Skins/SkinRuntime.cpp"
+                      "${ROOT}/CS2/Include/Silenzio/Skins/SkinOffsets.cpp"
+                      "${ROOT}/CS2/Include/Silenzio/Skins/SkinGameThread.cpp"
+                      "${ROOT}/CS2/Include/Silenzio/Memory/Memory.cpp")
     silenzio_add_test(plan2_test "${ROOT}/CS2/Tests/plan2_test.cpp")
     silenzio_add_test(grenade_trajectory_test "${ROOT}/CS2/Tests/grenade_trajectory_test.cpp")
     silenzio_add_test(studio_catalog_test "${ROOT}/CS2/Tests/studio_catalog_test.cpp"

@@ -1,4 +1,5 @@
 #include "Silenzio/Studio/StudioShared.h"
+#include "Silenzio/Combat/RecoilPreview.h"
 
 #include <cstdint>
 
@@ -18,8 +19,6 @@ constexpr float kStageHalfFovRad = 17.f * kDeg2Rad;
 // mannequin, so the default 4-unit head radius is ~7 cm and reads clearly on
 // screen while staying visually proportional to the body.
 constexpr float kHitUnitToMetres = 0.018f;
-
-constexpr int kRcsBullets = 30;
 
 inline ImVec2 CanvasCentre(const SceneFrame& f) {
     return ImVec2(f.vp.x + f.vp.w * 0.5f, f.vp.y + f.vp.h * 0.5f);
@@ -236,16 +235,16 @@ void DrawAimScene(SceneFrame& f) {
     OverlayConfig& cfg = f.cfg;
     ImDrawList* dl = f.host.dl();
     const float gs = f.gs;
-    const bool enabled = cfg.aimbotEnabled;
+    const bool hasWeapon = WeaponProfiles::IsSelectableProfile(cfg.weaponSelected);
+    const int widx = EditedWeapon(cfg);
+    const auto& aw = cfg.aimWeapons[widx];
+    const bool enabled = cfg.aimbotEnabled && aw.enabled;
     const float alpha = enabled ? 1.f : 0.40f;
     const float dur = std::max(0.4f, f.player.duration);
     const float t = std::clamp(f.t, 0.f, dur);
 
     // The held weapon's profile drives the runtime; when no valid profile is
     // selected fall back to the top-level editing defaults.
-    const bool hasWeapon = WeaponProfiles::IsSelectableProfile(cfg.weaponSelected);
-    const int widx = EditedWeapon(cfg);
-    const auto& aw = cfg.aimWeapons[widx];
     const float fovDeg  = hasWeapon ? aw.fov : cfg.aimbotFov;
     const float smooth  = hasWeapon ? aw.smooth : cfg.aimbotSmooth;
     const int   mask    = hasWeapon ? aw.hitboxMask : cfg.aimbotHitboxMask;
@@ -418,15 +417,14 @@ void DrawTriggerScene(SceneFrame& f) {
     OverlayConfig& cfg = f.cfg;
     ImDrawList* dl = f.host.dl();
     const float gs = f.gs;
-    const bool enabled = cfg.triggerMaster;
-    const float alpha = enabled ? 1.f : 0.40f;
-    const float dur = std::max(0.6f, f.player.duration);
-    const float t = std::clamp(f.t, 0.f, dur);
-
     const bool hasWeapon = WeaponProfiles::IsSelectableProfile(cfg.weaponSelected);
     const int widx = EditedWeapon(cfg);
     const auto& tw = cfg.triggerWeapons[widx];
     const auto& aw = cfg.aimWeapons[widx];
+    const bool enabled = cfg.triggerMaster && tw.enabled;
+    const float alpha = enabled ? 1.f : 0.40f;
+    const float dur = std::max(0.6f, f.player.duration);
+    const float t = std::clamp(f.t, 0.f, dur);
     const int aimMask = hasWeapon ? aw.hitboxMask : cfg.aimbotHitboxMask;
     const int mask = tw.useAim ? aimMask : cfg.triggerHitboxMask;
 
@@ -698,46 +696,29 @@ void DrawRcsScene(SceneFrame& f) {
     OverlayConfig& cfg = f.cfg;
     ImDrawList* dl = f.host.dl();
     const float gs = f.gs;
-    const bool enabled = cfg.rcsMaster;
+    const int widx = EditedWeapon(cfg);
+    const auto& rc = cfg.rcsWeapons[widx];
+    const bool enabled = cfg.rcsMaster && rc.enabled;
     const float alpha = enabled ? 1.f : 0.40f;
     const float dur = std::max(0.6f, f.player.duration);
     const float t = std::clamp(f.t, 0.f, dur * (1.f - 1e-4f));
 
-    const int widx = EditedWeapon(cfg);
-    const auto& rc = cfg.rcsWeapons[widx];
-    const float sx = std::clamp(rc.strengthX, 0.f, 100.f) * 0.01f;
-    const float sy = std::clamp(rc.strengthY, 0.f, 100.f) * 0.01f;
-    const int startBullet = std::clamp(rc.startBullet, 1, kRcsBullets);
+    const float sx = enabled ? std::clamp(rc.strengthX, 0.f, 100.f) * 0.01f : 0.f;
+    const float sy = enabled ? std::clamp(rc.strengthY, 0.f, 100.f) * 0.01f : 0.f;
+    const int patternCount = std::max(1, RecoilPatterns::ForProfile(widx).count);
+    const int startBullet = std::clamp(rc.startBullet, 1, patternCount);
     const int startIdx = startBullet - 1; // 0-based first compensated bullet
 
-    // Deterministic spray pattern (per-shot kick in degrees: x right, y up):
-    // upward kick decays ~1.2 -> ~0.9 deg per bullet, horizontal sway is sin-based.
-    float noX[kRcsBullets], noY[kRcsBullets]; // cumulative without control
-    float ctX[kRcsBullets], ctY[kRcsBullets]; // cumulative with control
-    {
-        float ax = 0.f, ay = 0.f, cx = 0.f, cy = 0.f;
-        for (int b = 0; b < kRcsBullets; ++b) {
-            const float fb = static_cast<float>(b) / static_cast<float>(kRcsBullets - 1);
-            const float up = (1.20f - 0.30f * fb) *
-                             (0.96f + 0.04f * std::sin(static_cast<float>(b) * 1.9f + 0.3f));
-            const float env = 0.12f + 0.55f * std::sin(kPi * fb);
-            const float side = env * std::sin(static_cast<float>(b) * 0.64f + 0.35f);
-            const bool comp = (b + 1) >= startBullet;
-            ax += side;
-            ay += up;
-            cx += side * (comp ? (1.f - sx) : 1.f);
-            cy += up * (comp ? (1.f - sy) : 1.f);
-            noX[b] = ax; noY[b] = ay;
-            ctX[b] = cx; ctY[b] = cy;
-        }
-    }
+    // Real CS2 spray pattern for the edited weapon (CS2 VData recoil tables +
+    // PunchAt), with the same per-bullet compensation the runtime applies.
+    const RecoilPreview::BuildResult curves = RecoilPreview::Build(widx, sx, sy, startBullet);
+    const int bullets = std::max(1, curves.count);
 
-    // 30 bullets across the loop (0.1 s per bullet at the default 3.0 s loop).
-    const float shotSec = dur / static_cast<float>(kRcsBullets);
+    const float shotSec = dur / static_cast<float>(bullets);
     const float bt = t / shotSec;
     int cur = static_cast<int>(std::floor(bt)) + 1; // 1-based bullet that just fired
     if (cur < 1) cur = 1;
-    if (cur > kRcsBullets) cur = kRcsBullets;
+    if (cur > bullets) cur = bullets;
     const int idx = cur - 1;
     const float sub = Clamp01(bt - std::floor(bt));
     // Kick lands during the first 45% of the slot so the crosshair glides per shot.
@@ -745,14 +726,14 @@ void DrawRcsScene(SceneFrame& f) {
 
     float nX = 0.f, nY = 0.f, cX = 0.f, cY = 0.f;
     {
-        const float pnx = (idx > 0) ? noX[idx - 1] : 0.f;
-        const float pny = (idx > 0) ? noY[idx - 1] : 0.f;
-        const float pcx = (idx > 0) ? ctX[idx - 1] : 0.f;
-        const float pcy = (idx > 0) ? ctY[idx - 1] : 0.f;
-        nX = pnx + (noX[idx] - pnx) * ease;
-        nY = pny + (noY[idx] - pny) * ease;
-        cX = pcx + (ctX[idx] - pcx) * ease;
-        cY = pcy + (ctY[idx] - pcy) * ease;
+        const float pnx = (idx > 0) ? curves.raw.p[idx - 1].x : 0.f;
+        const float pny = (idx > 0) ? curves.raw.p[idx - 1].y : 0.f;
+        const float pcx = (idx > 0) ? curves.control.p[idx - 1].x : 0.f;
+        const float pcy = (idx > 0) ? curves.control.p[idx - 1].y : 0.f;
+        nX = pnx + (curves.raw.p[idx].x - pnx) * ease;
+        nY = pny + (curves.raw.p[idx].y - pny) * ease;
+        cX = pcx + (curves.control.p[idx].x - pcx) * ease;
+        cY = pcy + (curves.control.p[idx].y - pcy) * ease;
     }
 
     // Deliberate control error: smooth wander + deterministic per-frame jitter.
@@ -770,21 +751,29 @@ void DrawRcsScene(SceneFrame& f) {
 
     CanvasClip clip(dl, f);
     const ImVec2 c = CanvasCentre(f);
-    // Degrees -> screen pixels: the full ~27 deg climb fits inside half the canvas.
-    const float pxPerDeg = std::min(f.vp.w, f.vp.h) / 60.f;
+    float maxAbsX = 0.5f, maxY = 0.5f;
+    for (int b = 0; b < bullets; ++b) {
+        maxAbsX = std::max(maxAbsX, std::fabs(curves.raw.p[b].x));
+        maxAbsX = std::max(maxAbsX, std::fabs(curves.control.p[b].x));
+        maxY = std::max(maxY, std::fabs(curves.raw.p[b].y));
+        maxY = std::max(maxY, std::fabs(curves.control.p[b].y));
+    }
+    const float pxPerDeg = std::max(1.f, std::min((f.vp.w * 0.42f) / maxAbsX,
+                                                   (f.vp.h * 0.36f) / maxY));
     auto toScreen = [&](float degX, float degY) {
         return ImVec2(c.x + degX * pxPerDeg, c.y - degY * pxPerDeg);
     };
 
     // ---- Pattern 1: without control (dim red) ----
-    for (int b = 1; b < kRcsBullets; ++b) {
+    for (int b = 1; b < bullets; ++b) {
         const bool firedSeg = b <= idx;
-        dl->AddLine(toScreen(noX[b - 1], noY[b - 1]), toScreen(noX[b], noY[b]),
+        dl->AddLine(toScreen(curves.raw.p[b - 1].x, curves.raw.p[b - 1].y),
+                    toScreen(curves.raw.p[b].x, curves.raw.p[b].y),
                     Danger((firedSeg ? 0.55f : 0.16f) * alpha),
                     (firedSeg ? 1.4f : 1.0f) * gs);
     }
-    for (int b = 0; b < kRcsBullets; ++b) {
-        const ImVec2 p = toScreen(noX[b], noY[b]);
+    for (int b = 0; b < bullets; ++b) {
+        const ImVec2 p = toScreen(curves.raw.p[b].x, curves.raw.p[b].y);
         const bool fired = b <= idx;
         const bool comp = b >= startIdx;
         if (fired)
@@ -795,14 +784,15 @@ void DrawRcsScene(SceneFrame& f) {
     }
 
     // ---- Pattern 2: with control (accent), starts at bullet startBullet ----
-    for (int b = startIdx + 1; b < kRcsBullets; ++b) {
+    for (int b = startIdx + 1; b < bullets; ++b) {
         const bool firedSeg = b <= idx;
-        dl->AddLine(toScreen(ctX[b - 1], ctY[b - 1]), toScreen(ctX[b], ctY[b]),
+        dl->AddLine(toScreen(curves.control.p[b - 1].x, curves.control.p[b - 1].y),
+                    toScreen(curves.control.p[b].x, curves.control.p[b].y),
                     Accent(f, (firedSeg ? 0.80f : 0.24f) * alpha),
                     (firedSeg ? 1.6f : 1.0f) * gs);
     }
-    for (int b = startIdx; b < kRcsBullets; ++b) {
-        const ImVec2 p = toScreen(ctX[b], ctY[b]);
+    for (int b = startIdx; b < bullets; ++b) {
+        const ImVec2 p = toScreen(curves.control.p[b].x, curves.control.p[b].y);
         const bool fired = b <= idx;
         if (fired)
             dl->AddCircleFilled(p, (b == idx ? 3.4f : 2.4f) * gs, Accent(f, 0.95f * alpha), 12);
@@ -812,7 +802,7 @@ void DrawRcsScene(SceneFrame& f) {
 
     // Start-bullet marker (bullets before it are not compensated).
     {
-        const ImVec2 mp = toScreen(noX[startIdx], noY[startIdx]);
+        const ImVec2 mp = toScreen(curves.raw.p[startIdx].x, curves.raw.p[startIdx].y);
         dl->AddCircle(mp, 9.f * gs, Amber(0.90f * alpha), 24, 1.6f * gs);
         dl->AddCircle(mp, 11.5f * gs, Amber(0.32f * alpha), 24, 1.f * gs);
         char st[64];
@@ -878,7 +868,7 @@ void DrawRcsScene(SceneFrame& f) {
     {
         const float lineH = ImGui::GetTextLineHeight();
         char cnt[32];
-        std::snprintf(cnt, sizeof(cnt), "%d / %d", cur, kRcsBullets);
+        std::snprintf(cnt, sizeof(cnt), "%d / %d", cur, bullets);
         const char* cap = TR(f.host, "ПУЛЯ", "BULLET");
         const float cw = ImGui::CalcTextSize(cnt).x;
         const float lw = ImGui::CalcTextSize(cap).x;

@@ -8,6 +8,7 @@
 #include "Silenzio/Gui/Gui.h"
 #include "Silenzio/Input/KeyBind.h"
 #include "Silenzio/Input/KeyName.h"
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -19,9 +20,10 @@ struct Descriptor {
     const char* nameRU;
     const char* nameEN;
     BindSlot    slot;
-    KeyBind OverlayConfig::* bind;
-    bool        isMenu;          // listed in settings, excluded from the HUD card
+    KeyBind OverlayConfig::* bind; // nullptr for featBinds[] entries
+    bool        isMenu;            // listed in settings, excluded from the HUD card
     bool      (*enabled)(const OverlayConfig&);
+    int         featBind = -1;     // index into OverlayConfig::featBinds
 };
 
 inline bool MenuEnabled(const OverlayConfig&) { return true; }
@@ -31,12 +33,28 @@ inline bool AimbotEnabled(const OverlayConfig& c) {
 inline bool TriggerEnabled(const OverlayConfig& c) { return c.triggerMaster; }
 inline bool EspEnabled(const OverlayConfig& c) { return c.espEnabled; }
 inline bool EspOnlyVisibleEnabled(const OverlayConfig& c) { return c.espEnabled && c.espOnlyVisible; }
-inline bool ChamsEnabled(const OverlayConfig& c) { return c.chamsEnabled; }
+inline bool ChamsEnabled(const OverlayConfig& c) { return c.matChamsEnabled; }
 inline bool SoundEspEnabled(const OverlayConfig& c) { return c.soundEsp; }
 inline bool BhopEnabled(const OverlayConfig& c) { return c.bhop; }
 inline bool RadarEnabled(const OverlayConfig& c) { return c.radarHack; }
 inline bool NoFlashEnabled(const OverlayConfig& c) { return c.noFlash; }
 inline bool GrenadeEnabled(const OverlayConfig& c) { return c.grenadeTrajectory; }
+
+inline bool FeatureEnabled(const OverlayConfig& c, int feat) {
+    if (feat >= static_cast<int>(FeatBind::ChamsEnemyVisible) &&
+        feat < static_cast<int>(FeatBind::Count)) {
+        const int k = feat - static_cast<int>(FeatBind::ChamsEnemyVisible);
+        const int g = std::clamp(k / 2, 0, 5);
+        return (k % 2 == 0) ? c.matChams[g].visibleEnabled : c.matChams[g].hiddenEnabled;
+    }
+    switch (static_cast<FeatBind>(feat)) {
+#define SILENZIO_FEAT_ENABLED(name, field, ru, en) \
+    case FeatBind::name: return c.field;
+        SILENZIO_FEATURE_BIND_LIST(SILENZIO_FEAT_ENABLED)
+#undef SILENZIO_FEAT_ENABLED
+    default: return false;
+    }
+}
 
 inline constexpr Descriptor kRegistry[] = {
     { "menu",        "Меню",            "Menu",         BindSlot::Menu,        &OverlayConfig::bindMenu,        true,  &MenuEnabled },
@@ -45,21 +63,47 @@ inline constexpr Descriptor kRegistry[] = {
     { "esp",         "ESP",             "ESP",          BindSlot::Esp,         &OverlayConfig::bindEsp,         false, &EspEnabled },
     { "esp_only_visible", "Только видимые (ESP)", "Only visible (ESP)", BindSlot::EspOnlyVisible,
       &OverlayConfig::bindEspOnlyVisible, false, &EspOnlyVisibleEnabled },
-    { "chams",       "Чамсы",           "Chams",        BindSlot::Chams,       &OverlayConfig::bindChams,       false, &ChamsEnabled },
+    { "chams",       "Material Chams",  "Material Chams", BindSlot::Chams,     &OverlayConfig::bindChams,       false, &ChamsEnabled },
     { "sound_esp",   "Sound ESP",       "Sound ESP",    BindSlot::SoundEsp,    &OverlayConfig::bindSoundEsp,    false, &SoundEspEnabled },
     { "bhop",        "Банихоп",         "Bunny hop",    BindSlot::Bhop,        &OverlayConfig::bindBhop,        false, &BhopEnabled },
     { "radar",       "Радар",           "Radar",        BindSlot::Radar,       &OverlayConfig::bindRadar,       false, &RadarEnabled },
     { "no_flash",    "Без ослепления",  "No flash",     BindSlot::NoFlash,     &OverlayConfig::bindNoFlash,     false, &NoFlashEnabled },
-    { "grenade",     "Гранаты",         "Grenades",     BindSlot::GrenadeTraj, &OverlayConfig::bindGrenadeTraj, false, &GrenadeEnabled },
+    { "grenade",     "Траектории гранат", "Grenade trajectory", BindSlot::GrenadeTraj, &OverlayConfig::bindGrenadeTraj, false, &GrenadeEnabled },
+#define SILENZIO_FEAT_DESC(name, field, ru, en) \
+    { #name, ru, en, FeatureBindSlot(FeatBind::name), nullptr, false, nullptr, \
+      static_cast<int>(FeatBind::name) },
+    SILENZIO_FEATURE_BIND_LIST(SILENZIO_FEAT_DESC)
+#undef SILENZIO_FEAT_DESC
+#define SILENZIO_CHAMS_DESC(name, ru, en) \
+    { #name, ru, en, FeatureBindSlot(FeatBind::name), nullptr, false, nullptr, \
+      static_cast<int>(FeatBind::name) },
+    SILENZIO_CHAMS_DESC(ChamsEnemyVisible, "Чамсы: враги видимые", "Chams: enemies visible")
+    SILENZIO_CHAMS_DESC(ChamsEnemyHidden,  "Чамсы: враги за стенами", "Chams: enemies behind walls")
+    SILENZIO_CHAMS_DESC(ChamsTeamVisible,  "Чамсы: союзники видимые", "Chams: team visible")
+    SILENZIO_CHAMS_DESC(ChamsTeamHidden,   "Чамсы: союзники за стенами", "Chams: team behind walls")
+    SILENZIO_CHAMS_DESC(ChamsBombVisible,  "Чамсы: бомба видимая", "Chams: bomb visible")
+    SILENZIO_CHAMS_DESC(ChamsBombHidden,   "Чамсы: бомба за стенами", "Chams: bomb behind walls")
+    SILENZIO_CHAMS_DESC(ChamsItemsVisible, "Чамсы: предметы видимые", "Chams: items visible")
+    SILENZIO_CHAMS_DESC(ChamsItemsHidden,  "Чамсы: предметы за стенами", "Chams: items behind walls")
+    SILENZIO_CHAMS_DESC(ChamsLocalVisible, "Чамсы: локальный видимый", "Chams: local visible")
+    SILENZIO_CHAMS_DESC(ChamsLocalHidden,  "Чамсы: локальный за стенами", "Chams: local behind walls")
+    SILENZIO_CHAMS_DESC(ChamsWeaponVisible,"Чамсы: оружие видимое", "Chams: weapon visible")
+    SILENZIO_CHAMS_DESC(ChamsWeaponHidden, "Чамсы: оружие за стенами", "Chams: weapon behind walls")
+#undef SILENZIO_CHAMS_DESC
 };
 inline constexpr int kRegistryCount = static_cast<int>(sizeof(kRegistry) / sizeof(kRegistry[0]));
 
 inline const KeyBind& BindOf(const OverlayConfig& cfg, const Descriptor& d) {
-    return cfg.*(d.bind);
+    if (d.bind) return cfg.*(d.bind);
+    const int idx = d.featBind;
+    if (idx < 0 || idx >= static_cast<int>(FeatBind::Count)) return cfg.bindMenu;
+    return cfg.featBinds[idx];
 }
 
 inline bool IsEnabled(const OverlayConfig& cfg, const Descriptor& d) {
-    return d.enabled && d.enabled(cfg);
+    if (d.enabled) return d.enabled(cfg);
+    if (d.featBind >= 0) return FeatureEnabled(cfg, d.featBind);
+    return false;
 }
 
 // Read-only activity probe for the HUD (does not advance bind state).

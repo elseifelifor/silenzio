@@ -265,6 +265,40 @@ const RuntimeMappingEntry kMapping[] = {
 
 constexpr size_t kMappingCount = sizeof(kMapping) / sizeof(kMapping[0]);
 
+const KnifeTypeInfo kKnifeTypes[] = {
+    { 500, "bayonet",   "Bayonet",        "Штык-нож" },
+    { 503, "classic",   "Classic Knife",  "Классический нож" },
+    { 505, "flip",      "Flip Knife",     "Flip-нож" },
+    { 506, "gut",       "Gut Knife",      "Нож Gut" },
+    { 507, "karambit",  "Karambit",       "Керамбит" },
+    { 508, "m9",        "M9 Bayonet",     "M9 Bayonet" },
+    { 509, "huntsman",  "Huntsman Knife", "Нож охотника" },
+    { 512, "falchion",  "Falchion Knife", "Фальшион" },
+    { 514, "bowie",     "Bowie Knife",    "Нож Bowie" },
+    { 515, "butterfly", "Butterfly Knife","Нож-бабочка" },
+    { 516, "daggers",   "Shadow Daggers", "Кинжалы Shadow" },
+    { 517, "paracord",  "Paracord Knife", "Паракорд" },
+    { 518, "survival",  "Survival Knife", "Нож выживания" },
+    { 519, "ursus",     "Ursus Knife",    "Нож Ursus" },
+    { 520, "navaja",    "Navaja Knife",   "Нож Navaja" },
+    { 521, "nomad",     "Nomad Knife",    "Нож Nomad" },
+    { 522, "stiletto",  "Stiletto Knife", "Стилетто" },
+    { 523, "talon",     "Talon Knife",    "Нож Talon" },
+    { 525, "skeleton",  "Skeleton Knife", "Скелетный нож" },
+    { 526, "kukri",     "Kukri Knife",    "Кукри" },
+};
+constexpr size_t kKnifeTypeCount = sizeof(kKnifeTypes) / sizeof(kKnifeTypes[0]);
+
+const GloveTypeInfo kGloveTypes[] = {
+    { 5030, "sport",      "Sport Gloves",       "Спортивные перчатки" },
+    { 5034, "specialist", "Specialist Gloves",  "Перчатки специалиста" },
+    { 5031, "driver",     "Driver Gloves",      "Перчатки водителя" },
+    { 5033, "moto",       "Moto Gloves",        "Мото-перчатки" },
+    { 5032, "handwrap",   "Hand Wraps",         "Обмотки рук" },
+    { 5035, "hydra",      "Hydra Gloves",       "Перчатки Hydra" },
+};
+constexpr size_t kGloveTypeCount = sizeof(kGloveTypes) / sizeof(kGloveTypes[0]);
+
 bool LookupSynthetic(int syntheticId, RuntimeMappingEntry& out) {
     for (const auto& e : kMapping) {
         if (e.syntheticId == syntheticId) { out = e; return true; }
@@ -304,6 +338,20 @@ bool LookupRuntimeMapping(int syntheticId, RuntimeMappingEntry& out) {
     return false;
 }
 
+const KnifeTypeInfo* KnifeTypes(size_t* count) {
+    if (count) *count = kKnifeTypeCount;
+    return kKnifeTypes;
+}
+
+const GloveTypeInfo* GloveTypes(size_t* count) {
+    if (count) *count = kGloveTypeCount;
+    return kGloveTypes;
+}
+
+const char* KnifeModelNameByDefIndex(int index) {
+    return KnifeModelName(index);
+}
+
 bool ResolveCatalogSkin(int defIndex, int paintKit, int& realDefIndex, int& realPaintKit) {
     realDefIndex = 0;
     realPaintKit = 0;
@@ -335,11 +383,12 @@ bool ResolveCatalogSkin(int defIndex, int paintKit, int& realDefIndex, int& real
         return true;
     }
 
-    // Knives: catalog synthetic ids or already-real knife paint kits.
+    // Knives: catalog synthetic ids or already-real knife paint kits. An explicit
+    // knife model defindex is preserved (the selector chooses the model first).
     if (defIndex == 500 || IsKnifeDefIndex(defIndex)) {
         RuntimeMappingEntry e;
         if (paintKit >= 900 && paintKit <= 919 && LookupSynthetic(paintKit, e)) {
-            realDefIndex = e.defIndex; // canonical model paired with the paint kit
+            realDefIndex = defIndex;
             realPaintKit = e.paintKit;
             return true;
         }
@@ -348,18 +397,23 @@ bool ResolveCatalogSkin(int defIndex, int paintKit, int& realDefIndex, int& real
         return true;
     }
 
-    // Gloves: synthetic catalog id or a real glove paint kit.
+    // Gloves: synthetic catalog id (950..965) or a real glove paint kit
+    // (100xx). A glove finish only renders on its own family model, so an
+    // explicit model defindex must match the finish's family; a mismatch is
+    // rejected instead of writing a paint kit the model cannot resolve.
     if (defIndex == 5027 || IsGloveDefIndex(defIndex)) {
+        const bool synthetic = (paintKit >= 950 && paintKit <= 965);
         RuntimeMappingEntry e;
         if (LookupGloveEntry(paintKit, e)) {
-            realDefIndex = (paintKit >= 950 && paintKit <= 965) ? e.defIndex : defIndex;
-            if (realDefIndex == 5027 || realDefIndex < 5027 || realDefIndex > 5035)
-                realDefIndex = e.defIndex;
-            realPaintKit = (paintKit >= 950 && paintKit <= 965) ? e.paintKit : paintKit;
+            if (IsGloveDefIndex(defIndex) && defIndex != 5027 && defIndex != e.defIndex)
+                return false; // finish belongs to another glove family
+            realDefIndex = (synthetic || defIndex == 5027) ? e.defIndex : defIndex;
+            realPaintKit = synthetic ? e.paintKit : paintKit;
             return true;
         }
-        if (paintKit > 0) {
-            realDefIndex = defIndex;
+        if (synthetic) return false; // unknown synthetic id
+        if (paintKit >= 10000) {
+            realDefIndex = (defIndex == 5027) ? 5030 : defIndex;
             realPaintKit = paintKit;
             return true;
         }
@@ -446,62 +500,81 @@ void RealRuntime::BuildResolved(const Settings& settings, Resolved& out) const {
     if (settings.defIndex > 0 && settings.paintKit > 0)
         addWeapon(settings.defIndex, settings.paintKit, settings.wear, settings.seed);
 
-    // Explicit knife fields override the model/paint pair.
-    if (settings.knifePaintKit > 0 || settings.knifeDefIndex > 0) {
-        int targetDef = settings.knifeDefIndex;
+    // Knife resolver: turns (finish, model override, wear, seed) into a concrete
+    // target model defindex + optional finish. Shared by CT and T selections.
+    auto resolveKnife = [&](int paintKit, int defIndex, float wear, int seed) {
+        ResolvedKnife rk;
+        if (paintKit <= 0 && defIndex <= 0) return rk;
+        int targetDef = defIndex;
         int realPk = 0;
-        if (settings.knifePaintKit >= 900 && settings.knifePaintKit <= 919) {
+        if (paintKit >= 900 && paintKit <= 919) {
             RuntimeMappingEntry e;
-            if (LookupSynthetic(settings.knifePaintKit, e)) {
+            if (LookupSynthetic(paintKit, e)) {
                 realPk = e.paintKit;
                 if (targetDef <= 0) targetDef = e.defIndex;
             }
-        } else if (settings.knifePaintKit > 0) {
-            realPk = settings.knifePaintKit;
+        } else if (paintKit > 0) {
+            realPk = paintKit;
             if (targetDef <= 0) {
                 RuntimeMappingEntry e;
-                if (LookupSynthetic(settings.knifePaintKit, e)) targetDef = e.defIndex;
-                else if (LookupRuntimeMapping(settings.knifePaintKit, e)) targetDef = e.defIndex;
+                if (LookupSynthetic(paintKit, e)) targetDef = e.defIndex;
+                else if (LookupRuntimeMapping(paintKit, e)) targetDef = e.defIndex;
                 else targetDef = 500;
             }
         }
         if (targetDef > 0) {
-            out.knifeDefIndex = targetDef;
+            rk.defIndex = targetDef;
             if (realPk > 0) {
-                ItemSkin skin;
-                skin.paintKit = realPk;
-                skin.wear = ClampWear(settings.knifeWear);
-                skin.seed = ClampSeed(settings.knifeSeed);
-                out.wanted[targetDef] = skin;
-            } else {
-                out.wanted.erase(targetDef);
+                rk.hasSkin = true;
+                rk.skin.paintKit = realPk;
+                rk.skin.wear = ClampWear(wear);
+                rk.skin.seed = ClampSeed(seed);
             }
         }
-    }
+        return rk;
+    };
 
-    // Explicit glove fields override.
+    const bool hasKnifeCT = settings.knifePaintKitCT > 0 || settings.knifeDefIndexCT > 0;
+    const bool hasKnifeT  = settings.knifePaintKitT > 0 || settings.knifeDefIndexT > 0;
+    const bool hasLegacy  = settings.knifePaintKit > 0 || settings.knifeDefIndex > 0;
+    if (hasKnifeCT) {
+        out.knifeCT = resolveKnife(settings.knifePaintKitCT, settings.knifeDefIndexCT,
+                                   settings.knifeWearCT, settings.knifeSeedCT);
+    } else if (hasLegacy) {
+        out.knifeCT = resolveKnife(settings.knifePaintKit, settings.knifeDefIndex,
+                                   settings.knifeWear, settings.knifeSeed);
+    }
+    if (hasKnifeT) {
+        out.knifeT = resolveKnife(settings.knifePaintKitT, settings.knifeDefIndexT,
+                                  settings.knifeWearT, settings.knifeSeedT);
+    } else if (hasLegacy && !hasKnifeCT) {
+        out.knifeT = resolveKnife(settings.knifePaintKit, settings.knifeDefIndex,
+                                  settings.knifeWear, settings.knifeSeed);
+    }
+    // Legacy global mirror: CT first, then T.
+    out.knifeDefIndex = out.knifeCT.defIndex > 0 ? out.knifeCT.defIndex : out.knifeT.defIndex;
+    if (out.knifeCT.defIndex > 0 && out.knifeCT.hasSkin)
+        out.wanted[out.knifeCT.defIndex] = out.knifeCT.skin;
+    if (out.knifeT.defIndex > 0 && out.knifeT.hasSkin)
+        out.wanted[out.knifeT.defIndex] = out.knifeT.skin;
+
+    // Explicit glove fields override. Resolve through the same family check as
+    // catalog selections so a stale type/finish pair can never be applied.
     if (settings.glovePaintKit > 0) {
-        RuntimeMappingEntry e;
-        if (LookupGloveEntry(settings.glovePaintKit, e)) {
-            int def = settings.gloveDefIndex > 0 ? settings.gloveDefIndex : e.defIndex;
-            int realPk = (settings.glovePaintKit >= 950 && settings.glovePaintKit <= 965)
-                             ? e.paintKit
-                             : settings.glovePaintKit;
-            if (def > 0 && realPk > 0) {
-                ItemSkin skin;
-                skin.paintKit = realPk;
-                skin.wear = ClampWear(settings.gloveWear);
-                skin.seed = ClampSeed(settings.gloveSeed);
-                out.gloveDefIndex = def;
-                out.wanted[def] = skin;
-            }
-        } else if (settings.gloveDefIndex > 0) {
+        int wantDef = (settings.gloveDefIndex > 0 && IsSupportedGloveType(settings.gloveDefIndex))
+                          ? settings.gloveDefIndex
+                          : 5027;
+        int realDef = 0, realPk = 0;
+        bool ok = ResolveCatalogSkin(wantDef, settings.glovePaintKit, realDef, realPk);
+        if (!ok && wantDef != 5027)
+            ok = ResolveCatalogSkin(5027, settings.glovePaintKit, realDef, realPk);
+        if (ok && IsGloveDefIndex(realDef) && realPk > 0) {
             ItemSkin skin;
-            skin.paintKit = settings.glovePaintKit;
+            skin.paintKit = realPk;
             skin.wear = ClampWear(settings.gloveWear);
             skin.seed = ClampSeed(settings.gloveSeed);
-            out.gloveDefIndex = settings.gloveDefIndex;
-            out.wanted[settings.gloveDefIndex] = skin;
+            out.gloveDefIndex = realDef;
+            out.wanted[realDef] = skin;
         }
     }
 
@@ -557,6 +630,8 @@ bool RealRuntime::InitLocked(const Memory::Process& proc, uintptr_t clientBase) 
     last_account_id_ = 0;
     last_team_ = 0;
     last_apply_ = {};
+    settings_hash_ = 0;
+    has_settings_hash_ = false;
     ticks_ = 0;
     rebuilds_ = 0;
     last_note_.clear();
@@ -621,6 +696,8 @@ void RealRuntime::ShutdownLocked() {
     knife_seen_.clear();
     mask_fixed_.clear();
     last_apply_ = {};
+    settings_hash_ = 0;
+    has_settings_hash_ = false;
     status_ = "stopped";
 }
 
@@ -636,6 +713,48 @@ void RealRuntime::Tick(const Memory::Process& proc, uintptr_t clientBase, const 
     if (!available_ || !proc_ || !proc_->IsAttached()) {
         status_ = BuildStatusLocked();
         return;
+    }
+
+    // Any change in the selected skins (weapon, knife, team, wear/seed, agent)
+    // bypasses the 100 ms throttle so the new look is applied on the next frame.
+    uint64_t h = 1469598103934665603ull;
+    auto mixBytes = [&h](const void* data, std::size_t n) {
+        const auto* b = static_cast<const unsigned char*>(data);
+        for (std::size_t i = 0; i < n; ++i) {
+            h ^= b[i];
+            h *= 1099511628211ull;
+        }
+    };
+    auto mixInt = [&h](int v) {
+        h ^= static_cast<uint32_t>(v);
+        h *= 1099511628211ull;
+    };
+    auto mixFloat = [&h](float v) {
+        uint32_t u = 0;
+        std::memcpy(&u, &v, sizeof(u));
+        h ^= u;
+        h *= 1099511628211ull;
+    };
+    mixBytes(&settings.enabled, sizeof(settings.enabled));
+    mixInt(settings.defIndex); mixInt(settings.paintKit);
+    mixFloat(settings.wear); mixInt(settings.seed);
+    mixInt(settings.glovePaintKit); mixInt(settings.gloveDefIndex);
+    mixFloat(settings.gloveWear); mixInt(settings.gloveSeed);
+    mixInt(settings.knifePaintKit); mixInt(settings.knifeDefIndex);
+    mixFloat(settings.knifeWear); mixInt(settings.knifeSeed);
+    mixInt(settings.knifePaintKitCT); mixInt(settings.knifeDefIndexCT);
+    mixFloat(settings.knifeWearCT); mixInt(settings.knifeSeedCT);
+    mixInt(settings.knifePaintKitT); mixInt(settings.knifeDefIndexT);
+    mixFloat(settings.knifeWearT); mixInt(settings.knifeSeedT);
+    mixBytes(&settings.hideThirdPersonGloves, sizeof(settings.hideThirdPersonGloves));
+    for (const auto& ws : settings.weapons) {
+        mixInt(ws.defIndex); mixInt(ws.paintKit); mixFloat(ws.wear); mixInt(ws.seed);
+    }
+    mixBytes(settings.agentModel.data(), settings.agentModel.size());
+    if (!has_settings_hash_ || h != settings_hash_) {
+        has_settings_hash_ = true;
+        settings_hash_ = h;
+        last_apply_ = {};
     }
 
     const auto now = std::chrono::steady_clock::now();
@@ -1362,6 +1481,17 @@ void RealRuntime::Apply(const Memory::Process& p, const Resolved& res) {
         controller ? static_cast<uint32_t>(ReadValue<uint64_t>(p, controller + so::m_steamID)) : 0;
     last_account_id_ = account_id;
     last_team_ = static_cast<int>(ReadValue<uint8_t>(p, pawn + bo::m_iTeamNum));
+
+    // Per-team knife: CS2 team 3 = CT, 2 = T. The CT/T selections are applied
+    // independently, including different knife models and finishes.
+    if (res.enabled) {
+        const ResolvedKnife& rk = (last_team_ == 3) ? res.knifeCT : res.knifeT;
+        knife = rk.defIndex;
+        if (knife > 0) {
+            if (rk.hasSkin) wanted[knife] = rk.skin;
+            else wanted.erase(knife);
+        }
+    }
 
     const auto now = std::chrono::steady_clock::now();
     std::vector<uintptr_t> live, rebuild;

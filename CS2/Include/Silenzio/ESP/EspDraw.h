@@ -111,7 +111,7 @@ inline ImVec2 HealthBaseCenter(const PlayerView& p) {
     if (p.healthStyle == EspHealthTextPlaque) {
         char buf[8];
         std::snprintf(buf, sizeof(buf), "%d", p.health > 0 ? p.health : 100);
-        const float fs = (std::max)(9.f, ImGui::GetFontSize() * 0.82f);
+        const float fs = (std::max)(8.f, ImGui::GetFontSize() * 0.62f);
         const ImVec2 ts = ImGui::GetFont()->CalcTextSizeA(fs, FLT_MAX, 0.f, buf);
         const EspElementOffset zero{};
         const EspRect q = HealthPlaqueRect(EspHealthLeft, p.hx, p.hy, p.boxW, p.boxH,
@@ -287,20 +287,16 @@ inline void DrawHealth(ImDrawList* dl, const PlayerView& p, const EspLayout& lay
     std::snprintf(buf, sizeof(buf), "%d", p.health);
 
     if (p.healthStyle == EspHealthTextPlaque) {
-        // Compact plaque: smaller number font, 2x1 px padding and 3 px rounding.
+        // Compact plaque: small plain-colour number, minimal padding.
         ImFont* font = ImGui::GetFont();
-        const float fontSize = (std::max)(9.f, ImGui::GetFontSize() * 0.82f);
+        const float fontSize = (std::max)(8.f, ImGui::GetFontSize() * 0.62f);
         const ImVec2 ts = font->CalcTextSizeA(fontSize, FLT_MAX, 0.f, buf);
         constexpr float padX = 2.f, padY = 1.f, round = 3.f;
         const EspRect q = HealthPlaqueRect(EspHealthLeft, p.hx, p.hy, p.boxW, p.boxH,
                                            ts.x, ts.y, off, padX, padY);
-        dl->AddRectFilled(ImVec2(q.x + 1.f, q.y + 1.f), ImVec2(q.x + q.w + 1.f, q.y + q.h + 1.f),
-                          IM_COL32(0, 0, 0, 85), round);
-        dl->AddRectFilled(ImVec2(q.x, q.y), ImVec2(q.x + q.w, q.y + q.h), IM_COL32(12, 14, 18, 205), round);
-        dl->AddRect(ImVec2(q.x, q.y), ImVec2(q.x + q.w, q.y + q.h), IM_COL32(r, g, 0, 220), round, 1.0f, 0);
-        const ImVec2 tp(q.x + padX, q.y + padY);
-        dl->AddText(font, fontSize, ImVec2(tp.x + 1.f, tp.y + 1.f), IM_COL32(0, 0, 0, 170), buf);
-        dl->AddText(font, fontSize, tp, IM_COL32(245, 247, 250, 255), buf);
+        dl->AddRectFilled(ImVec2(q.x, q.y), ImVec2(q.x + q.w, q.y + q.h), IM_COL32(12, 14, 18, 170), round);
+        dl->AddRect(ImVec2(q.x, q.y), ImVec2(q.x + q.w, q.y + q.h), IM_COL32(255, 255, 255, 80), round, 1.0f, 0);
+        dl->AddText(font, fontSize, ImVec2(q.x + padX, q.y + padY), textCol, buf);
         return;
     }
 

@@ -30,6 +30,7 @@
 #include "Combat/TeamFilter.h"
 #include "Combat/SmokeOcclusion.h"
 #include "Combat/RecoilTracker.h"
+#include "Combat/MeleeBot.h"
 #include "Combat/AimActivation.h"
 #include "Combat/CombatVisibility.h"
 #include "Input/KeyBind.h"
@@ -80,9 +81,21 @@ inline Silenzio::Nn::CachedPolicy g_aiRecoil;
 inline Silenzio::AimAttackState g_attackState;
 inline std::mt19937 g_attackRng{ std::random_device{}() };
 
+// Humanized aim state: reaction delay on a newly acquired target, micro-jitter
+// while tracking and a short cooldown before a lost target can be picked again.
+inline uintptr_t g_humanPawn = 0;
+inline uintptr_t g_humanLostPawn = 0;
+inline double    g_humanAcquiredMs = 0.0;
+inline double    g_humanLostMs = 0.0;
+inline uint32_t  g_humanRng = 0x9E3779B9u;
+
 inline void Reset() {
     g_errX = g_errY = 0.f;
     g_lastTarget = -1;
+    g_humanPawn = 0;
+    g_humanLostPawn = 0;
+    g_humanAcquiredMs = 0.0;
+    g_humanLostMs = 0.0;
     g_rcsTracker.Reset();
     g_rcsErrSeed = 0x51A3C0DEu;
     g_rcsErrFrame = 0u;
@@ -357,7 +370,21 @@ inline void Run(const Silenzio::EspSystem& esp,
     int heldDef = 0;
     if (entityList && esp.LocalPawn())
         heldDef = Silenzio::GameState::ReadActiveWeaponDefIndex(proc, entityList, esp.LocalPawn());
+    // Never aim while a knife is equipped (default CT/T knives and all knife skins).
+    if (Silenzio::Melee::IsKnifeDef(heldDef)) {
+        keyHeld = false;
+        g_errX = g_errY = 0.f;
+        g_lastTarget = -1;
+    }
     const int aimPid = Silenzio::WeaponProfiles::ProfileForDefIndex(heldDef);
+    // Per-weapon Aimbot switch: disabled profiles never aim, independently of
+    // the global Aimbot master switch and of other weapons.
+    if (aimPid >= 0 && !cfg.aimWeapons[aimPid].enabled) {
+        Silenzio::ResetKeyBindState(Silenzio::KeyBindStateFor(Silenzio::BindSlot::Aimbot));
+        keyHeld = false;
+        g_errX = g_errY = 0.f;
+        g_lastTarget = -1;
+    }
     const Silenzio::OverlayConfig::AimWeaponCfg* aimProf =
         (aimPid >= 0) ? &cfg.aimWeapons[aimPid] : nullptr;
     const bool assistVariant = (cfg.aimVariant == 1);
@@ -627,7 +654,7 @@ inline void Run(const Silenzio::EspSystem& esp,
     const float degPerCount = (sens > 0.f) ? (sens * yaw * fovAdj) : 0.f;
 
     RecoilCfg rcs;
-    if (cfg.rcsMaster && aimPid >= 0) {
+    if (cfg.rcsMaster && aimPid >= 0 && cfg.rcsWeapons[aimPid].enabled) {
         // Recoil control follows the weapon actually held, never the UI selection.
         const auto& r = cfg.rcsWeapons[aimPid];
         rcs.enabled     = true;
@@ -666,7 +693,35 @@ inline void Run(const Silenzio::EspSystem& esp,
 
     float aimDegX = 0.f, aimDegY = 0.f;
     AimAngles aimForAi{};
-    if (bestIdx >= 0) {
+    // Humanized aim: a newly acquired target is followed after a short reaction
+    // delay, and a target that just disappeared behind cover is not snapped back
+    // to until the reacquire cooldown expires.
+    bool humanHold = false;
+    if (cfg.aimHumanize) {
+        const uintptr_t curPawn = (bestIdx >= 0 && bestIdx < (int)players.size())
+            ? players[bestIdx].pawn : 0;
+        if (curPawn != 0) {
+            if (curPawn != g_humanPawn) {
+                g_humanPawn = curPawn;
+                if (g_humanLostPawn == curPawn && g_humanLostMs > 0.0 &&
+                    (nowMs - g_humanLostMs) < (double)cfg.aimReacquireMs) {
+                    g_humanAcquiredMs = g_humanLostMs + (double)cfg.aimReacquireMs;
+                } else {
+                    g_humanAcquiredMs = nowMs;
+                }
+            }
+            if ((nowMs - g_humanAcquiredMs) < (double)cfg.aimReactionMs) humanHold = true;
+        } else if (g_humanPawn != 0) {
+            g_humanLostPawn = g_humanPawn;
+            g_humanLostMs = nowMs;
+            g_humanPawn = 0;
+        }
+    } else {
+        g_humanPawn = 0;
+        g_humanLostPawn = 0;
+        g_humanLostMs = 0.0;
+    }
+    if (bestIdx >= 0 && !humanHold) {
         // Perspective-correct angular delta from the view matrix. Yaw + = right,
         // pitch + = up (mouse dy is screen-down, hence the sign flip on degY).
         const AimAngles aim = AnglesToPoint(&vm.m[0][0], targetW.x, targetW.y, targetW.z);
@@ -686,6 +741,15 @@ inline void Run(const Silenzio::EspSystem& esp,
                 const float alpha = SmoothAlpha(effSmooth, ImGui::GetIO().DeltaTime);
                 aimDegX = aim.yawDeg * alpha;
                 aimDegY = -aim.pitchDeg * alpha;
+            }
+            if (cfg.aimHumanize && cfg.aimJitterDeg > 0.f) {
+                // Small hand-like wobble so the motion is not perfectly straight.
+                g_humanRng = g_humanRng * 1664525u + 1013904223u;
+                const float r1 = ((g_humanRng >> 8) & 0xFFFFu) / 65535.f - 0.5f;
+                g_humanRng = g_humanRng * 1664525u + 1013904223u;
+                const float r2 = ((g_humanRng >> 8) & 0xFFFFu) / 65535.f - 0.5f;
+                aimDegX += r1 * 2.f * cfg.aimJitterDeg;
+                aimDegY += r2 * 2.f * cfg.aimJitterDeg;
             }
         }
     }

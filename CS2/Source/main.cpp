@@ -27,6 +27,8 @@
 #include "Silenzio/ESP/VisualsRuntime.h"
 #include "Silenzio/ESP/MaterialChams.h"
 #include "Silenzio/ESP/ViewRuntime.h"
+#include "Silenzio/ESP/GameRadar.h"
+#include "Silenzio/ESP/AudioRuntime.h"
 #include "Silenzio/Gui/OverlayWidgets.h"
 
 #include <imgui.h>
@@ -89,6 +91,7 @@ bool AttachCS2() {
     Silenzio::VisRuntime::Init(g_proc, g_clientBase);
     Silenzio::MatChams::Init(g_proc, g_clientBase);
     Silenzio::ViewRuntime::Init(g_proc, g_clientBase);
+    Silenzio::AudioRuntime::Init(g_proc, g_clientBase);
     return true;
 }
 
@@ -123,43 +126,19 @@ void ValidateEntityListRva() {
 }
 
 // -----------------------------------------------------------------------
-// World FX — rain / snow / sparks + kill burst
+// World FX — rain / snow / sparks (overlay-only weather particles).
 // -----------------------------------------------------------------------
 struct FxParticle {
     float x, y, vx, vy, life, maxLife;
-    int   kind; // 0 rain 1 snow 2 spark 3 kill
+    int   kind; // 0 rain 1 snow 2 spark
 };
 std::vector<FxParticle> g_fx;
-float g_killFlash = 0.f;
-int   g_lastAlive = -1;
-
-void SpawnKillBurst(float cx, float cy) {
-    for (int i = 0; i < 48; ++i) {
-        const float ang = (float)i / 48.f * 6.28318f;
-        const float spd = 80.f + (rand() % 160);
-        g_fx.push_back({ cx, cy, std::cos(ang)*spd, std::sin(ang)*spd - 40.f,
-                         0.55f + (rand()%20)*0.01f, 0.7f, 3 });
-    }
-    g_killFlash = 0.35f;
-}
 
 void UpdateAndDrawFx(ImDrawList* dl, int W, int H,
-                     const Silenzio::OverlayConfig& cfg,
-                     const Silenzio::EspSystem& esp, float dt)
+                     const Silenzio::OverlayConfig& cfg, float dt)
 {
     if (!dl) return;
     const float inten = cfg.fxIntensity;
-
-    int alive = 0;
-    for (const auto& p : esp.Players()) if (p.valid && p.health > 0) ++alive;
-    if (cfg.fxKillAnim && !cfg.killEffects && g_lastAlive >= 0 && alive < g_lastAlive) {
-        float cx = W * 0.5f, cy = H * 0.4f;
-        for (const auto& p : esp.Players()) {
-            if (p.valid && p.onScreen) { cx = p.hx; cy = p.hy + p.boxH * 0.35f; break; }
-        }
-        SpawnKillBurst(cx, cy);
-    }
-    g_lastAlive = alive;
 
     auto seed = [&](int kind, int count) {
         for (int i = 0; i < count; ++i) {
@@ -210,47 +189,41 @@ void UpdateAndDrawFx(ImDrawList* dl, int W, int H,
             dl->AddLine(ImVec2(p.x, p.y), ImVec2(p.x + p.vx*0.02f, p.y + 14.f), col4(cfg.fxRainColor, a), 1.4f);
         } else if (p.kind == 1) {
             dl->AddCircleFilled(ImVec2(p.x, p.y), 1.8f + a, col4(cfg.fxSnowColor, a), 6);
-        } else if (p.kind == 2) {
-            dl->AddCircleFilled(ImVec2(p.x, p.y), 1.6f, col4(cfg.fxSparksColor, a), 5);
         } else {
-            dl->AddCircleFilled(ImVec2(p.x, p.y), 2.2f + (1.f-a)*3.f, col4(cfg.fxKillColor, a), 8);
+            dl->AddCircleFilled(ImVec2(p.x, p.y), 1.6f, col4(cfg.fxSparksColor, a), 5);
         }
         ++i;
-    }
-
-    if (g_killFlash > 0.f) {
-        g_killFlash -= dt;
-        const float k = (std::max)(0.f, g_killFlash) / 0.35f;
-        const float tt = 1.f - k;
-        int r = (int)(cfg.fxKillColor[0]*255); if (r > 240) r = 220;
-        int g = (int)(cfg.fxKillColor[1]*255); if (g < 20) g = 30;
-        int b = (int)(cfg.fxKillColor[2]*255); if (b > 240) b = 180;
-        const int aRing = (int)(200.f * k);
-        dl->AddCircle(ImVec2(W*0.5f, H*0.4f), 40.f + tt*180.f,
-            IM_COL32(r, g, b, aRing), 48, 2.5f);
-        dl->AddCircle(ImVec2(W*0.5f, H*0.4f), 20.f + tt*90.f,
-            IM_COL32(r, g, b, aRing/2), 32, 1.5f);
     }
 
     if (g_fx.size() > 800) g_fx.erase(g_fx.begin(), g_fx.begin() + (g_fx.size()-600));
 }
 
-void DrawCustomCrosshair(ImDrawList* dl, int W, int H, const Silenzio::OverlayConfig& cfg) {
-    if (!cfg.crosshairCustom) return;
+void DrawCrosshairShape(ImDrawList* dl, int W, int H, float s, float g, float th, ImU32 col) {
     const float cx = W * 0.5f, cy = H * 0.5f;
-    const ImU32 col = IM_COL32(
-        (int)(cfg.crosshairColor[0]*255),
-        (int)(cfg.crosshairColor[1]*255),
-        (int)(cfg.crosshairColor[2]*255),
-        (int)(cfg.crosshairColor[3]*255));
-    const float s = cfg.crosshairSize;
-    const float g = cfg.crosshairGap;
-    const float th = cfg.crosshairThick;
     dl->AddLine(ImVec2(cx - g - s, cy), ImVec2(cx - g, cy), col, th);
     dl->AddLine(ImVec2(cx + g, cy), ImVec2(cx + g + s, cy), col, th);
     dl->AddLine(ImVec2(cx, cy - g - s), ImVec2(cx, cy - g), col, th);
     dl->AddLine(ImVec2(cx, cy + g), ImVec2(cx, cy + g + s), col, th);
     dl->AddCircleFilled(ImVec2(cx, cy), 1.2f, col, 8);
+}
+
+void DrawCustomCrosshair(ImDrawList* dl, int W, int H, const Silenzio::OverlayConfig& cfg) {
+    if (!cfg.crosshairCustom) return;
+    const ImU32 col = IM_COL32(
+        (int)(cfg.crosshairColor[0]*255),
+        (int)(cfg.crosshairColor[1]*255),
+        (int)(cfg.crosshairColor[2]*255),
+        (int)(cfg.crosshairColor[3]*255));
+    DrawCrosshairShape(dl, W, H, cfg.crosshairSize, cfg.crosshairGap, cfg.crosshairThick, col);
+}
+
+// CS2 default look on snipers: a green 4-line cross with a gap while the sniper
+// is held unscoped (the game hides its own crosshair for snipers).
+void DrawSniperCrosshair(ImDrawList* dl, int W, int H, const Silenzio::OverlayConfig& cfg,
+                         bool sniperHeld, bool scoped) {
+    if (!cfg.crosshairSniper || !sniperHeld || scoped) return;
+    if (cfg.crosshairCustom) return; // custom crosshair is already drawn
+    DrawCrosshairShape(dl, W, H, 6.f, 3.f, 1.5f, IM_COL32(0, 255, 0, 255));
 }
 
 float g_hitFlash = 0.f;
@@ -349,11 +322,28 @@ bool ClipGrenadeSegment(ImVec2& a, ImVec2& b, float xmin, float ymin, float xmax
     return true;
 }
 
+int GrenadePaletteSlot(int def) {
+    switch (def) {
+    case 45: return 0;          // smoke
+    case 46: case 48: return 1; // molotov / incendiary
+    case 43: return 2;          // flashbang
+    case 44: return 3;          // HE
+    case 47: return 4;          // decoy
+    default: return 3;
+    }
+}
+
+void GrenadePaletteColor(const Silenzio::OverlayConfig& cfg, int def, float out[4]) {
+    const int slot = std::clamp(GrenadePaletteSlot(def), 0, 4);
+    for (int i = 0; i < 4; ++i)
+        out[i] = std::clamp(cfg.grenadeColors[slot][i], 0.f, 1.f);
+}
+
 // Highlighted ground area for molotov fire / flashbang blind / decoy sound
 // radius after the predicted grenade comes to rest.
 void DrawGrenadeImpactRadius(ImDrawList* dl, const Silenzio::Matrix4x4& vm,
                              const Silenzio::GrenadeTrajectory::Result& res,
-                             int def, int W, int H) {
+                             int def, int W, int H, const Silenzio::OverlayConfig& cfg) {
     if (!dl || !res.valid || !res.stopped) return;
     const float radius = Silenzio::GrenadeTrajectory::ImpactRadiusForDefIndex(def);
     if (!(radius > 0.f)) return;
@@ -368,10 +358,13 @@ void DrawGrenadeImpactRadius(ImDrawList* dl, const Silenzio::Matrix4x4& vm,
         };
         if (!ProjectGrenadePoint(vm, wp, W, H, pts[i])) return;
     }
-    ImU32 fill = IM_COL32(255, 120, 30, 55);
-    ImU32 line = IM_COL32(255, 140, 40, 230);
-    if (def == 43) { fill = IM_COL32(255, 240, 130, 50); line = IM_COL32(255, 242, 150, 235); }
-    else if (def == 47) { fill = IM_COL32(180, 120, 255, 50); line = IM_COL32(196, 146, 255, 230); }
+    float col[4]{};
+    GrenadePaletteColor(cfg, def, col);
+    const int r = static_cast<int>(col[0] * 255.f + 0.5f);
+    const int g = static_cast<int>(col[1] * 255.f + 0.5f);
+    const int b = static_cast<int>(col[2] * 255.f + 0.5f);
+    const ImU32 fill = IM_COL32(r, g, b, static_cast<int>(55.f * col[3]));
+    const ImU32 line = IM_COL32(r, g, b, static_cast<int>(235.f * col[3]));
     dl->AddConvexPolyFilled(pts, kSegs, fill);
     dl->AddPolyline(pts, kSegs, IM_COL32(0, 0, 0, 150), ImDrawFlags_Closed, 3.2f);
     dl->AddPolyline(pts, kSegs, line, ImDrawFlags_Closed, 1.8f);
@@ -379,17 +372,16 @@ void DrawGrenadeImpactRadius(ImDrawList* dl, const Silenzio::Matrix4x4& vm,
 
 void DrawGrenadeTrajectory(ImDrawList* dl, const Silenzio::Matrix4x4& vm,
                            const Silenzio::GrenadeTrajectory::Result& res,
-                           int def, int W, int H) {
+                           int def, int W, int H, const Silenzio::OverlayConfig& cfg) {
     if (!dl || !res.valid || res.pointCount < 2) return;
-    float col[3] = { 0.9f, 0.9f, 0.95f };
-    Silenzio::GrenadeTrajectory::ColorForDefIndex(def, col);
-    const ImU32 mainCol = IM_COL32(static_cast<int>(col[0] * 255.f),
-                                   static_cast<int>(col[1] * 255.f),
-                                   static_cast<int>(col[2] * 255.f), 235);
+    float col[4]{ 0.9f, 0.9f, 0.95f, 1.f };
+    GrenadePaletteColor(cfg, def, col);
+    const int cr = static_cast<int>(col[0] * 255.f + 0.5f);
+    const int cg = static_cast<int>(col[1] * 255.f + 0.5f);
+    const int cb = static_cast<int>(col[2] * 255.f + 0.5f);
+    const ImU32 mainCol = IM_COL32(cr, cg, cb, static_cast<int>(235.f * col[3]));
     const ImU32 shadowCol = IM_COL32(0, 0, 0, 120);
-    const ImU32 dotCol = IM_COL32(static_cast<int>(col[0] * 255.f),
-                                  static_cast<int>(col[1] * 255.f),
-                                  static_cast<int>(col[2] * 255.f), 200);
+    const ImU32 dotCol = IM_COL32(cr, cg, cb, static_cast<int>(200.f * col[3]));
 
     ImVec2 prev{};
     bool havePrev = false;
@@ -551,9 +543,42 @@ bool IsOverlayForeground(HWND overlay) {
 // ---------------------------------------------------------------------------
 Silenzio::Skins::Settings BuildSkinSettings(const Silenzio::OverlayConfig& rc) {
     Silenzio::Skins::Settings s{};
+    // Binds: the runtime config is already the bind-gated effective copy.
     s.enabled = rc.skinsEnabled;
     s.hideThirdPersonGloves = true;
     const Silenzio::Skins::Catalog& cat = Silenzio::Skins::Shared();
+    const Silenzio::Skins::WeaponInfo* knifeInfo = cat.WeaponByKey("knife");
+    const int knifeId = knifeInfo ? knifeInfo->id : 34;
+    const int knifePkCT = (knifeId >= 0 && knifeId < Silenzio::Skins::kWeaponCount)
+                              ? rc.skinSelections[knifeId] : 0;
+    float knifeWearCT = (knifeId >= 0 && knifeId < Silenzio::Skins::kWeaponCount)
+                            ? rc.skinWear[knifeId] : 0.0001f;
+    int knifeSeedCT = (knifeId >= 0 && knifeId < Silenzio::Skins::kWeaponCount)
+                          ? rc.skinSeed[knifeId] : 0;
+    if (!(knifeWearCT > 0.f)) knifeWearCT = 0.0001f;
+    knifeWearCT = std::clamp(knifeWearCT, 0.0001f, 1.f);
+    knifeSeedCT = std::clamp(knifeSeedCT, 0, 1000);
+    float knifeWearT = rc.skinKnifeWearT > 0.f ? rc.skinKnifeWearT : 0.0001f;
+    knifeWearT = std::clamp(knifeWearT, 0.0001f, 1.f);
+    const int knifeSeedT = std::clamp(rc.skinKnifeSeedT, 0, 1000);
+    // Per-team knife: CT uses the existing fields, T has its own model/finish.
+    s.knifeDefIndexCT = (rc.skinKnifeType > 0 && Silenzio::Skins::IsSupportedKnifeType(rc.skinKnifeType))
+                            ? rc.skinKnifeType : 0;
+    s.knifePaintKitCT = knifePkCT;
+    s.knifeWearCT = knifeWearCT;
+    s.knifeSeedCT = knifeSeedCT;
+    s.knifeDefIndexT = (rc.skinKnifeTypeT > 0 && Silenzio::Skins::IsSupportedKnifeType(rc.skinKnifeTypeT))
+                           ? rc.skinKnifeTypeT : 0;
+    s.knifePaintKitT = rc.skinKnifePaintT;
+    s.knifeWearT = knifeWearT;
+    s.knifeSeedT = knifeSeedT;
+    // Legacy mirror (CT values).
+    s.knifeDefIndex = s.knifeDefIndexCT;
+    s.knifePaintKit = s.knifePaintKitCT;
+    s.knifeWear = s.knifeWearCT;
+    s.knifeSeed = s.knifeSeedCT;
+    s.gloveDefIndex = (rc.skinGloveType > 0 && Silenzio::Skins::IsSupportedGloveType(rc.skinGloveType))
+                          ? rc.skinGloveType : 0;
     for (const auto& w : cat.Weapons()) {
         const int id = w.id;
         const int pk = (id >= 0 && id < Silenzio::Skins::kWeaponCount) ? rc.skinSelections[id] : 0;
@@ -568,9 +593,7 @@ Silenzio::Skins::Settings BuildSkinSettings(const Silenzio::OverlayConfig& rc) {
             s.gloveWear = wear;
             s.gloveSeed = seed;
         } else if (w.key == "knife") {
-            s.knifePaintKit = pk;
-            s.knifeWear = wear;
-            s.knifeSeed = seed;
+            // Handled per team above.
         } else {
             Silenzio::Skins::WeaponSelection ws{};
             ws.defIndex = w.defindex;
@@ -632,6 +655,8 @@ Silenzio::WorldEsp::Config MakeWorldEspConfig(const Silenzio::OverlayConfig& rc)
     c.grenadeTimerBars = rc.worldEspGrenadeTimers;
     c.grenadeGlow = rc.worldEspGrenadeSmokeArea || rc.worldEspGrenadeFireArea;
     c.grenadeMaxDistance = 0.f;
+    for (int i = 0; i < 5; ++i)
+        for (int j = 0; j < 4; ++j) c.grenadeColors[i][j] = rc.grenadeColors[i][j];
     c.itemsEnabled = rc.worldEspItems;
     c.showWeapons = rc.worldEspItemWeapons;
     c.showUtility = rc.worldEspItemUtility;
@@ -647,7 +672,7 @@ Silenzio::WorldEsp::Config MakeWorldEspConfig(const Silenzio::OverlayConfig& rc)
 
 Silenzio::VisRuntime::Config MakeVisConfig(const Silenzio::OverlayConfig& rc) {
     Silenzio::VisRuntime::Config c{};
-    c.noFlash = rc.noFlash;
+    c.noFlash = FeatOn(rc.noFlash, BindSlot::NoFlash, rc.bindNoFlash);
     c.flashMaxAlpha = rc.flashMaxAlpha;
     c.noSmoke = rc.noSmoke;
     c.noScopeOverlay = rc.noScopeOverlay;
@@ -677,13 +702,16 @@ Silenzio::ViewRuntime::Config MakeViewConfig(const Silenzio::OverlayConfig& rc) 
     return c;
 }
 
-Silenzio::MatChams::Config MakeMatChamsConfig(const Silenzio::OverlayConfig& rc) {
+Silenzio::MatChams::Config MakeMatChamsConfig(const Silenzio::OverlayConfig& rc,
+                                              bool soundBurstActive) {
     Silenzio::MatChams::Config c{};
-    c.master = rc.matChamsEnabled;
+    // bindChams is the Material Chams key bind (replaces the old regular chams bind).
+    c.master = FeatOn(rc.matChamsEnabled, BindSlot::Chams, rc.bindChams);
     Silenzio::MatChams::Group* groups[6] = { &c.enemy, &c.team, &c.bomb, &c.items, &c.local, &c.weapon };
     for (int g = 0; g < 6; ++g) {
         const auto& s = rc.matChams[g];
-        groups[g]->material = s.material;
+        groups[g]->visibleMaterial = s.visibleMaterial;
+        groups[g]->hiddenMaterial  = s.hiddenMaterial;
         groups[g]->visible.enabled = s.visibleEnabled;
         groups[g]->hidden.enabled = s.hiddenEnabled;
         for (int i = 0; i < 4; ++i) {
@@ -691,25 +719,35 @@ Silenzio::MatChams::Config MakeMatChamsConfig(const Silenzio::OverlayConfig& rc)
             groups[g]->hidden.color[i] = s.hiddenColor[i];
         }
     }
+    // Sound ESP step highlight: transient behind-walls flat chams in ring colour.
+    c.soundBurst = soundBurstActive;
+    c.soundBurstMaterial = Silenzio::MatChams::kMaterialFlat;
+    for (int i = 0; i < 4; ++i) c.soundBurstColor[i] = rc.soundEspColor[i];
     return c;
 }
 
 std::vector<Silenzio::MatChams::Target> CollectMatChamsTargets(
     const Silenzio::Memory::Process& proc, uintptr_t clientBase, uintptr_t entityList,
-    uintptr_t localPawn, int localTeam, const Silenzio::EspSystem& esp)
+    uintptr_t localPawn, int localTeam, const Silenzio::EspSystem& esp,
+    bool soundBurstAllowed)
 {
     std::vector<Silenzio::MatChams::Target> out;
-    auto addUnique = [&](uintptr_t ent, int cls, bool visible) {
+    auto addUnique = [&](uintptr_t ent, int cls, bool visible, bool soundBurst = false) {
         if (!ent) return;
         for (auto& t : out)
             if (t.entity == ent) return;
-        out.push_back({ ent, cls, visible });
+        Silenzio::MatChams::Target t{};
+        t.entity = ent;
+        t.groupClass = cls;
+        t.visible = visible;
+        t.soundBurst = soundBurst;
+        out.push_back(t);
     };
     for (const auto& p : esp.Players()) {
         if (!p.valid || p.health <= 0 || !p.pawn) continue;
         const int cls = (p.team == localTeam) ? Silenzio::MatChams::kClassTeam
                                               : Silenzio::MatChams::kClassEnemy;
-        addUnique(p.pawn, cls, p.visible);
+        addUnique(p.pawn, cls, p.visible, soundBurstAllowed && p.stepChams);
     }
     if (entityList && localTeam) {
         for (int i = 1; i < 64; ++i) {
@@ -740,10 +778,13 @@ std::vector<Silenzio::MatChams::Target> CollectMatChamsTargets(
     return out;
 }
 
+bool IsSniperDef(int def) {
+    return def == 9 || def == 11 || def == 38 || def == 40;
+}
+
 bool IsLocalSniperScoped(const Silenzio::Memory::Process& proc, uintptr_t localPawn, int def) {
     if (!localPawn) return false;
-    const bool sniper = (def == 9 || def == 11 || def == 38 || def == 40);
-    if (!sniper) return false;
+    if (!IsSniperDef(def)) return false;
     uint8_t scoped = 0;
     if (!proc.Read(localPawn + 0x1EA0, scoped)) return false;
     return scoped != 0;
@@ -763,9 +804,11 @@ void Shutdown() {
     Silenzio::VisRuntime::Shutdown();
     Silenzio::MatChams::Shutdown();
     Silenzio::ViewRuntime::Shutdown();
+    Silenzio::AudioRuntime::Shutdown();
     Silenzio::KillFx::Reset();
     g_worldEsp.Reset();
     Silenzio::OverlayWidgets::Reset();
+    Silenzio::GameRadar::Reset();
     g_skins.Reset();
     g_esp.SetGlowTargets({});
     g_esp.StopGlowWriter();
@@ -822,6 +865,7 @@ int main() {
                 attached = AttachCS2();
             }
             // Before CS2 is attached still show the menu (so it can be configured).
+            g_renderer.SetHeldWeapon(0, -1);
             g_renderer.SetOverlayActive(true);
             g_renderer.BeginFrame();
             g_renderer.EndFrame();
@@ -831,6 +875,7 @@ int main() {
             Silenzio::VisRuntime::Shutdown();
             Silenzio::MatChams::Shutdown();
             Silenzio::ViewRuntime::Shutdown();
+            Silenzio::AudioRuntime::Shutdown();
             Silenzio::KillFx::Reset();
             g_worldEsp.Reset();
             Silenzio::OverlayWidgets::Reset();
@@ -840,7 +885,9 @@ int main() {
             Triggerbot::Shutdown();
             MeleeRunner::Shutdown();
             Silenzio::ResetBindStates();
+            Silenzio::GameRadar::Reset();
             g_proc.Close(); g_clientBase = 0; g_clientSize = 0; attached = false; Log("cs2 lost");
+            g_renderer.SetHeldWeapon(0, -1);
             g_renderer.SetOverlayActive(true);
             g_renderer.BeginFrame();
             g_renderer.EndFrame();
@@ -850,6 +897,14 @@ int main() {
         const bool cs2Fg = IsCS2Foreground(g_proc.Pid());
         const bool overlayFg = IsOverlayForeground(g_renderer.Hwnd());
         Silenzio::OverlayConfig& rc = g_renderer.cfg;
+        // Effective runtime copy: every feature toggle gated by its bind
+        // (Hold/Toggle). The menu keeps editing the unmodified rc.
+        Silenzio::OverlayConfig eff = rc;
+        Silenzio::ApplyFeatureBinds(eff, rc);
+
+        // Keep CS2 audible while the overlay menu owns focus: temporarily force
+        // snd_mute_losefocus to 0 and restore the player's value when it closes.
+        Silenzio::AudioRuntime::Update(g_proc, rc.showMenu);
 
         // OverlayGate: render/act only while CS2 is the healthy game window under us.
         // Resolve the game window by PID and sync the overlay rect first: the overlay
@@ -899,6 +954,7 @@ int main() {
             MeleeRunner::Shutdown();
             Aimbot::Reset();
             Silenzio::ResetFeatureBindStates();
+            Silenzio::GameRadar::Reset();
             g_esp.SetGlowTargets({});
             g_esp.ResetSoundEsp();
             g_skins.Reset();
@@ -906,7 +962,6 @@ int main() {
             g_worldEsp.Reset();
             Silenzio::OverlayWidgets::Reset();
             g_fx.clear();
-            g_killFlash = 0.f;
             g_hitFlash = 0.f;
             menuInitiatedFromCs2 = false;
             continue;
@@ -931,7 +986,7 @@ int main() {
         {
             static int lastObs = -1;
             const bool glassExclude = rc.liquidGlassMenu && g_renderer.LiquidGlassActive();
-            const int want = (rc.obsBypass || glassExclude) ? 1 : 0;
+            const int want = (eff.obsBypass || glassExclude) ? 1 : 0;
             if (want != lastObs) {
                 lastObs = want;
                 SetWindowDisplayAffinity(g_renderer.Hwnd(),
@@ -950,12 +1005,12 @@ int main() {
         g_esp.RefreshViewMatrix(g_proc, g_clientBase, g_offs);
         const uintptr_t entityList =
             g_proc.IsAttached() ? GameState::ReadEntityList(g_proc, g_clientBase, g_offs.dwEntityList) : 0;
-        EspConfig ecfg = MakeEspConfig(rc, g_esp.ViewMatrix(), g_renderer.Width());
+        EspConfig ecfg = MakeEspConfig(eff, g_esp.ViewMatrix(), g_renderer.Width());
         // FOV circle follows the held weapon's Aimbot profile, same as the runtime.
         if (ecfg.showFovCircle && entityList && g_esp.LocalPawn()) {
             const int def = GameState::ReadActiveWeaponDefIndex(g_proc, entityList, g_esp.LocalPawn());
             const int pid = WeaponProfiles::ProfileForDefIndex(def);
-            const float fovDeg = pid >= 0 ? rc.aimWeapons[pid].fov : rc.aimbotFov;
+            const float fovDeg = pid >= 0 ? eff.aimWeapons[pid].fov : eff.aimbotFov;
             ecfg.fovRadiusPx = AimMath::FovDegToPx(&g_esp.ViewMatrix().m[0][0], fovDeg,
                                                    g_renderer.Width());
         }
@@ -966,37 +1021,31 @@ int main() {
         Silenzio::KillFx::Update(g_esp, dt, &g_proc, g_clientBase, &g_offs);
         g_worldEsp.Update(g_proc, g_clientBase, entityList, g_offs, g_esp.LocalPawn(), dt);
 
-        // Real material chams (reference DrawArray hook); glow chams stay as fallback
-        // until the hook is live and calibrated.
+        // Real material chams (reference DrawArray hook). Regular glow chams are removed.
         {
-            const auto mcfg = MakeMatChamsConfig(rc);
+            if (!Silenzio::MatChams::Available()) {
+                static auto nextInit = clock::now();
+                if (now >= nextInit) {
+                    nextInit = now + std::chrono::seconds(3);
+                    Silenzio::MatChams::Init(g_proc, g_clientBase);
+                }
+            }
+            const bool soundBurstOn = ecfg.soundEsp && rc.soundEspChamsBurst;
+            const auto mcfg = MakeMatChamsConfig(eff, soundBurstOn);
             Silenzio::MatChams::SetEntityList(entityList);
-            if (mcfg.master) {
+            if (mcfg.master || mcfg.soundBurst) {
                 auto targets = CollectMatChamsTargets(g_proc, g_clientBase, entityList,
-                                                      g_esp.LocalPawn(), g_esp.LocalTeam(), g_esp);
+                                                      g_esp.LocalPawn(), g_esp.LocalTeam(), g_esp,
+                                                      soundBurstOn);
                 Silenzio::MatChams::Update(g_proc, g_clientBase, targets, mcfg);
             } else {
                 static const std::vector<Silenzio::MatChams::Target> none;
                 Silenzio::MatChams::Update(g_proc, g_clientBase, none, mcfg);
             }
         }
-        const bool matChamsActive = rc.matChamsEnabled && Silenzio::MatChams::Active();
-        if (matChamsActive) g_esp.SetGlowTargets({});
-
-        // Chams fallback runs through the glow writer (the game clears the glow type
-        // in ~1 ms). Sound ESP can also flash chams while an enemy steps.
-        EspConfig ecfgChams = ecfg;
-        if (ecfg.soundEsp && ecfg.soundEspChamsBurst && rc.chamsEnabled) {
-            for (const auto& p : g_esp.Players())
-                if (p.valid && (p.isMoving || p.stepPhase > 0.15f)) {
-                    ecfgChams.showChams = true;
-                    break;
-                }
-        }
-        if (!matChamsActive) UpdateChams(g_esp, ecfgChams);
-        UpdateRadar(g_esp, g_proc, g_clientBase, rc, g_offs);
-        Silenzio::VisRuntime::Update(g_proc, g_clientBase, entityList, g_offs, MakeVisConfig(rc));
-        Silenzio::ViewRuntime::Update(g_proc, g_clientBase, g_esp.LocalPawn(), MakeViewConfig(rc));
+        UpdateRadar(g_esp, g_proc, g_clientBase, eff, g_offs);
+        Silenzio::VisRuntime::Update(g_proc, g_clientBase, entityList, g_offs, MakeVisConfig(eff));
+        Silenzio::ViewRuntime::Update(g_proc, g_clientBase, g_esp.LocalPawn(), MakeViewConfig(eff));
 
         // Skins runtime: the old pure tracker + the real reference-style writer.
         {
@@ -1010,24 +1059,24 @@ int main() {
                 ? Silenzio::GameState::ReadActiveWeaponDefIndex(g_proc, entityList, localPawn) : 0;
             const Silenzio::Skins::WeaponInfo* wi =
                 def ? Silenzio::Skins::Shared().WeaponByDefIndex(def) : nullptr;
-            const int selectedPk = wi ? rc.skinSelections[wi->id] : 0;
+            const int selectedPk = wi ? eff.skinSelections[wi->id] : 0;
             const bool connected = localPawn != 0 && (health > 0 || rawTeam == 2 || rawTeam == 3);
-            g_skins.Update(rc.skinsEnabled, cs2Fg || overlayFg, connected, localPawn,
+            g_skins.Update(eff.skinsEnabled, cs2Fg || overlayFg, connected, localPawn,
                            skinTeam, health, def, g_round, selectedPk);
-            g_realSkins.Tick(g_proc, g_clientBase, BuildSkinSettings(rc));
+            g_realSkins.Tick(g_proc, g_clientBase, BuildSkinSettings(eff));
         }
 
         // Additional reference overlays (velocity graph + overlay radar).
-        Silenzio::OverlayWidgets::Config widgetCfg = MakeWidgetConfig(rc);
+        Silenzio::OverlayWidgets::Config widgetCfg = MakeWidgetConfig(eff);
         Silenzio::OverlayWidgets::Update(dt, g_proc, g_clientBase, entityList,
                                          g_esp.LocalPawn(), g_offs, g_esp, widgetCfg);
 
         // Triggerbot injects LMB: run only while CS2 or the overlay holds focus.
-        if (combatOk) Triggerbot::Update(rc, g_esp, g_proc, g_clientBase,
+        if (combatOk) Triggerbot::Update(eff, g_esp, g_proc, g_clientBase,
                                          g_renderer.Width(), g_renderer.Height(), dt, combatOk);
         else Triggerbot::Shutdown();
 
-        if (rc.spectatorList)
+        if (eff.spectatorList)
             Silenzio::Spectators::Update(g_proc, g_clientBase, g_esp.LocalPawn(), g_offs);
 
         // Bomb timer: reads game curtime + planted C4 through verified offsets and
@@ -1053,14 +1102,14 @@ int main() {
             const float sens = GameState::ReadSensitivity(g_proc, g_clientBase);
             const float fovAdj = GameState::ReadFovAdjust(g_proc, g_esp.LocalPawn());
             const bool flashed = GameState::ReadLocalFlashed(g_proc, g_esp.LocalPawn());
-            Aimbot::Run(g_esp, rc, g_proc, g_clientBase, entityList,
+            Aimbot::Run(g_esp, eff, g_proc, g_clientBase, entityList,
                         g_renderer.Width(), g_renderer.Height(),
                         sens, fovAdj, flashed, cs2Fg, dt);
         } else {
             Aimbot::Reset();
         }
         if (combatOk)
-            MeleeRunner::Run(rc, g_esp, g_proc, g_clientBase, entityList,
+            MeleeRunner::Run(eff, g_esp, g_proc, g_clientBase, entityList,
                              g_renderer.Width(), g_renderer.Height(), combatOk);
         else
             MeleeRunner::Shutdown();
@@ -1105,7 +1154,16 @@ int main() {
             }
         }
 
-        UpdateMovement(rc, dt, combatOk);
+        UpdateMovement(eff, g_proc, g_esp.LocalPawn(), dt, combatOk);
+
+        // Mirror the weapon actually held so the Aimbot / Trigger / Recoil
+        // weapon lists follow it automatically.
+        {
+            int heldDef = 0;
+            if (entityList && g_esp.LocalPawn())
+                heldDef = GameState::ReadActiveWeaponDefIndex(g_proc, entityList, g_esp.LocalPawn());
+            g_renderer.SetHeldWeapon(heldDef, WeaponProfiles::ProfileForDefIndex(heldDef));
+        }
 
         g_renderer.BeginFrame();
         ImDrawList* draw = ImGui::GetBackgroundDrawList();
@@ -1123,8 +1181,8 @@ int main() {
         g_esp.Draw(draw, g_renderer.Width(), g_renderer.Height(), ecfg);
 
         // World ESP: grenade trails/timers/areas/landing + dropped items/C4.
-        if (rc.worldEspGrenades || rc.worldEspItems || rc.worldEspItemBomb) {
-            const auto worldCfg = MakeWorldEspConfig(rc);
+        if (eff.worldEspGrenades || eff.worldEspItems || eff.worldEspItemBomb) {
+            const auto worldCfg = MakeWorldEspConfig(eff);
             g_worldEsp.Draw(draw, g_renderer.Width(), g_renderer.Height(),
                             g_esp.ViewMatrix(), worldCfg);
         }
@@ -1180,21 +1238,30 @@ int main() {
                         }
                         const auto res = Silenzio::GrenadeTrajectory::Compute(gp);
                         DrawGrenadeTrajectory(draw, vm, res, def,
-                                              g_renderer.Width(), g_renderer.Height());
+                                              g_renderer.Width(), g_renderer.Height(), eff);
                         DrawGrenadeImpactRadius(draw, vm, res, def,
-                                                g_renderer.Width(), g_renderer.Height());
+                                                g_renderer.Width(), g_renderer.Height(), eff);
                     }
                 }
             }
         }
         if (combatOk) {
-            DrawCustomCrosshair(draw, g_renderer.Width(), g_renderer.Height(), rc);
+            DrawCustomCrosshair(draw, g_renderer.Width(), g_renderer.Height(), eff);
+            const uintptr_t cLp = g_esp.LocalPawn();
+            const int cDef = (entityList && cLp)
+                ? Silenzio::GameState::ReadActiveWeaponDefIndex(g_proc, entityList, cLp) : 0;
+            DrawSniperCrosshair(draw, g_renderer.Width(), g_renderer.Height(), eff,
+                                IsSniperDef(cDef), IsLocalSniperScoped(g_proc, cLp, cDef));
         }
         // Reference kill finishers + hitmarkers + self aura (overlay-only).
         Silenzio::KillFx::Draw(draw, g_renderer.Width(), g_renderer.Height(),
-                               g_esp.ViewMatrix(), MakeKillFxConfig(rc));
-        // Velocity graph + overlay radar.
-        if (Silenzio::OverlayWidgets::Draw(draw, g_renderer.Width(), g_renderer.Height(),
+                               g_esp.ViewMatrix(), MakeKillFxConfig(eff));
+        // Velocity graph + overlay radar (HUD widgets: while the menu is open
+        // they are only shown on the Visual -> HUD tab, hidden on other tabs).
+        const bool hudWidgetsVisible =
+            !rc.showMenu || (rc.activeTab == 1 && rc.visualSubTab == 4);
+        if (hudWidgetsVisible &&
+            Silenzio::OverlayWidgets::Draw(draw, g_renderer.Width(), g_renderer.Height(),
                                            g_esp, widgetCfg, rc.showMenu, g_widgetDrag,
                                            g_renderer.MenuRectX(), g_renderer.MenuRectY(),
                                            g_renderer.MenuRectW(), g_renderer.MenuRectH())) {
@@ -1204,16 +1271,16 @@ int main() {
             rc.radarPosY = widgetCfg.radarPosY;
         }
         // Scope overlay drawn by us when the game's scope layer is hidden.
-        if (rc.noScopeOverlay || rc.noScopeBlur) {
+        if (eff.noScopeOverlay || eff.noScopeBlur) {
             const uintptr_t lp = g_esp.LocalPawn();
             const int ldef = (entityList && lp)
                 ? Silenzio::GameState::ReadActiveWeaponDefIndex(g_proc, entityList, lp) : 0;
             Silenzio::VisRuntime::DrawScopeOverlay(
                 draw, g_renderer.Width(), g_renderer.Height(),
-                IsLocalSniperScoped(g_proc, lp, ldef), MakeVisConfig(rc));
+                IsLocalSniperScoped(g_proc, lp, ldef), MakeVisConfig(eff));
         }
         UpdateAndDrawFx(ImGui::GetForegroundDrawList(), g_renderer.Width(),
-                        g_renderer.Height(), rc, g_esp, dt);
+                        g_renderer.Height(), eff, dt);
         g_renderer.EndFrame();
     }
 

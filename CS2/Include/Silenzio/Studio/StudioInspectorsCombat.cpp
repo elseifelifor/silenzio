@@ -27,15 +27,28 @@ void HitboxMaskChecks(const char* id, int* mask, bool ru) {
     ImGui::PopID();
 }
 
-void AiModeChips(const Host& h, const char* id, int* mode, bool ru) {
-    if (!mode) return;
-    int m = std::clamp(*mode, 0, 2);
+// Per-feature AI policy: Off / Learn on own games / Play trained model.
+void AiPolicyChips(const Host& h, const char* id, bool* enabled, int* mode,
+                   bool* recordSelf, bool ru) {
+    if (!enabled || !mode) return;
+    int s = !*enabled ? 0 : (*mode == 0 ? 1 : 2);
     const char* labels[3] = {
-        ru ? "Аналитика" : "Analytic",
-        ru ? "Нейро" : "Neural",
-        ru ? "Смешивание" : "Blend"
+        ru ? "Выкл" : "Off",
+        ru ? "Обучение" : "Learn",
+        ru ? "Играть" : "Play"
     };
-    if (ChipRow(h, id, &m, labels, 3)) *mode = m;
+    if (ChipRow(h, id, &s, labels, 3)) {
+        if (s == 0) {
+            *enabled = false;
+        } else if (s == 1) {
+            *enabled = true;
+            *mode = 0;
+            if (recordSelf) *recordSelf = true;
+        } else {
+            *enabled = true;
+            *mode = 1;
+        }
+    }
 }
 
 } // namespace
@@ -49,8 +62,6 @@ void InspectAim(Host& h) {
 
     SubHeader(TR(h, "Аимбот", "Aimbot"));
     h.Toggle(TR(h, "Включить", "Enable"), &cfg.aimbotEnabled, nullptr, &cfg.aimBind);
-    HintText(TR(h, "Клавиша аима — на чипе справа (ПКМ по названию открывает меню бинда).",
-                 "Aim key lives on the bind chip (right-click the label for the bind menu)."));
 
     {
         int variant = std::clamp(cfg.aimVariant, 0, 1);
@@ -60,11 +71,6 @@ void InspectAim(Host& h) {
         };
         if (ChipRow(h, "aim_variant", &variant, labels, 2))
             cfg.aimVariant = variant;
-        HintText(cfg.aimVariant == 1
-            ? TR(h, "Мягко подтягивает прицел к видимой цели рядом с перекрестием; не магнитит и не доводит сам.",
-                 "Gently nudges the crosshair towards a visible target near it; never snaps or magnetizes.")
-            : TR(h, "Обычное наведение с текущей плавностью.",
-                 "Classic aiming with the current smoothness."));
     }
 
     ImGui::Spacing();
@@ -79,18 +85,6 @@ void InspectAim(Host& h) {
         };
         if (ChipRow(h, "aim_activation", &act, labels, 3))
             cfg.aimActivation = static_cast<AimActivation>(std::clamp(act, 0, 2));
-        if (cfg.aimActivation == AimActivation::OnKey) {
-            char keyHint[128];
-            std::snprintf(keyHint, sizeof(keyHint), "%s: %s",
-                          TR(h, "Клавиша аима", "Aim key"), KeyName(cfg.aimBind.vk, h.ru));
-            HintText(keyHint);
-        } else if (cfg.aimActivation == AimActivation::OnAttack) {
-            HintText(TR(h, "При атаке · случайно со 2–4 пули; порог перевыбирается на каждое нажатие ЛКМ.",
-                         "On attack · random 2–4 bullets; the threshold is re-rolled on every LMB press."));
-        } else {
-            HintText(TR(h, "Режим: Всегда — аим работает всё время, пока включён.",
-                         "Mode: Always — aim runs the whole time it is enabled."));
-        }
     }
 
     ImGui::Spacing();
@@ -115,23 +109,17 @@ void InspectAim(Host& h) {
               &cfg.aimbotTargetSwitchDelay, 0.f, 500.f, "%.0fms");
     ImGui::TextUnformatted(TR(h, "Хитбокс по умолчанию", "Default hitbox"));
     HitboxMaskChecks("aim_def_hb", &cfg.aimbotHitboxMask, h.ru);
-    HintText(TR(h, "Базовые значения; в игре и в превью используется профиль выбранного оружия ниже.",
-                 "Base defaults; the game and the preview use the selected weapon profile below."));
 
     SubHeader(TR(h, "Отображение", "Display"));
     h.Toggle(TR(h, "Показать FOV", "Show FOV"), &cfg.aimbotDrawFov, cfg.accentColor);
     h.Toggle(TR(h, "Показать цель", "Show target"), &cfg.aimbotDrawTarget, cfg.accentColor);
     h.Toggle(TR(h, "Проверка ослепления", "Flash check"), &cfg.aimbotFlashCheck);
-    HintText(TR(h, "Аим всегда целится только по видимым противникам.",
-                 "Aim always targets visible enemies only."));
 
     SubHeader(TR(h, "Радиусы хитбоксов (юниты)", "Hitbox radii (units)"));
     h.SliderF(TR(h, "Голова##aimhr", "Head##aimhr"), &cfg.hitHeadRadius, 1.f, 16.f, "%.1f");
     h.SliderF(TR(h, "Тело##aimbr", "Body##aimbr"), &cfg.hitBodyRadius, 2.f, 30.f, "%.1f");
     h.SliderF(TR(h, "Ноги##aimlr", "Legs##aimlr"), &cfg.hitLegsRadius, 1.f, 20.f, "%.1f");
     h.SliderF(TR(h, "Руки##aimar", "Arms##aimar"), &cfg.hitArmsRadius, 1.f, 16.f, "%.1f");
-    HintText(TR(h, "Радиусы общие для всех профилей.",
-                 "Radii are shared by all profiles."));
 
     SubHeader(TR(h, "Гейт видимости", "Visibility gate"));
     h.Toggle(TR(h, "Жёсткий гейт", "Hard gate"), &cfg.gateVisibility);
@@ -151,26 +139,34 @@ void InspectAim(Host& h) {
 
     SubHeader(TR(h, "Профиль оружия", "Weapon profile"));
     h.WeaponSelector("studio_aim_weapon", &cfg.weaponSelected, 0.f);
-    HintText(TR(h, "Применяется по оружию в руках; выбор — только для редактирования.",
-                 "Applied to the held weapon; selection is for editing only."));
     {
         const int pid = WeaponProfiles::SanitizeSelectedProfile(cfg.weaponSelected);
         auto& aw = cfg.aimWeapons[pid];
         ImGui::TextDisabled("%s", WeaponProfiles::Name(pid, h.ru));
+        h.Toggle(TR(h, "Включить аим для этого оружия", "Enable aim for this weapon"), &aw.enabled);
         h.SliderF(TR(h, "Плавность профиля", "Profile smooth"), &aw.smooth, 1.f, 30.f, "%.2f");
         h.SliderF(TR(h, "FOV профиля, °", "Profile FOV, deg"), &aw.fov, 0.5f, 30.f, "%.2f");
         h.SliderF(TR(h, "Смена цели профиля, мс", "Profile target switch, ms"),
                   &aw.targetSwitchDelay, 0.f, 500.f, "%.0fms");
         ImGui::TextUnformatted(TR(h, "Хитбокс аима", "Aim hitbox"));
         HitboxMaskChecks("aim_prof_hb", &aw.hitboxMask, h.ru);
-        HintText(TR(h, "Сквозь стены не целится — только по видимым.",
-                     "Never aims through walls — visible targets only."));
     }
+
+    SubHeader(TR(h, "Человечный аим", "Humanized aim"));
+    h.Toggle(TR(h, "Человечный аим", "Humanized aim"), &cfg.aimHumanize);
+    ImGui::BeginDisabled(!cfg.aimHumanize);
+    h.SliderF(TR(h, "Реакция на новую цель, мс", "New-target reaction, ms"),
+              &cfg.aimReactionMs, 0.f, 300.f, "%.0f ms");
+    h.SliderF(TR(h, "Дрожание прицела, °", "Aim jitter, deg"),
+              &cfg.aimJitterDeg, 0.f, 0.3f, "%.2f°");
+    h.SliderF(TR(h, "Пауза после потери цели, мс", "Cooldown after target loss, ms"),
+              &cfg.aimReacquireMs, 0.f, 1000.f, "%.0f ms");
+    ImGui::EndDisabled();
 
     SubHeader(TR(h, "ИИ-аим", "AI aim"));
     h.Toggle(TR(h, "Включить ИИ-аим", "Enable AI aim"), &cfg.aiAimEnabled);
+    AiPolicyChips(h, "aim_ai_mode", &cfg.aiAimEnabled, &cfg.aiAimMode, &cfg.aiRecordSelf, h.ru);
     ImGui::BeginDisabled(!cfg.aiAimEnabled);
-    AiModeChips(h, "aim_ai_mode", &cfg.aiAimMode, h.ru);
     if (cfg.aiAimMode == 2)
         h.SliderF(TR(h, "Сила смешивания##aimblend", "Blend strength##aimblend"),
                   &cfg.aiAimBlend, 0.f, 1.f, "%.2f");
@@ -187,8 +183,6 @@ void InspectTrigger(Host& h) {
     SubHeader(TR(h, "Триггербот", "Triggerbot"));
     h.Toggle(TR(h, "Включить триггербот", "Enable triggerbot"),
              &cfg.triggerMaster, nullptr, &cfg.triggerBind);
-    HintText(TR(h, "Клавиша триггера — на чипе справа (ПКМ по названию открывает меню бинда).",
-                 "Trigger key lives on the bind chip (right-click the label for the bind menu)."));
 
     ImGui::Spacing();
     ImGui::TextUnformatted(TR(h, "Режим стрельбы", "Fire mode"));
@@ -200,28 +194,18 @@ void InspectTrigger(Host& h) {
         };
         if (ChipRow(h, "trig_fire_mode", &mode, labels, 2))
             cfg.triggerFireMode = mode;
-        HintText(cfg.triggerFireMode == 1
-            ? TR(h, "Стрельба только когда шанс попадания по цели равен 100%.",
-                 "Fires only when the hit chance on the target is 100%.")
-            : TR(h, "Стрельба, когда перекрестие наведено на выбранный хитбокс.",
-                 "Fires while the crosshair is on the selected hitbox."));
     }
-    HintText(TR(h, "Триггербот всегда стреляет только по видимым противникам.",
-                 "Triggerbot always fires at visible enemies only."));
 
     SubHeader(TR(h, "Хитбокс триггера", "Trigger hitbox"));
     HitboxMaskChecks("trig_hb", &cfg.triggerHitboxMask, h.ru);
-    HintText(TR(h, "Используется, если в профиле выключен «хитбокс аима».",
-                 "Used when the profile's \"aim hitbox\" option is off."));
 
     SubHeader(TR(h, "Профиль оружия", "Weapon profile"));
     h.WeaponSelector("studio_trig_weapon", &cfg.weaponSelected, 0.f);
-    HintText(TR(h, "Применяется по оружию в руках; выбор — только для редактирования.",
-                 "Applied to the held weapon; selection is for editing only."));
     {
         const int pid = WeaponProfiles::SanitizeSelectedProfile(cfg.weaponSelected);
         auto& tw = cfg.triggerWeapons[pid];
         ImGui::TextDisabled("%s", WeaponProfiles::Name(pid, h.ru));
+        h.Toggle(TR(h, "Включить триггер для этого оружия", "Enable trigger for this weapon"), &tw.enabled);
         h.Toggle(TR(h, "Использовать хитбокс аима", "Use aim hitbox"), &tw.useAim);
         h.Toggle(TR(h, "Липкий режим", "Sticky"), &tw.sticky);
         h.SliderF(TR(h, "Задержка перед", "Delay before"),
@@ -230,8 +214,6 @@ void InspectTrigger(Host& h) {
                   &tw.delayAfterMs, 0.f, 300.f, "%.0fms");
         h.SliderF(TR(h, "Сколько держать, мс", "Spray hold, ms"),
                   &tw.sprayHoldMs, 50.f, 2000.f, "%.0fms");
-        HintText(TR(h, "Только для автоматического оружия; остальные стреляют импульсом.",
-                     "Automatic weapons only; others fire a single pulse."));
 
         const float halfW = (ImGui::GetContentRegionAvail().x - 6.f * std::max(0.75f, h.gs)) * 0.5f;
         if (ImGui::Button(TR(h, "Копировать", "Copy"), ImVec2(halfW, 0.f))) {
@@ -243,18 +225,14 @@ void InspectTrigger(Host& h) {
         if (ImGui::Button(TR(h, "Вставить", "Paste"), ImVec2(halfW, 0.f)))
             tw = cfg.triggerClipboard;
         ImGui::EndDisabled();
-        if (cfg.triggerClipboardValid)
-            HintText(TR(h, "В буфере: профиль триггера (можно вставить в другое оружие).",
-                         "Clipboard: trigger profile (paste into another weapon)."));
     }
 
     SubHeader(TR(h, "ИИ-триггер", "AI trigger"));
     h.Toggle(TR(h, "Включить ИИ-триггер", "Enable AI trigger"), &cfg.aiTriggerEnabled);
+    AiPolicyChips(h, "trig_ai_mode", &cfg.aiTriggerEnabled, &cfg.aiTriggerMode, &cfg.aiRecordSelf, h.ru);
     ImGui::BeginDisabled(!cfg.aiTriggerEnabled);
     h.SliderF(TR(h, "Порог вероятности", "Probability threshold"),
               &cfg.aiTriggerThreshold, 0.f, 1.f, "%.2f");
-    HintText(TR(h, "Не обходит задержки, удержание спрея, cooldown и проверки видимости/дыма/ослепления.",
-                 "Never bypasses delays, spray hold, cooldown or visibility/smoke/flash checks."));
     ImGui::EndDisabled();
 }
 
@@ -267,19 +245,16 @@ void InspectRcs(Host& h) {
 
     SubHeader(TR(h, "Контроль отдачи", "Recoil control"));
     h.Toggle(TR(h, "Включить контроль отдачи", "Enable recoil control"), &cfg.rcsMaster);
-    HintText(TR(h, "Профиль выбирается по оружию в руках автоматически.",
-                 "The profile is picked from the held weapon automatically."));
 
     ImGui::Spacing();
     ImGui::TextUnformatted(TR(h, "Профиль оружия", "Weapon profile"));
     h.WeaponSelector("studio_rcs_weapon", &cfg.weaponSelected, 0.f);
-    HintText(TR(h, "Выбор в списке только для редактирования настроек.",
-                 "Selection here only chooses what to edit."));
 
     {
         const int pid = WeaponProfiles::SanitizeSelectedProfile(cfg.weaponSelected);
         auto& rc = cfg.rcsWeapons[pid];
         ImGui::TextDisabled("%s", WeaponProfiles::Name(pid, h.ru));
+        h.Toggle(TR(h, "Включить отдачу для этого оружия", "Enable recoil for this weapon"), &rc.enabled);
         h.SliderF(TR(h, "Вертикаль", "Vertical"), &rc.strengthY, 0.f, 100.f, "%.0f%%");
         h.SliderF(TR(h, "Горизонталь", "Horizontal"), &rc.strengthX, 0.f, 100.f, "%.0f%%");
         h.SliderI(TR(h, "С какой пули", "Start bullet"), &rc.startBullet, 1, 30);
@@ -287,8 +262,6 @@ void InspectRcs(Host& h) {
         h.SliderF(TR(h, "Частота, Гц", "Frequency, Hz"), &rc.errorHz, 0.1f, 10.f, "%.1f Hz");
         h.SliderF(TR(h, "Случайный джиттер, °", "Random jitter, deg"),
                   &rc.errorJitter, 0.f, 0.5f, "%.3f°");
-        HintText(TR(h, "Погрешность меняется каждый спрей. В превью 30 пуль; «С какой пули» задаёт, с какого выстрела начинается компенсация.",
-                     "Error is re-seeded on every spray. Preview simulates 30 bullets; start bullet sets where compensation begins."));
     }
 
     SubHeader(TR(h, "NN отдача", "NN recoil"));
@@ -296,15 +269,13 @@ void InspectRcs(Host& h) {
     ImGui::BeginDisabled(!cfg.nnRecoil);
     h.SliderF(TR(h, "Смешивание NN (0 = анализ, 1 = NN)", "NN blend (0 = analytic, 1 = NN)"),
               &cfg.nnRecoilStrength, 0.f, 1.f, "%.2f");
-    HintText(TR(h, "Веса обучены; при 0 поведение как у аналитики.",
-                 "Weights trained; 0 reproduces analytic RCS."));
     ImGui::EndDisabled();
     h.Toggle(TR(h, "Запись данных", "Record data"), &cfg.nnRecord);
 
     SubHeader(TR(h, "ИИ-отдача", "AI recoil"));
     h.Toggle(TR(h, "Включить ИИ-отдачу", "Enable AI recoil"), &cfg.aiRecoilEnabled);
+    AiPolicyChips(h, "rcs_ai_mode", &cfg.aiRecoilEnabled, &cfg.aiRecoilMode, &cfg.aiRecordSelf, h.ru);
     ImGui::BeginDisabled(!cfg.aiRecoilEnabled);
-    AiModeChips(h, "rcs_ai_mode", &cfg.aiRecoilMode, h.ru);
     if (cfg.aiRecoilMode == 2)
         h.SliderF(TR(h, "Сила смешивания##rcsblend", "Blend strength##rcsblend"),
                   &cfg.aiRecoilBlend, 0.f, 1.f, "%.2f");

@@ -74,11 +74,22 @@ struct Settings {
     float gloveWear = 0.15f;
     int   gloveSeed = 0;
 
-    // Knife: synthetic catalog id (900-919) or real knife paint kit.
+    // Knife (legacy single selection; used as fallback for both teams).
     int   knifePaintKit = 0;
     int   knifeDefIndex = 0;   // optional model override; 0 = mapping default (Bayonet 500)
     float knifeWear = 0.15f;
     int   knifeSeed = 0;
+
+    // Per-team knife: CT and T can each have their own model + finish + wear/seed.
+    // When a team's fields are all zero the legacy single knife fields are used.
+    int   knifePaintKitCT = 0;
+    int   knifeDefIndexCT = 0;
+    float knifeWearCT = 0.15f;
+    int   knifeSeedCT = 0;
+    int   knifePaintKitT = 0;
+    int   knifeDefIndexT = 0;
+    float knifeWearT = 0.15f;
+    int   knifeSeedT = 0;
 
     // Optional agent model (full vmdl path, e.g. from a real agent list).
     std::string agentModel;
@@ -108,6 +119,27 @@ bool LookupRuntimeMapping(int syntheticId, RuntimeMappingEntry& out);
 // normal weapons pass through unchanged; knife/gloves/Zeus synthetic ids map to
 // their real paint kit + defindex. Returns false for an unsupported pair.
 bool ResolveCatalogSkin(int defIndex, int paintKit, int& realDefIndex, int& realPaintKit);
+
+// Knife / glove type selectors (real CS2 item definition indices). Kept here so
+// the GUI, config sanitizer and runtime share one source of truth.
+struct KnifeTypeInfo {
+    int         defIndex = 0;
+    const char* key = "";
+    const char* nameEn = "";
+    const char* nameRu = "";
+};
+struct GloveTypeInfo {
+    int         defIndex = 0;
+    const char* key = "";
+    const char* nameEn = "";
+    const char* nameRu = "";
+};
+const KnifeTypeInfo* KnifeTypes(size_t* count = nullptr);
+const GloveTypeInfo* GloveTypes(size_t* count = nullptr);
+// IsSupportedKnifeType / IsSupportedGloveType / GloveTypeForSynthetic are
+// shared with the GUI/config sanitizer in SkinCatalog.h.
+// All catalog knife knife-defindex model names supported by the runtime.
+const char* KnifeModelNameByDefIndex(int index);
 
 // Builds Settings from the existing per-catalog-weapon selection array (the
 // `skinSelections` used by Config/Gui). Knife/gloves entries go to their
@@ -175,11 +207,19 @@ private:
         int count = 0;
     };
 
+    struct ResolvedKnife {
+        int defIndex = 0;               // target knife model, 0 = no knife change
+        bool hasSkin = false;
+        ItemSkin skin{};
+    };
+
     struct Resolved {
         bool enabled = false;
         std::map<int, ItemSkin> wanted; // by real defindex (weapons, knife, gloves)
         int gloveDefIndex = 0;
-        int knifeDefIndex = 0;          // target knife model, 0 = no knife change
+        int knifeDefIndex = 0;          // legacy/global target knife model
+        ResolvedKnife knifeCT;
+        ResolvedKnife knifeT;
         std::string agentModel;
         bool hideThirdPersonGloves = false;
     };
@@ -269,6 +309,8 @@ private:
     uint32_t last_account_id_ = 0;
     int last_team_ = 0;
     std::chrono::steady_clock::time_point last_apply_{};
+    uint64_t settings_hash_ = 0;
+    bool has_settings_hash_ = false;
     uint64_t ticks_ = 0;
     uint64_t rebuilds_ = 0;
     std::string last_note_;

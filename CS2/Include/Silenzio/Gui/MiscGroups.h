@@ -74,10 +74,13 @@ inline MiscGroup MiscGroupOf(const char* id) {
     if (!id) return MiscGroup::Other;
     if (std::strcmp(id, "misc_bhop") == 0 ||
         std::strcmp(id, "misc_strafe") == 0 ||
-        std::strcmp(id, "misc_autostop") == 0)
+        std::strcmp(id, "misc_autostop") == 0 ||
+        std::strcmp(id, "misc_jumpbug") == 0 ||
+        std::strcmp(id, "misc_nullbinds") == 0)
         return MiscGroup::Movement;
     if (std::strcmp(id, "misc_grenade") == 0 ||
         std::strcmp(id, "misc_grenades") == 0 ||
+        std::strcmp(id, "world_nades") == 0 ||
         std::strstr(id, "grenade") != nullptr)
         return MiscGroup::Grenades;
     return MiscGroup::Other;

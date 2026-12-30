@@ -51,7 +51,8 @@ namespace Studio { struct Host; }
 
 // Material chams settings per group (enemy/team/bomb/items/local/weapon).
 struct MatChamsGroupCfg {
-    int   material = 0; // 0 Flat, 1 Glow, 2 Hologram, 3 Metallic
+    int   visibleMaterial = 0; // 0 Flat, 1 Glow, 2 Hologram, 3 Metallic
+    int   hiddenMaterial  = 0; // behind-walls style, independent from visible
     bool  visibleEnabled = false;
     float visibleColor[4] = { 1.f, 0.3f, 0.45f, 1.f };
     bool  hiddenEnabled = false;
@@ -101,14 +102,8 @@ struct OverlayConfig {
     bool  espWeaponName       = false;
     float espWeaponWorldColor[4] = { 0.95f, 0.75f, 0.20f, 1.f };
 
-    // ---- Chams ----
-    bool  chamsEnabled     = false;
-    float chamsVisColor[4] = { 0.20f, 0.90f, 0.45f, 1.f };
-    float chamsOccColor[4] = { 0.90f, 0.20f, 0.25f, 1.f };
-    int   chamsVisStyle    = 0; // 0 flat 1 shaded 2 wire 3 glow 4 metallic
-    int   chamsOccStyle    = 0;
-
     // ---- Material chams (reference-style DrawArray hook + own materials) ----
+    // (legacy regular chams were removed completely; this is the only chams renderer)
     bool matChamsEnabled = false;
     MatChamsGroupCfg matChams[6]; // 0 enemy, 1 team, 2 bomb, 3 items, 4 local, 5 weapon
 
@@ -164,6 +159,15 @@ struct OverlayConfig {
     bool  worldEspItemKits = true;
     bool  worldEspItemNames = true;
     bool  worldEspItemAmmo = true;
+    // Per-type grenade palette shared by Grenade ESP trails and live trajectory:
+    // 0 Smoke, 1 Molotov/Incendiary, 2 Flash, 3 HE, 4 Decoy.
+    float grenadeColors[5][4] = {
+        { 0.78f, 0.80f, 0.84f, 1.00f },
+        { 1.00f, 0.55f, 0.16f, 1.00f },
+        { 1.00f, 0.94f, 0.59f, 1.00f },
+        { 1.00f, 0.31f, 0.31f, 1.00f },
+        { 0.67f, 0.67f, 0.67f, 1.00f },
+    };
 
     // ---- Aimbot ----
     bool  aimbotEnabled = false;
@@ -210,12 +214,14 @@ struct OverlayConfig {
     // Per-weapon Aimbot profile: follows the held weapon at runtime; the UI
     // selection only chooses which profile is being edited.
     struct AimWeaponCfg {
+        bool  enabled          = true;
         float smooth           = 3.f;
         float fov              = 5.f;
         float targetSwitchDelay= 0.f;
         int   hitboxMask       = 1;  // 1=Head 2=Body 4=Legs 8=Arms
     };
     struct TriggerWeaponCfg {
+        bool  enabled      = true;
         bool  useAim       = false;
         bool  sticky       = false;
         float delayBeforeMs= 30.f;
@@ -223,6 +229,7 @@ struct OverlayConfig {
         float sprayHoldMs  = 400.f; // automatic spray hold duration
     };
     struct RcsCfg {
+        bool  enabled      = true;
         float strengthX    = 100.f;
         float strengthY    = 100.f;
         int   startBullet  = 1;
@@ -248,7 +255,9 @@ struct OverlayConfig {
 
     bool  bhop          = false;
     bool  autoStrafe    = false;
-    bool  autoStop      = false;
+    bool  autoStop      = false;  // quick stop (counter-strafe on Ground)
+    bool  nullBinds     = false;  // newest opposite move key wins
+    bool  jumpBug       = false;  // best-effort external jump bug
     bool  radarHack     = false;
     bool  noFlash       = false;
     bool  obsBypass     = false;
@@ -269,12 +278,14 @@ struct OverlayConfig {
     KeyBind bindRadar      {};
     KeyBind bindNoFlash    {};
     KeyBind bindGrenadeTraj{};
+    // Every other feature toggle gets its own bind from the shared list.
+    KeyBind featBinds[static_cast<int>(FeatBind::Count)]{};
 
     // world visuals / weather
     bool  fxRain        = false;
     bool  fxSnow        = false;
     bool  fxSparks      = false;
-    bool  fxKillAnim    = true;
+    bool  fxKillAnim    = false; // removed feature (legacy field kept for Studio struct compatibility)
     float fxIntensity   = 0.65f;
     float fxRainColor[4]   = { 0.55f, 0.65f, 0.85f, 0.55f };
     float fxSnowColor[4]   = { 0.95f, 0.97f, 1.00f, 0.90f };
@@ -307,6 +318,13 @@ struct OverlayConfig {
     float crosshairSize     = 6.f;
     float crosshairGap      = 3.f;
     float crosshairThick    = 1.6f;
+    bool  crosshairSniper   = false; // CS2-style crosshair on snipers while unscoped
+    // Humanized aim: reaction delay on a newly acquired target, micro-jitter while
+    // tracking, and a short cooldown before a lost target can be picked again.
+    bool  aimHumanize       = true;
+    float aimReactionMs     = 90.f;
+    float aimJitterDeg      = 0.04f;
+    float aimReacquireMs    = 250.f;
     bool  spectatorList     = false;
     bool  grenadeTrajectory = false;
 
@@ -315,6 +333,17 @@ struct OverlayConfig {
     int   skinPreviewTeam = Silenzio::Skins::kTeamCT; // 1=CT 2=T preview team
     int   skinAgentCT    = 0; // local agent index in the CT agent list
     int   skinAgentT      = 0; // local agent index in the T agent list
+    // All weapon selections (selectors for knives/gloves are saved here too):
+    // skill: skinKnifeType / skinGloveType are real CS2 item definition indices;
+    // 0 = automatic (mapping default from the chosen finish).
+    int   skinKnifeType   = 0;   // CT knife model (0 = automatic from the CT finish)
+    int   skinGloveType   = 0;   // 0 = automatic from the chosen glove finish
+    // T-side knife (independent model + finish + wear/seed from the CT knife,
+    // which lives in skinKnifeType + skinSelections/skinWear/skinSeed[knife id]).
+    int   skinKnifeTypeT  = 0;   // T knife model (0 = automatic from the T finish)
+    int   skinKnifePaintT = 0;   // T knife finish (catalog synthetic 900-919; 0 = default)
+    float skinKnifeWearT  = 0.f; // 0 = factory default
+    int   skinKnifeSeedT  = 0;
     // Selected paint kit per stable SkinWeaponId (0 = default / no skin).
     int   skinSelections[Silenzio::Skins::kWeaponCount]{};
     // Per-weapon float / pattern seed (like the reference skin changer).
@@ -329,6 +358,7 @@ struct OverlayConfig {
     bool  aiTriggerEnabled  = false;
     int   aiAimMode         = 0;   // 0 analytic, 1 NN, 2 blend
     int   aiRecoilMode      = 0;   // 0 analytic, 1 NN, 2 blend
+    int   aiTriggerMode     = 0;   // 0 analytic (learn), 1 NN (play trained)
     float aiAimBlend        = 0.5f; // 0..1 NN weight in blend mode
     float aiRecoilBlend     = 0.5f;
     float aiTriggerThreshold= 0.5f; // trigger head probability threshold
@@ -355,6 +385,8 @@ struct OverlayConfig {
 
     int   lang          = 0; // 0=RU 1=EN
     int   activeTab     = 0; // 0=Aimbot 1=Visual 2=Recoil 3=Misc 4=Configs 5=Skins 6=Settings
+    bool  cfgAutosave   = true; // auto-save the active config on changes
+    bool  uiToasts      = true; // show toast notifications
     int   visualSubTab  = 0; // 0=enemies 1=chams 2=weapons 3=world 4=HUD
     int   miscSubTab    = 0; // 0=movement 1=grenades 2=other (section 11)
 
@@ -380,6 +412,13 @@ struct OverlayConfig {
     int   colorPreset   = 0;
     float accentColor[4] = { 26.f / 255.f, 199.f / 255.f, 189.f / 255.f, 1.f };
 };
+
+inline KeyBind* FeatBindOf(OverlayConfig& c, FeatBind f) {
+    return &c.featBinds[static_cast<int>(f)];
+}
+inline const KeyBind* FeatBindOf(const OverlayConfig& c, FeatBind f) {
+    return &c.featBinds[static_cast<int>(f)];
+}
 
 class Renderer {
 public:
@@ -407,6 +446,10 @@ public:
     int Height() const { return height_; }
     bool LiquidGlassActive() const { return liquidGlassActive_; }
     void SetOverlayActive(bool active);
+    // Mirrors the weapon actually held in CS2 so the weapon list follows it.
+    void SetHeldWeapon(int defIndex, int profileId);
+    int HeldWeaponDef() const { return heldWeaponDef_; }
+    int HeldWeaponProfile() const { return heldWeaponProfile_; }
     float MenuRectX() const { return menuRectX_; }
     float MenuRectY() const { return menuRectY_; }
     float MenuRectW() const { return menuRectW_; }
@@ -479,7 +522,12 @@ private:
     void HandleUndoShortcuts();
     void TrackUndoState();
     void ApplyUndoSnapshot(const OverlayConfig& snap);
-    void DrawWeaponSelector(const char* id, int* selected, bool ru, float width);
+    // Widest icon decides the one height every selector icon is drawn at.
+    float WeaponIconUniformHeight(ID3D11Device* device, float maxCellW, float wantH);
+    // enabledFlags (optional, indexed by profile id): profiles with false are
+    // drawn dimmed so the strip doubles as a per-weapon on/off overview.
+    void DrawWeaponSelector(const char* id, int* selected, bool ru, float width,
+                            const bool* enabledFlags = nullptr);
     bool CompactColorEdit(const char* label, float col[4]);
     bool ToggleRow(const char* label, bool* v, float* color = nullptr,
                    KeyBind* bindCtx = nullptr, bool ru = false, bool compact = false);
@@ -522,6 +570,9 @@ private:
     bool   lastDrawnDark_ = true;
     float  lastDrawnAccent_[4] = { 0.f, 0.f, 0.f, 1.f };
     float  modalAnim_ = 0.f;
+    int    heldWeaponDef_ = 0;
+    int    heldWeaponProfile_ = -1;
+    int    lastAutoWeaponProfile_ = -2;
     bool   menuWasOpen_  = false;
     bool   menuCentered_ = false;
     bool   menuUserMoved_ = false;

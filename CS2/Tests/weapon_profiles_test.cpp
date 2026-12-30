@@ -2,6 +2,7 @@
 #include <cstdio>
 #include <cstring>
 #include "Silenzio/Config/WeaponProfiles.h"
+#include "Silenzio/Combat/MeleeBot.h"
 
 using namespace Silenzio::WeaponProfiles;
 static int g_fail = 0;
@@ -45,6 +46,55 @@ int main() {
             CHECK(std::strcmp(Icon(p), Icon(q)) != 0);
         }
     }
+
+    // Horizontal selector: every selectable profile appears exactly once, the
+    // reference categories use representative icons, and R8 precedes Deagle.
+    CHECK(kSelectorCount == 10);
+    CHECK(kSelector[0].iconProfile == kPistols);
+    CHECK(kSelector[1].primaryProfile == kR8);
+    CHECK(kSelector[2].primaryProfile == kDeagle);
+    CHECK(kSelector[3].iconProfile == kMac10);
+    CHECK(kSelector[4].iconProfile == kMag7);
+    CHECK(kSelector[5].iconProfile == kAk47);
+    CHECK(kSelector[6].iconProfile == kSsg08);
+    CHECK(kSelector[7].iconProfile == kScar20);
+    CHECK(kSelector[8].iconProfile == kAwp);
+    CHECK(kSelector[9].iconProfile == kM249);
+    CHECK(SelectorIndexOfProfile(kR8) >= 0 &&
+          SelectorIndexOfProfile(kR8) < SelectorIndexOfProfile(kDeagle));
+    {
+        int seenSel[kProfileCount]{};
+        for (int i = 0; i < kSelectorCount; ++i) {
+            const SelectorEntry& e = kSelector[i];
+            CHECK(e.tooltipRU && e.tooltipRU[0]);
+            CHECK(e.tooltipEN && e.tooltipEN[0]);
+            CHECK(IsSelectableProfile(e.iconProfile));
+            CHECK(IsSelectableProfile(e.primaryProfile));
+            CHECK(SelectorEntryContains(e, e.primaryProfile));
+            CHECK(e.profileCount >= 1 && e.profileCount <= 8);
+            CHECK(SelectorEntryIsCategory(e) == (e.profileCount > 1));
+            for (int j = 0; j < e.profileCount; ++j) {
+                const int pid = e.profiles[j];
+                CHECK(IsSelectableProfile(pid));
+                CHECK(pid >= 0 && pid < kProfileCount);
+                if (pid >= 0 && pid < kProfileCount) {
+                    CHECK(seenSel[pid] == 0);
+                    ++seenSel[pid];
+                }
+            }
+        }
+        for (int p = 0; p < kProfileCount; ++p) {
+            if (IsSelectableProfile(p)) CHECK(seenSel[p] == 1);
+            else CHECK(seenSel[p] == 0);
+        }
+    }
+    CHECK(std::strcmp(kSelector[6].tooltipEN, "Scout") == 0);
+    CHECK(SelectorEntryContains(kSelector[3], kMac10) &&
+          SelectorEntryContains(kSelector[3], kP90));
+    CHECK(SelectorEntryContains(kSelector[4], kSawedOff));
+    CHECK(SelectorEntryContains(kSelector[5], kM4A1S));
+    CHECK(SelectorEntryContains(kSelector[7], kG3sg1));
+    CHECK(SelectorEntryContains(kSelector[9], kNegev));
 
     // Real CS2 defindexes.
     CHECK(ProfileForDefIndex(1) == kDeagle);
@@ -95,6 +145,14 @@ int main() {
     CHECK(ProfileForDefIndex(0) == -1);
     CHECK(ProfileForDefIndex(-5) == -1);
     CHECK(ProfileForDefIndex(999) == -1);
+
+    // Aimbot exclusion: default CT/T knives and every knife-skin defindex.
+    CHECK(Silenzio::Melee::IsKnifeDef(42));
+    CHECK(Silenzio::Melee::IsKnifeDef(59));
+    CHECK(Silenzio::Melee::IsKnifeDef(500));
+    CHECK(Silenzio::Melee::IsKnifeDef(526));
+    CHECK(!Silenzio::Melee::IsKnifeDef(7));
+    CHECK(!Silenzio::Melee::IsKnifeDef(31));
 
     // Legacy v3 slots 0..13.
     CHECK(MigrateLegacySlot(0) == kPistols);

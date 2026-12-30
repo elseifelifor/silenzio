@@ -310,12 +310,13 @@ int main() {
     {
         OverlayConfig v;
         v.matChamsEnabled = true;
-        v.matChams[0].material = 2;
+        v.matChams[0].visibleMaterial = 2;
+        v.matChams[0].hiddenMaterial = 1;
         v.matChams[0].visibleEnabled = true;
         v.matChams[0].visibleColor[0] = 0.1f;
         v.matChams[0].hiddenEnabled = true;
         v.matChams[0].hiddenColor[1] = 0.2f;
-        v.matChams[5].material = 3;
+        v.matChams[5].visibleMaterial = 3;
         v.noSmoke = true; v.noScopeOverlay = true; v.noScopeBlur = true;
         v.glowBomb = true; v.glowItems = true; v.glowUtility = true;
         v.glowDroppedBomb = true; v.glowThrown = true;
@@ -340,15 +341,18 @@ int main() {
         v.viewThirdPersonMode = 1; v.viewThirdPersonScopedOff = false;
         v.viewmodelEnabled = true; v.viewmodelFov = 75.f;
         v.viewmodelX = 1.5f; v.viewmodelY = -2.5f; v.viewmodelZ = 3.5f;
+        v.featBinds[static_cast<int>(FeatBind::EspBox)] = { 'F', BindMode::Toggle };
+        v.skinKnifeType = 507; v.skinGloveType = 5034;
         const std::string txt = SerializeConfig(v);
         OverlayConfig out;
         std::string e;
         CHECK(ParseConfigText(txt, out, &e));
-        CHECK(out.matChamsEnabled && out.matChams[0].material == 2 &&
+        CHECK(out.matChamsEnabled && out.matChams[0].visibleMaterial == 2 &&
+              out.matChams[0].hiddenMaterial == 1 &&
               out.matChams[0].visibleEnabled && out.matChams[0].hiddenEnabled);
         CHECK(std::fabs(out.matChams[0].visibleColor[0] - 0.1f) < 0.01f);
         CHECK(std::fabs(out.matChams[0].hiddenColor[1] - 0.2f) < 0.01f);
-        CHECK(out.matChams[5].material == 3);
+        CHECK(out.matChams[5].visibleMaterial == 3);
         CHECK(out.noSmoke && out.noScopeOverlay && out.noScopeBlur && out.flashMaxAlpha == 20.f);
         CHECK(out.glowBomb && out.glowItems && out.glowUtility && out.glowDroppedBomb && out.glowThrown);
         CHECK(out.killEffects && out.killEffect == 13 && std::fabs(out.killEffectGravity - 0.5f) < 0.001f);
@@ -373,6 +377,9 @@ int main() {
         CHECK(out.viewmodelEnabled && std::fabs(out.viewmodelFov - 75.f) < 0.001f);
         CHECK(std::fabs(out.viewmodelX - 1.5f) < 0.001f && std::fabs(out.viewmodelY + 2.5f) < 0.001f &&
               std::fabs(out.viewmodelZ - 3.5f) < 0.001f);
+        CHECK(out.featBinds[static_cast<int>(FeatBind::EspBox)].vk == 'F' &&
+              out.featBinds[static_cast<int>(FeatBind::EspBox)].mode == BindMode::Toggle);
+        CHECK(out.skinKnifeType == 507 && out.skinGloveType == 5034);
 
         // Out-of-range values are clamped.
         const std::string bad =
@@ -397,7 +404,29 @@ int main() {
             "viewmodelY 999\n";
         OverlayConfig cl;
         CHECK(ParseConfigText(bad, cl, &e));
-        CHECK(cl.matChams[0].material >= 0 && cl.matChams[0].material <= 3);
+        CHECK(cl.matChams[0].visibleMaterial >= 0 && cl.matChams[0].visibleMaterial <= 3);
+        // Legacy single-style key migrates into both visible and hidden styles.
+        {
+            OverlayConfig legacy;
+            CHECK(ParseConfigText("cfgVersion 10\nmatChams0_material 2\n", legacy, &e));
+            CHECK(legacy.matChams[0].visibleMaterial == 2 && legacy.matChams[0].hiddenMaterial == 2);
+        }
+        // Per-weapon enable switches default on and round-trip.
+        {
+            OverlayConfig pw;
+            pw.aimWeapons[WeaponProfiles::kAwp].enabled = false;
+            pw.triggerWeapons[WeaponProfiles::kAk47].enabled = false;
+            pw.rcsWeapons[WeaponProfiles::kM4A4].enabled = false;
+            const std::string ptxt = SerializeConfig(pw);
+            OverlayConfig pout;
+            CHECK(ParseConfigText(ptxt, pout, &e));
+            CHECK(!pout.aimWeapons[WeaponProfiles::kAwp].enabled);
+            CHECK(pout.aimWeapons[WeaponProfiles::kAk47].enabled);
+            CHECK(!pout.triggerWeapons[WeaponProfiles::kAk47].enabled);
+            CHECK(pout.triggerWeapons[WeaponProfiles::kAwp].enabled);
+            CHECK(!pout.rcsWeapons[WeaponProfiles::kM4A4].enabled);
+            CHECK(pout.rcsWeapons[WeaponProfiles::kAk47].enabled);
+        }
         CHECK(cl.killEffect >= 0 && cl.killEffect <= 16);
         CHECK(cl.killEffectGravity >= -1.f && cl.killEffectGravity <= 1.f);
         CHECK(cl.hitmarkerDuration >= 0.1f && cl.hitmarkerDuration <= 2.f);

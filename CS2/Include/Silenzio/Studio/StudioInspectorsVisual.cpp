@@ -99,8 +99,6 @@ void InspectEsp(Host& h) {
     h.Toggle(TR(h, "Включить ESP", "Enable ESP"), &cfg.espEnabled, nullptr, &cfg.bindEsp);
     h.Toggle(TR(h, "Только видимые", "Only visible"), &cfg.espOnlyVisible, nullptr, &cfg.bindEspOnlyVisible);
     if (cfg.trustedMode)
-        HintText(TR(h, "В Trusted Mode «Только видимые» включается принудительно.",
-                    "In Trusted Mode only-visible is forced on."));
 
     SubHeader(TR(h, "Игрок", "Player"));
     h.Toggle(TR(h, "Рамка", "Box"), &cfg.espBox, cfg.espBoxColor);
@@ -125,9 +123,6 @@ void InspectEsp(Host& h) {
     ColorRow(h, "##esp_name_col", TR(h, "Ник", "Name"), cfg.espNameColor);
     ColorRow(h, "##esp_weapon_col", TR(h, "Оружие", "Weapon"), cfg.espWeaponColor);
 
-    HintText(TR(h, "Сдвиг элементов настраивается перетаскиванием в превью на вкладке Visual (ESP).",
-                "Element offsets are dragged in the Visual (ESP) preview."));
-
     ImGui::PopID();
 }
 
@@ -139,33 +134,29 @@ void InspectChams(Host& h) {
     OverlayConfig& cfg = *h.cfg;
     ImGui::PushID("studio_chams");
 
-    SubHeader("Chams");
-    h.Toggle(TR(h, "Включить Chams", "Enable Chams"), &cfg.chamsEnabled, nullptr, &cfg.bindChams);
+    SubHeader("Material Chams");
+    h.Toggle(TR(h, "Включить Material Chams", "Enable material chams"),
+             &cfg.matChamsEnabled, nullptr, &cfg.bindChams);
 
-    const char* styles[5] = {
+    auto& mg = cfg.matChams[0];
+    const char* styles[4] = {
         TR(h, "Плоский", "Flat"),
-        TR(h, "Затенённый", "Shaded"),
-        TR(h, "Каркас", "Wire"),
         TR(h, "Свечение", "Glow"),
+        TR(h, "Голограмма", "Hologram"),
         TR(h, "Металл", "Metallic"),
     };
-
-    SubHeader(TR(h, "Видимые", "Visible"));
+    SubHeader(TR(h, "Видимый слой", "Visible layer"));
     {
-        int style = std::clamp(cfg.chamsVisStyle, 0, 4);
-        if (WrapChipRow(h, "chams_vis_style", &style, styles, 5)) cfg.chamsVisStyle = style;
+        int style = std::clamp(mg.visibleMaterial, 0, 3);
+        if (WrapChipRow(h, "chams_mat_style", &style, styles, 4)) mg.visibleMaterial = style;
     }
-    ColorRow(h, "##chams_vis_col", TR(h, "Цвет заливки", "Fill color"), cfg.chamsVisColor);
-
-    SubHeader(TR(h, "За стенами", "Through walls"));
+    h.Toggle(TR(h, "Видимый слой", "Visible layer"), &mg.visibleEnabled, mg.visibleColor);
+    SubHeader(TR(h, "Слой за стенами", "Behind walls"));
     {
-        int style = std::clamp(cfg.chamsOccStyle, 0, 4);
-        if (WrapChipRow(h, "chams_occ_style", &style, styles, 5)) cfg.chamsOccStyle = style;
+        int style = std::clamp(mg.hiddenMaterial, 0, 3);
+        if (WrapChipRow(h, "chams_hid_style", &style, styles, 4)) mg.hiddenMaterial = style;
     }
-    ColorRow(h, "##chams_occ_col", TR(h, "Цвет заливки", "Fill color"), cfg.chamsOccColor);
-
-    HintText(TR(h, "Плоский / Затенённый / Свечение / Металл: заливка модели, Каркас: контур (сетка). Цвет «за стенами» показан эхом-силуэтом позади модели.",
-                "Flat / Shaded / Glow / Metallic: solid mesh fill, Wire: outline (wire cage). The through-walls colour is shown as a ghost silhouette behind the model."));
+    h.Toggle(TR(h, "Слой за стенами", "Behind walls"), &mg.hiddenEnabled, mg.hiddenColor);
 
     ImGui::PopID();
 }
@@ -214,9 +205,6 @@ void InspectSound(Host& h) {
     SubHeader(TR(h, "Цвет", "Color"));
     ColorRow(h, "##snd_color", TR(h, "Цвет колец", "Ring color"), cfg.soundEspColor);
 
-    HintText(TR(h, "«Заливка» добавляет полупрозрачный круг к контуру или задаёт стиль заливки; «Волны»: несколько колец с задержкой Stagger.",
-                "Fill adds a translucent disc to the contour or selects the fill style; Ripple emits several rings staggered by Stagger."));
-
     ImGui::PopID();
 }
 
@@ -232,8 +220,6 @@ void InspectGrenade(Host& h) {
 
     SubHeader(TR(h, "Траектория гранат", "Grenade trajectory"));
     h.Toggle(TR(h, "Включить", "Enable"), &cfg.grenadeTrajectory, nullptr, &cfg.bindGrenadeTraj);
-    HintText(TR(h, "Дуга полёта гранаты в руке, отскоки, точка остановки и зона поражения. Цвет: акцентный; бинд Unbound = работает без клавиши.",
-                "Arc of the held grenade, bounces, rest point and impact zone. Accent colour; unbound bind = works without a key."));
 
     SubHeader(TR(h, "Демо", "Demo"));
     {
@@ -250,8 +236,6 @@ void InspectGrenade(Host& h) {
     h.SliderF(TR(h, "Угол броска (yaw), °", "Throw yaw, °"), &ui.demoA, -60.f, 60.f, "%.0f°");
     h.SliderF(TR(h, "Наклон (pitch), °", "Pitch, °"), &ui.demoB, -35.f, 15.f, "%.0f°");
     h.SliderF(TR(h, "Сила броска", "Throw strength"), &ui.demoStrength, 0.f, 1.f, "%.2f");
-    HintText(TR(h, "Отрицательный pitch: вверх (как в CS). Сила: 0 - недоброс, 0.5 - средний, 1 - полный бросок.",
-                "Negative pitch looks up (as in CS). Strength: 0 underhand, 0.5 medium, 1 full throw."));
     {
         static const int kTypes[6] = { 46, 48, 43, 44, 45, 47 };
         const int def = kTypes[std::clamp(ui.demoType, 0, 5)];
@@ -264,10 +248,21 @@ void InspectGrenade(Host& h) {
         } else {
             std::snprintf(buf, sizeof(buf), "%s", TR(h, "Зона поражения: не отображается.", "Impact zone: not shown."));
         }
-        HintText(buf);
     }
-    HintText(TR(h, "Эти параметры меняют только демо-сцену предпросмотра и не сохраняются в конфиг.",
-                "These parameters only affect the preview scene and are not saved to the config."));
+    SubHeader(TR(h, "Цвета траекторий", "Trajectory colours"));
+    {
+        static const char* const kNamesRu[5] = {
+            "Дым", "Молотов / Зажигательная", "Световая", "Осколочная", "Ложная"
+        };
+        static const char* const kNamesEn[5] = {
+            "Smoke", "Molotov / Incendiary", "Flash", "HE", "Decoy"
+        };
+        for (int i = 0; i < 5; ++i) {
+            char id[32];
+            std::snprintf(id, sizeof(id), "##nade_pal_%d", i);
+            ColorRow(h, id, TR(h, kNamesRu[i], kNamesEn[i]), cfg.grenadeColors[i]);
+        }
+    }
 
     ImGui::PopID();
 }
@@ -277,7 +272,7 @@ void InspectGrenade(Host& h) {
 // ===========================================================================
 
 void ResetEsp(OverlayConfig& cfg) {
-    const OverlayConfig d{};
+    const OverlayConfig d;
     cfg.espEnabled = d.espEnabled;
     cfg.espOnlyVisible = d.espOnlyVisible;
     cfg.espBox = d.espBox;
@@ -300,17 +295,14 @@ void ResetEsp(OverlayConfig& cfg) {
 }
 
 void ResetChams(OverlayConfig& cfg) {
-    const OverlayConfig d{};
-    cfg.chamsEnabled = d.chamsEnabled;
-    Copy4(cfg.chamsVisColor, d.chamsVisColor);
-    Copy4(cfg.chamsOccColor, d.chamsOccColor);
-    cfg.chamsVisStyle = d.chamsVisStyle;
-    cfg.chamsOccStyle = d.chamsOccStyle;
+    const OverlayConfig d;
+    cfg.matChamsEnabled = d.matChamsEnabled;
+    for (int g = 0; g < 6; ++g) cfg.matChams[g] = d.matChams[g];
     cfg.bindChams = d.bindChams;
 }
 
 void ResetSound(OverlayConfig& cfg) {
-    const OverlayConfig d{};
+    const OverlayConfig d;
     cfg.soundEsp = d.soundEsp;
     cfg.soundEspChamsBurst = d.soundEspChamsBurst;
     Copy4(cfg.soundEspColor, d.soundEspColor);
@@ -330,9 +322,11 @@ void ResetSound(OverlayConfig& cfg) {
 }
 
 void ResetGrenade(OverlayConfig& cfg) {
-    const OverlayConfig d{};
+    const OverlayConfig d;
     cfg.grenadeTrajectory = d.grenadeTrajectory;
     cfg.bindGrenadeTraj = d.bindGrenadeTraj;
+    for (int i = 0; i < 5; ++i)
+        for (int j = 0; j < 4; ++j) cfg.grenadeColors[i][j] = d.grenadeColors[i][j];
     // Demo knobs are session-only; bring the preview back to its defaults.
     StudioUiState& ui = UiState();
     ui.demoType = 0;

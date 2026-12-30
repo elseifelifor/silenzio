@@ -522,14 +522,24 @@ void DrawChamsScene(SceneFrame& f) {
     ImDrawList* dl = f.host.dl();
     const bool ru = f.ru;
     const float gs = f.gs;
-    const bool on = c.chamsEnabled;
-
-    const int visStyle = std::clamp(c.chamsVisStyle, 0, 4);
-    const int occStyle = std::clamp(c.chamsOccStyle, 0, 4);
+    const auto& mcg = c.matChams[0];
+    const bool on = c.matChamsEnabled && (mcg.visibleEnabled || mcg.hiddenEnabled);
+    // Preview mapping: Material style -> existing preview style enum
+    // (0 flat, 2 wire, 3 glow, 4 metallic).
+    auto mapStyle = [](int material) {
+        switch (material) {
+        case 1: return 3; // glow
+        case 2: return 2; // hologram shown as wire-like ghost
+        case 3: return 4; // metallic
+        default: return 0; // flat
+        }
+    };
+    const int visStyle = mapStyle(std::clamp(mcg.visibleMaterial, 0, 3));
+    const int occStyle = mapStyle(std::clamp(mcg.hiddenMaterial, 0, 3));
 
     // Pose/tint first, then render the stage image.
     float tr = 1.f, tg = 1.f, tb = 1.f;
-    if (on) ChamsStyleTint(c.chamsVisColor, visStyle, tr, tg, tb);
+    if (on) ChamsStyleTint(mcg.visibleEnabled ? mcg.visibleColor : mcg.hiddenColor, visStyle, tr, tg, tb);
     f.stage.setMeshTint(tr, tg, tb);
     f.stage.setSkeletonVisible(false);
     RenderStage(f);
@@ -554,10 +564,10 @@ void DrawChamsScene(SceneFrame& f) {
 
     // Through-walls colour / style (which "behind the wall" chams would use).
     float orr = 0.9f, ogg = 0.2f, obb = 0.25f;
-    ChamsStyleTint(c.chamsOccColor, occStyle, orr, ogg, obb);
+    ChamsStyleTint(mcg.hiddenColor, occStyle, orr, ogg, obb);
     const ImU32 occRgb = StudioCol(orr, ogg, obb, 1.f);
     float vr = 0.20f, vg = 0.90f, vb = 0.45f;
-    ChamsStyleTint(c.chamsVisColor, 0, vr, vg, vb); // flat + near-black fallback
+    ChamsStyleTint(mcg.visibleColor, 0, vr, vg, vb); // flat + near-black fallback
     const ImU32 visRgb = StudioCol(vr, vg, vb, 1.f);
 
     // ---- behind-the-model layer (halo + echoes, re-composited under actor) --
@@ -949,8 +959,13 @@ void DrawGrenadeScene(SceneFrame& f) {
 
     const int typeIdx = std::clamp(ui.demoType, 0, 5);
     const int def = kGrenadeTypes[typeIdx];
-    float typeCol[3] = { 0.95f, 0.55f, 0.20f };
-    GrenadeTrajectory::ColorForDefIndex(def, typeCol);
+    static constexpr int kPaletteSlot[6] = { 1, 1, 2, 3, 0, 4 };
+    const int pslot = kPaletteSlot[typeIdx];
+    float typeCol[3] = {
+        std::clamp(c.grenadeColors[pslot][0], 0.f, 1.f),
+        std::clamp(c.grenadeColors[pslot][1], 0.f, 1.f),
+        std::clamp(c.grenadeColors[pslot][2], 0.f, 1.f),
+    };
     const ImU32 gcol = StudioCol(typeCol[0], typeCol[1], typeCol[2], 1.f); // rgb, alpha 1
 
     // ---- pose BEFORE RenderStage -------------------------------------------

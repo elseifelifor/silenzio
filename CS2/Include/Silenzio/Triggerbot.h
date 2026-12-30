@@ -315,6 +315,14 @@ inline void Update(const Silenzio::OverlayConfig& cfg,
     const int pid = Silenzio::WeaponProfiles::ProfileForDefIndex(def);
     if (pid >= 0) {
         const auto& w = cfg.triggerWeapons[pid];
+        if (!w.enabled) {
+            // Per-weapon Triggerbot switch: this weapon never fires.
+            g_machine.Shutdown(fireCb);
+            g_lastChance = 0.f;
+            g_chanceKnown = false;
+            g_lastTarget = 0;
+            return;
+        }
         delayBefore = w.delayBeforeMs;
         if (w.delayAfterMs > 0.f) delayAfter = w.delayAfterMs;
         sprayHoldMs = w.sprayHoldMs;
@@ -395,7 +403,7 @@ inline void Update(const Silenzio::OverlayConfig& cfg,
     // below. Invalid/missing/uncalibrated models fall back to the analytic trigger;
     // shadow mode computes a candidate without sending any input and without
     // changing the analytic trigger decision.
-    if (cfg.aiTriggerEnabled) {
+    if (cfg.aiTriggerEnabled && cfg.aiTriggerMode != 0) {
         const bool loaded = g_aiTrigger.Ensure(cfg.aiTriggerModelId, cfg.aiTriggerModelHash);
         if (!cfg.aiCalibrated) {
             Silenzio::Nn::LastMessage() = Silenzio::Nn::PolicyModelStatusMessage(

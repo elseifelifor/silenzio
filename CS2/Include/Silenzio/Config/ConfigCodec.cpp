@@ -119,16 +119,14 @@ std::string SerializeConfig(const OverlayConfig& c) {
     AppendBool(o, "espWeaponName", c.espWeaponName);
     AppendCol(o, "espWeaponWorldColor", c.espWeaponWorldColor);
 
-    AppendBool(o, "chamsEnabled", c.chamsEnabled);
-    AppendCol(o, "chamsVisColor", c.chamsVisColor);
-    AppendCol(o, "chamsOccColor", c.chamsOccColor);
-    AppendInt(o, "chamsVisStyle", c.chamsVisStyle);
-    AppendInt(o, "chamsOccStyle", c.chamsOccStyle);
     AppendBool(o, "matChamsEnabled", c.matChamsEnabled);
     for (int g = 0; g < 6; ++g) {
         char k[64];
         const auto& m = c.matChams[g];
-        std::snprintf(k, sizeof(k), "matChams%d_material", g); AppendInt(o, k, m.material);
+        // Legacy single-style key mirrors the visible style for older builds.
+        std::snprintf(k, sizeof(k), "matChams%d_material", g); AppendInt(o, k, m.visibleMaterial);
+        std::snprintf(k, sizeof(k), "matChams%d_visMat", g); AppendInt(o, k, m.visibleMaterial);
+        std::snprintf(k, sizeof(k), "matChams%d_hidMat", g); AppendInt(o, k, m.hiddenMaterial);
         std::snprintf(k, sizeof(k), "matChams%d_visEn", g); AppendBool(o, k, m.visibleEnabled);
         std::snprintf(k, sizeof(k), "matChams%d_visCol", g); AppendCol(o, k, m.visibleColor);
         std::snprintf(k, sizeof(k), "matChams%d_hidEn", g); AppendBool(o, k, m.hiddenEnabled);
@@ -183,6 +181,11 @@ std::string SerializeConfig(const OverlayConfig& c) {
     AppendBool(o, "worldEspItemKits", c.worldEspItemKits);
     AppendBool(o, "worldEspItemNames", c.worldEspItemNames);
     AppendBool(o, "worldEspItemAmmo", c.worldEspItemAmmo);
+    for (int i = 0; i < 5; ++i) {
+        char k[32];
+        std::snprintf(k, sizeof(k), "grenadeColor%d", i);
+        AppendCol(o, k, c.grenadeColors[i]);
+    }
 
     AppendBool(o, "aimbotEnabled", c.aimbotEnabled);
     AppendInt(o, "aimVariant", c.aimVariant);
@@ -222,17 +225,20 @@ std::string SerializeConfig(const OverlayConfig& c) {
         const char* pk = WeaponProfiles::kProfiles[p].key;
         char k[96];
         const auto& a = c.aimWeapons[p];
+        std::snprintf(k, sizeof(k), "aim_%s_enabled", pk); AppendBool(o, k, a.enabled);
         std::snprintf(k, sizeof(k), "aim_%s_smooth", pk); AppendFloat(o, k, a.smooth);
         std::snprintf(k, sizeof(k), "aim_%s_fov", pk); AppendFloat(o, k, a.fov);
         std::snprintf(k, sizeof(k), "aim_%s_switch", pk); AppendFloat(o, k, a.targetSwitchDelay);
         std::snprintf(k, sizeof(k), "aim_%s_hitbox", pk); AppendInt(o, k, a.hitboxMask);
         const auto& t = c.triggerWeapons[p];
+        std::snprintf(k, sizeof(k), "trig_%s_enabled", pk); AppendBool(o, k, t.enabled);
         std::snprintf(k, sizeof(k), "trig_%s_useAim", pk); AppendBool(o, k, t.useAim);
         std::snprintf(k, sizeof(k), "trig_%s_sticky", pk); AppendBool(o, k, t.sticky);
         std::snprintf(k, sizeof(k), "trig_%s_delayBefore", pk); AppendFloat(o, k, t.delayBeforeMs);
         std::snprintf(k, sizeof(k), "trig_%s_delayAfter", pk); AppendFloat(o, k, t.delayAfterMs);
         std::snprintf(k, sizeof(k), "trig_%s_sprayHold", pk); AppendFloat(o, k, t.sprayHoldMs);
         const auto& r = c.rcsWeapons[p];
+        std::snprintf(k, sizeof(k), "rcs_%s_enabled", pk); AppendBool(o, k, r.enabled);
         std::snprintf(k, sizeof(k), "rcs_%s_strengthX", pk); AppendFloat(o, k, r.strengthX);
         std::snprintf(k, sizeof(k), "rcs_%s_strengthY", pk); AppendFloat(o, k, r.strengthY);
         std::snprintf(k, sizeof(k), "rcs_%s_startBullet", pk); AppendInt(o, k, r.startBullet);
@@ -244,6 +250,8 @@ std::string SerializeConfig(const OverlayConfig& c) {
     AppendBool(o, "bhop", c.bhop);
     AppendBool(o, "autoStrafe", c.autoStrafe);
     AppendBool(o, "autoStop", c.autoStop);
+    AppendBool(o, "nullBinds", c.nullBinds);
+    AppendBool(o, "jumpBug", c.jumpBug);
     AppendBool(o, "radarHack", c.radarHack);
     AppendBool(o, "noFlash", c.noFlash);
     AppendBool(o, "obsBypass", c.obsBypass);
@@ -261,16 +269,19 @@ std::string SerializeConfig(const OverlayConfig& c) {
     AppendBind(o, "bindNoFlash", c.bindNoFlash);
     AppendBind(o, "bindGrenadeTraj", c.bindGrenadeTraj);
     AppendBind(o, "bindSoundEsp", c.bindSoundEsp);
+    for (int f = 0; f < static_cast<int>(FeatBind::Count); ++f) {
+        char k[48];
+        std::snprintf(k, sizeof(k), "bindFeat_%d", f);
+        AppendBind(o, k, c.featBinds[f]);
+    }
 
     AppendBool(o, "fxRain", c.fxRain);
     AppendBool(o, "fxSnow", c.fxSnow);
     AppendBool(o, "fxSparks", c.fxSparks);
-    AppendBool(o, "fxKillAnim", c.fxKillAnim);
     AppendFloat(o, "fxIntensity", c.fxIntensity);
     AppendCol(o, "fxRainColor", c.fxRainColor);
     AppendCol(o, "fxSnowColor", c.fxSnowColor);
     AppendCol(o, "fxSparksColor", c.fxSparksColor);
-    AppendCol(o, "fxKillColor", c.fxKillColor);
 
     AppendBool(o, "soundEsp", c.soundEsp);
     AppendBool(o, "soundEspChamsBurst", c.soundEspChamsBurst);
@@ -296,6 +307,11 @@ std::string SerializeConfig(const OverlayConfig& c) {
     AppendFloat(o, "crosshairSize", c.crosshairSize);
     AppendFloat(o, "crosshairGap", c.crosshairGap);
     AppendFloat(o, "crosshairThick", c.crosshairThick);
+    AppendBool(o, "crosshairSniper", c.crosshairSniper);
+    AppendBool(o, "aimHumanize", c.aimHumanize);
+    AppendFloat(o, "aimReactionMs", c.aimReactionMs);
+    AppendFloat(o, "aimJitterDeg", c.aimJitterDeg);
+    AppendFloat(o, "aimReacquireMs", c.aimReacquireMs);
     AppendBool(o, "spectatorList", c.spectatorList);
     AppendBool(o, "grenadeTrajectory", c.grenadeTrajectory);
 
@@ -327,6 +343,12 @@ std::string SerializeConfig(const OverlayConfig& c) {
     AppendInt(o, "skinPreviewTeam", c.skinPreviewTeam);
     AppendInt(o, "skinAgentCT", c.skinAgentCT);
     AppendInt(o, "skinAgentT", c.skinAgentT);
+    AppendInt(o, "skinKnifeType", c.skinKnifeType);
+    AppendInt(o, "skinKnifeTypeT", c.skinKnifeTypeT);
+    AppendInt(o, "skinKnifePaintT", c.skinKnifePaintT);
+    AppendFloat(o, "skinKnifeWearT", c.skinKnifeWearT);
+    AppendInt(o, "skinKnifeSeedT", c.skinKnifeSeedT);
+    AppendInt(o, "skinGloveType", c.skinGloveType);
     for (int w = 0; w < Skins::kWeaponCount; ++w) {
         char k[32];
         std::snprintf(k, sizeof(k), "skin_%d", w);
@@ -345,6 +367,7 @@ std::string SerializeConfig(const OverlayConfig& c) {
     AppendBool(o, "aiTriggerEnabled", c.aiTriggerEnabled);
     AppendInt(o, "aiAimMode", c.aiAimMode);
     AppendInt(o, "aiRecoilMode", c.aiRecoilMode);
+    AppendInt(o, "aiTriggerMode", c.aiTriggerMode);
     AppendFloat(o, "aiAimBlend", c.aiAimBlend);
     AppendFloat(o, "aiRecoilBlend", c.aiRecoilBlend);
     AppendFloat(o, "aiTriggerThreshold", c.aiTriggerThreshold);
@@ -368,6 +391,8 @@ std::string SerializeConfig(const OverlayConfig& c) {
     AppendInt(o, "aiComputeDevice", c.aiComputeDevice);
     AppendInt(o, "aiThreads", c.aiThreads);
     AppendInt(o, "miscSubTab", SanitizeMiscSubTab(c.miscSubTab));
+    AppendBool(o, "cfgAutosave", c.cfgAutosave);
+    AppendBool(o, "uiToasts", c.uiToasts);
     return o;
 }
 
@@ -609,16 +634,16 @@ bool ParseConfigText(const std::string& text, OverlayConfig& out, std::string* e
     r.Bool("espWeaponName", nc.espWeaponName);
     r.Col("espWeaponWorldColor", nc.espWeaponWorldColor);
 
-    r.Bool("chamsEnabled", nc.chamsEnabled);
-    r.Col("chamsVisColor", nc.chamsVisColor);
-    r.Col("chamsOccColor", nc.chamsOccColor);
-    r.Int("chamsVisStyle", nc.chamsVisStyle);
-    r.Int("chamsOccStyle", nc.chamsOccStyle);
     r.Bool("matChamsEnabled", nc.matChamsEnabled);
     for (int g = 0; g < 6 && r.ok; ++g) {
         char k[64];
         auto& m = nc.matChams[g];
-        std::snprintf(k, sizeof(k), "matChams%d_material", g); r.Int(k, m.material);
+        int legacyMat = 0;
+        std::snprintf(k, sizeof(k), "matChams%d_material", g); r.Int(k, legacyMat);
+        m.visibleMaterial = legacyMat;
+        m.hiddenMaterial = legacyMat;
+        std::snprintf(k, sizeof(k), "matChams%d_visMat", g); r.Int(k, m.visibleMaterial);
+        std::snprintf(k, sizeof(k), "matChams%d_hidMat", g); r.Int(k, m.hiddenMaterial);
         std::snprintf(k, sizeof(k), "matChams%d_visEn", g); r.Bool(k, m.visibleEnabled);
         std::snprintf(k, sizeof(k), "matChams%d_visCol", g); r.Col(k, m.visibleColor);
         std::snprintf(k, sizeof(k), "matChams%d_hidEn", g); r.Bool(k, m.hiddenEnabled);
@@ -673,6 +698,11 @@ bool ParseConfigText(const std::string& text, OverlayConfig& out, std::string* e
     r.Bool("worldEspItemKits", nc.worldEspItemKits);
     r.Bool("worldEspItemNames", nc.worldEspItemNames);
     r.Bool("worldEspItemAmmo", nc.worldEspItemAmmo);
+    for (int i = 0; i < 5 && r.ok; ++i) {
+        char k[32];
+        std::snprintf(k, sizeof(k), "grenadeColor%d", i);
+        r.Col(k, nc.grenadeColors[i]);
+    }
 
     r.Bool("aimbotEnabled", nc.aimbotEnabled);
     r.Int("aimVariant", nc.aimVariant);
@@ -733,15 +763,18 @@ bool ParseConfigText(const std::string& text, OverlayConfig& out, std::string* e
 
     for (const auto& pk : pkeys) {
         char k[96];
+        std::snprintf(k, sizeof(k), "aim_%s_enabled", pk.key);      r.Bool(k, nc.aimWeapons[pk.id].enabled);
         std::snprintf(k, sizeof(k), "aim_%s_smooth", pk.key);       r.Float(k, nc.aimWeapons[pk.id].smooth);
         std::snprintf(k, sizeof(k), "aim_%s_fov", pk.key);          r.Float(k, nc.aimWeapons[pk.id].fov);
         std::snprintf(k, sizeof(k), "aim_%s_switch", pk.key);       r.Float(k, nc.aimWeapons[pk.id].targetSwitchDelay);
         std::snprintf(k, sizeof(k), "aim_%s_hitbox", pk.key);       r.Int(k, nc.aimWeapons[pk.id].hitboxMask);
+        std::snprintf(k, sizeof(k), "trig_%s_enabled", pk.key);     r.Bool(k, nc.triggerWeapons[pk.id].enabled);
         std::snprintf(k, sizeof(k), "trig_%s_useAim", pk.key);      r.Bool(k, nc.triggerWeapons[pk.id].useAim);
         std::snprintf(k, sizeof(k), "trig_%s_sticky", pk.key);      r.Bool(k, nc.triggerWeapons[pk.id].sticky);
         std::snprintf(k, sizeof(k), "trig_%s_delayBefore", pk.key); r.Float(k, nc.triggerWeapons[pk.id].delayBeforeMs);
         std::snprintf(k, sizeof(k), "trig_%s_delayAfter", pk.key);  r.Float(k, nc.triggerWeapons[pk.id].delayAfterMs);
         std::snprintf(k, sizeof(k), "trig_%s_sprayHold", pk.key);   r.Float(k, nc.triggerWeapons[pk.id].sprayHoldMs);
+        std::snprintf(k, sizeof(k), "rcs_%s_enabled", pk.key);      r.Bool(k, nc.rcsWeapons[pk.id].enabled);
         std::snprintf(k, sizeof(k), "rcs_%s_strengthX", pk.key);    r.Float(k, nc.rcsWeapons[pk.id].strengthX);
         std::snprintf(k, sizeof(k), "rcs_%s_strengthY", pk.key);    r.Float(k, nc.rcsWeapons[pk.id].strengthY);
         std::snprintf(k, sizeof(k), "rcs_%s_startBullet", pk.key);  r.Int(k, nc.rcsWeapons[pk.id].startBullet);
@@ -753,6 +786,8 @@ bool ParseConfigText(const std::string& text, OverlayConfig& out, std::string* e
     r.Bool("bhop", nc.bhop);
     r.Bool("autoStrafe", nc.autoStrafe);
     r.Bool("autoStop", nc.autoStop);
+    r.Bool("nullBinds", nc.nullBinds);
+    r.Bool("jumpBug", nc.jumpBug);
     r.Bool("radarHack", nc.radarHack);
     r.Bool("noFlash", nc.noFlash);
     r.Bool("obsBypass", nc.obsBypass);
@@ -770,16 +805,19 @@ bool ParseConfigText(const std::string& text, OverlayConfig& out, std::string* e
     r.Bind("bindNoFlash", nc.bindNoFlash);
     r.Bind("bindGrenadeTraj", nc.bindGrenadeTraj);
     r.Bind("bindSoundEsp", nc.bindSoundEsp);
+    for (int f = 0; f < static_cast<int>(FeatBind::Count) && r.ok; ++f) {
+        char k[48];
+        std::snprintf(k, sizeof(k), "bindFeat_%d", f);
+        r.Bind(k, nc.featBinds[f]);
+    }
 
     r.Bool("fxRain", nc.fxRain);
     r.Bool("fxSnow", nc.fxSnow);
     r.Bool("fxSparks", nc.fxSparks);
-    r.Bool("fxKillAnim", nc.fxKillAnim);
     r.Float("fxIntensity", nc.fxIntensity);
     r.Col("fxRainColor", nc.fxRainColor);
     r.Col("fxSnowColor", nc.fxSnowColor);
     r.Col("fxSparksColor", nc.fxSparksColor);
-    r.Col("fxKillColor", nc.fxKillColor);
 
     r.Bool("soundEsp", nc.soundEsp);
     r.Bool("soundEspChamsBurst", nc.soundEspChamsBurst);
@@ -805,6 +843,11 @@ bool ParseConfigText(const std::string& text, OverlayConfig& out, std::string* e
     r.Float("crosshairSize", nc.crosshairSize);
     r.Float("crosshairGap", nc.crosshairGap);
     r.Float("crosshairThick", nc.crosshairThick);
+    r.Bool("crosshairSniper", nc.crosshairSniper);
+    r.Bool("aimHumanize", nc.aimHumanize);
+    r.Float("aimReactionMs", nc.aimReactionMs);
+    r.Float("aimJitterDeg", nc.aimJitterDeg);
+    r.Float("aimReacquireMs", nc.aimReacquireMs);
     r.Bool("spectatorList", nc.spectatorList);
     r.Bool("grenadeTrajectory", nc.grenadeTrajectory);
 
@@ -839,6 +882,12 @@ bool ParseConfigText(const std::string& text, OverlayConfig& out, std::string* e
     r.Int("skinPreviewTeam", nc.skinPreviewTeam);
     r.Int("skinAgentCT", nc.skinAgentCT);
     r.Int("skinAgentT", nc.skinAgentT);
+    r.Int("skinKnifeType", nc.skinKnifeType);
+    r.Int("skinKnifeTypeT", nc.skinKnifeTypeT);
+    r.Int("skinKnifePaintT", nc.skinKnifePaintT);
+    r.Float("skinKnifeWearT", nc.skinKnifeWearT);
+    r.Int("skinKnifeSeedT", nc.skinKnifeSeedT);
+    r.Int("skinGloveType", nc.skinGloveType);
     for (int w = 0; w < Skins::kWeaponCount && r.ok; ++w) {
         char k[32];
         std::snprintf(k, sizeof(k), "skin_%d", w);
@@ -855,6 +904,7 @@ bool ParseConfigText(const std::string& text, OverlayConfig& out, std::string* e
     r.Bool("aiTriggerEnabled", nc.aiTriggerEnabled);
     r.Int("aiAimMode", nc.aiAimMode);
     r.Int("aiRecoilMode", nc.aiRecoilMode);
+    r.Int("aiTriggerMode", nc.aiTriggerMode);
     r.Float("aiAimBlend", nc.aiAimBlend);
     r.Float("aiRecoilBlend", nc.aiRecoilBlend);
     r.Float("aiTriggerThreshold", nc.aiTriggerThreshold);
@@ -883,6 +933,8 @@ bool ParseConfigText(const std::string& text, OverlayConfig& out, std::string* e
     r.Int("aiComputeDevice", nc.aiComputeDevice);
     r.Int("aiThreads", nc.aiThreads);
     r.Int("miscSubTab", nc.miscSubTab);
+    r.Bool("cfgAutosave", nc.cfgAutosave);
+    r.Bool("uiToasts", nc.uiToasts);
     // Optional legacy field (activeTab is UI-only and not serialized anymore).
     // Before schema 9 the index 5 meant Settings; it must not open Skins now.
     {
@@ -1051,14 +1103,28 @@ bool ParseConfigText(const std::string& text, OverlayConfig& out, std::string* e
     sanitizeBind(nc.bindNoFlash, 0);
     sanitizeBind(nc.bindGrenadeTraj, 0);
     sanitizeBind(nc.bindSoundEsp, 0);
+    for (int f = 0; f < static_cast<int>(FeatBind::Count); ++f)
+        sanitizeBind(nc.featBinds[f], 0);
     if (nc.activeTab < 0 || nc.activeTab > 6) nc.activeTab = 0;
     if (nc.visualSubTab < 0 || nc.visualSubTab > 4) nc.visualSubTab = 0;
     nc.skinPreviewTeam = (nc.skinPreviewTeam == Skins::kTeamT) ? Skins::kTeamT : Skins::kTeamCT;
+    {
+        if (nc.skinKnifeType != 0 && !Skins::IsSupportedKnifeType(nc.skinKnifeType))
+            nc.skinKnifeType = 0;
+        if (nc.skinKnifeTypeT != 0 && !Skins::IsSupportedKnifeType(nc.skinKnifeTypeT))
+            nc.skinKnifeTypeT = 0;
+        if (!Skins::IsSupportedGloveType(nc.skinGloveType))
+            nc.skinGloveType = 0;
+    }
+    // Removed/replaced legacy features are forced off on load.
+    nc.espWeaponWorld = false;
+    nc.fxKillAnim = false;
     nc.espBoxStyle = std::clamp(nc.espBoxStyle, 0, 3);
     nc.espTracerStyle = std::clamp(nc.espTracerStyle, 0, 1);
-    for (int g = 0; g < 6; ++g) nc.matChams[g].material = std::clamp(nc.matChams[g].material, 0, 3);
-    nc.chamsVisStyle = std::clamp(nc.chamsVisStyle, 0, 4);
-    nc.chamsOccStyle = std::clamp(nc.chamsOccStyle, 0, 4);
+    for (int g = 0; g < 6; ++g) {
+        nc.matChams[g].visibleMaterial = std::clamp(nc.matChams[g].visibleMaterial, 0, 3);
+        nc.matChams[g].hiddenMaterial = std::clamp(nc.matChams[g].hiddenMaterial, 0, 3);
+    }
     nc.flashMaxAlpha = std::clamp(nc.flashMaxAlpha, 0.f, 255.f);
     nc.killEffect = std::clamp(nc.killEffect, 0, 16);
     nc.killEffectGravity = std::clamp(nc.killEffectGravity, -1.f, 1.f);
@@ -1100,6 +1166,23 @@ bool ParseConfigText(const std::string& text, OverlayConfig& out, std::string* e
             nc.skinWear[w] = std::clamp(nc.skinWear[w], 0.0f, 1.0f);
             nc.skinSeed[w] = std::clamp(nc.skinSeed[w], 0, 1000);
         }
+        const Skins::WeaponInfo* kw = cat.WeaponByKey("knife");
+        const int knifeWeaponId = kw ? kw->id : 34;
+        nc.skinKnifePaintT = cat.SanitizePaintKit(knifeWeaponId, nc.skinKnifePaintT);
+        if (!std::isfinite(nc.skinKnifeWearT) || nc.skinKnifeWearT < 0.0f)
+            nc.skinKnifeWearT = 0.0f;
+        nc.skinKnifeWearT = std::clamp(nc.skinKnifeWearT, 0.0f, 1.0f);
+        nc.skinKnifeSeedT = std::clamp(nc.skinKnifeSeedT, 0, 1000);
+        const Skins::WeaponInfo* gw = cat.WeaponByKey("gloves");
+        const int gloveWeaponId = gw ? gw->id : 35;
+        if (gloveWeaponId >= 0 && gloveWeaponId < Skins::kWeaponCount) {
+            const int finish = nc.skinSelections[gloveWeaponId];
+            const int family = Skins::GloveTypeForSynthetic(finish);
+            if (family > 0) {
+                if (nc.skinGloveType == 0) nc.skinGloveType = family;
+                else if (nc.skinGloveType != family) nc.skinSelections[gloveWeaponId] = 0;
+            }
+        }
         if (nc.skinsWeaponSelected < 0 || nc.skinsWeaponSelected >= Skins::kWeaponCount)
             nc.skinsWeaponSelected = 0;
     }
@@ -1118,6 +1201,11 @@ bool ParseConfigText(const std::string& text, OverlayConfig& out, std::string* e
     nc.soundEspStagger = std::clamp(nc.soundEspStagger, 0.001f, 2.f);
     nc.espHealthPlacement = EspHealthLeft; // placement removed: position is dragged in preview
     nc.espHealthStyle = SanitizeHealthStyle(nc.espHealthStyle);
+    for (int i = 0; i < 5; ++i)
+        for (int c = 0; c < 4; ++c) {
+            if (!std::isfinite(nc.grenadeColors[i][c])) nc.grenadeColors[i][c] = 1.f;
+            nc.grenadeColors[i][c] = std::clamp(nc.grenadeColors[i][c], 0.f, 1.f);
+        }
     for (int p = 0; p < OverlayConfig::kWeaponCount; ++p) {
         auto& tw = nc.triggerWeapons[p];
         if (!std::isfinite(tw.sprayHoldMs)) tw.sprayHoldMs = 400.f;
@@ -1127,6 +1215,13 @@ bool ParseConfigText(const std::string& text, OverlayConfig& out, std::string* e
     // ---- AI runtime sanitization (section 10) ----
     nc.aiAimMode = std::clamp(nc.aiAimMode, 0, 2);
     nc.aiRecoilMode = std::clamp(nc.aiRecoilMode, 0, 2);
+    nc.aiTriggerMode = std::clamp(nc.aiTriggerMode, 0, 2);
+    if (!std::isfinite(nc.aimReactionMs)) nc.aimReactionMs = 90.f;
+    nc.aimReactionMs = std::clamp(nc.aimReactionMs, 0.f, 500.f);
+    if (!std::isfinite(nc.aimJitterDeg)) nc.aimJitterDeg = 0.04f;
+    nc.aimJitterDeg = std::clamp(nc.aimJitterDeg, 0.f, 1.f);
+    if (!std::isfinite(nc.aimReacquireMs)) nc.aimReacquireMs = 250.f;
+    nc.aimReacquireMs = std::clamp(nc.aimReacquireMs, 0.f, 1500.f);
     auto clamp01 = [](float& v, float defVal) {
         if (!std::isfinite(v)) v = defVal;
         v = std::clamp(v, 0.f, 1.f);

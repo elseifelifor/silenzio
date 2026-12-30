@@ -131,6 +131,58 @@ int main() {
         CHECK(out.skinSelections[fiveseven->id] == 0); // cross-weapon paint kit rejected
     }
 
+    // Glove/knife type helpers shared by runtime, GUI and config sanitizer.
+    CHECK(Skins::IsSupportedKnifeType(0));
+    CHECK(Skins::IsSupportedKnifeType(500));
+    CHECK(Skins::IsSupportedKnifeType(526));
+    CHECK(!Skins::IsSupportedKnifeType(42));
+    CHECK(!Skins::IsSupportedKnifeType(501));
+    CHECK(Skins::IsSupportedGloveType(0));
+    for (int t = 5030; t <= 5035; ++t) CHECK(Skins::IsSupportedGloveType(t));
+    CHECK(!Skins::IsSupportedGloveType(5027));
+    CHECK(!Skins::IsSupportedGloveType(5028));
+    CHECK(!Skins::IsSupportedGloveType(5036));
+    CHECK(Skins::GloveTypeForSynthetic(950) == 5030);
+    CHECK(Skins::GloveTypeForSynthetic(954) == 5034);
+    CHECK(Skins::GloveTypeForSynthetic(959) == 5031);
+    CHECK(Skins::GloveTypeForSynthetic(960) == 5033);
+    CHECK(Skins::GloveTypeForSynthetic(963) == 5032);
+    CHECK(Skins::GloveTypeForSynthetic(965) == 5035);
+    CHECK(Skins::GloveTypeForSynthetic(966) == 0);
+    CHECK(Skins::GloveTypeForSynthetic(0) == 0);
+
+    // Glove type/finish consistency: invalid model types reset, a synthetic
+    // finish infers its family, and a mismatched type clears the finish.
+    {
+        const Skins::WeaponInfo* gloves = cat.WeaponByKey("gloves");
+        CHECK(gloves != nullptr);
+        if (gloves) {
+            OverlayConfig badType{};
+            CHECK(ParseConfigText("cfgVersion 10\nskinGloveType 5028\n", badType, &err));
+            CHECK(badType.skinGloveType == 0);
+
+            char inferredBuf[128];
+            std::snprintf(inferredBuf, sizeof(inferredBuf),
+                          "cfgVersion 10\nskin_%d 950\n", gloves->id);
+            OverlayConfig inferred{};
+            CHECK(ParseConfigText(inferredBuf, inferred, &err));
+            CHECK(inferred.skinSelections[gloves->id] == 950);
+            CHECK(inferred.skinGloveType == 5030);
+
+            char matchBuf[160], mismatchBuf[160];
+            std::snprintf(matchBuf, sizeof(matchBuf),
+                          "cfgVersion 10\nskinGloveType 5030\nskin_%d 950\n", gloves->id);
+            std::snprintf(mismatchBuf, sizeof(mismatchBuf),
+                          "cfgVersion 10\nskinGloveType 5034\nskin_%d 950\n", gloves->id);
+            OverlayConfig match{};
+            CHECK(ParseConfigText(matchBuf, match, &err));
+            CHECK(match.skinGloveType == 5030 && match.skinSelections[gloves->id] == 950);
+            OverlayConfig mismatch{};
+            CHECK(ParseConfigText(mismatchBuf, mismatch, &err));
+            CHECK(mismatch.skinGloveType == 5034 && mismatch.skinSelections[gloves->id] == 0);
+        }
+    }
+
     std::printf(g_fail ? "skins_config_test: %d FAILED\n" : "skins_config_test: all passed\n", g_fail);
     return g_fail ? 1 : 0;
 }

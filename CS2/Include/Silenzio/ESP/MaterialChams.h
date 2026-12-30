@@ -40,7 +40,8 @@
 //   // each frame after EspSystem::Update:
 //   MatChams::Config mc;
 //   mc.master = wantMatChams;
-//   mc.enemy.material = MatChams::kMaterialFlat;
+//   mc.enemy.visibleMaterial = MatChams::kMaterialFlat;
+//   mc.enemy.hiddenMaterial  = MatChams::kMaterialFlat;
 //   mc.enemy.visible = { true, { 1.f, 0.3f, 0.45f, 1.f } };
 //   mc.enemy.hidden  = { true, { 0.65f, 0.3f, 1.f, 1.f } };
 //   std::vector<MatChams::Target> targets;
@@ -58,8 +59,8 @@
 //     creation failures are reported through Status() instead.
 //   * No dancer / Freecam hidden-player / KillEffect "-" report helpers; hidden bodies
 //     (SetHiddenBodies) are supported.
-//   * Behind-walls layers exist only for enemy, team, bomb and items (classes 1..4), and
-//     only for Flat and Glow, exactly like the reference (Hologram / Metallic mix badly).
+//   * Behind-walls layers exist for enemy, team, bomb and items (classes 1..4),
+//     for every material style. Local/hands/weapon only render the visible layer.
 
 #include <cstdint>
 #include <string>
@@ -96,9 +97,10 @@ struct Layer {
 };
 
 struct Group {
-    int   material  = kMaterialFlat; // MaterialStyle
-    Layer visible;                   // in sight
-    Layer hidden;                    // behind walls (enemy/team/bomb/items, Flat/Glow only)
+    int   visibleMaterial = kMaterialFlat; // MaterialStyle for the in-sight layer
+    int   hiddenMaterial  = kMaterialFlat; // MaterialStyle behind walls (separate style)
+    Layer visible;                         // in sight
+    Layer hidden;                          // behind walls (enemy/team/bomb/items only)
 };
 
 // Field order follows the requested API: six groups, then master.
@@ -110,6 +112,11 @@ struct Config {
     Group local;   // local agent, third-person weapons and first-person hands
     Group weapon;  // first-person weapon model
     bool  master = false;
+    // Transient Sound ESP "chams on step" behind-walls material. Independent of
+    // master: Target::soundBurst entries are rendered with this layer/colour.
+    bool  soundBurst = false;
+    int   soundBurstMaterial = kMaterialFlat;
+    float soundBurstColor[4] = { 0.25f, 0.85f, 1.00f, 0.95f };
 };
 
 struct Target {
@@ -118,6 +125,8 @@ struct Target {
     // Optional: currently spotted/visible. For non-layered groups (hidden off or
     // Hologram/Metallic) a visible target skips the behind-walls pass, like the reference.
     bool      visible   = false;
+    // Transient Sound ESP step highlight: draw the soundBurst layer through walls.
+    bool      soundBurst = false;
 };
 
 // True for styles that have a working behind-walls pass (Flat, Glow).

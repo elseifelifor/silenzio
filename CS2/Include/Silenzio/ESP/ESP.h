@@ -59,6 +59,7 @@ struct Player {
     float speed     = 0.f;
     bool  isMoving  = false;
     float stepPhase = 0.f;
+    bool  stepChams = false; // Sound ESP: recent audible step -> transient through-walls chams
     // optional ESP flags (read safely, default off)
     int   armor     = 0;       // 0..100
     bool  hasDefuser = false;  // defuse kit
@@ -109,11 +110,6 @@ struct EspConfig {
     float skelColor[4]  = { 1.f, 1.f, 1.f, 1.f };
     float nameColor[4]  = { 1.f, 1.f, 1.f, 1.f };
     float weaponColor[4]= { 0.85f, 0.85f, 0.90f, 1.f };
-    bool  showChams     = false;
-    float chamsColor[4] = { 0.2f, 0.9f, 0.45f, 1.f };
-    float chamsOccColor[4] = { 0.90f, 0.20f, 0.25f, 1.f };
-    int   chamsMode     = 0;  // vis style: 0 flat 1 shaded 2 wire 3 glow 4 metallic
-    int   chamsOccMode  = 0;  // occ style, same enum
     int   localTeam     = 0;
     // dropped weapons
     bool  showWeaponWorld = false;

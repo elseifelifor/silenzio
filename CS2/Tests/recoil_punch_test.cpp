@@ -7,6 +7,7 @@
 
 #include "Silenzio/Misc/PunchAt.h"
 #include "Silenzio/Combat/RecoilTracker.h"
+#include "Silenzio/Combat/RecoilPreview.h"
 
 using namespace Silenzio::Punch;
 using namespace Silenzio::RecoilTracking;
@@ -155,6 +156,34 @@ int main() {
         // Reset clears all state without producing output.
         t.Reset();
         CHECK(!t.tracking && t.lastShots == 0 && t.prevPitch == 0.f && t.prevYaw == 0.f);
+    }
+
+    // ---- Real CS2 recoil preview (no synthetic sine pattern) ----
+    {
+        using namespace Silenzio::RecoilPreview;
+        const BuildResult ak = Build(Silenzio::WeaponProfiles::kAk47, 0.f, 0.f, 1);
+        CHECK(ak.count == 30);
+        CHECK(ak.raw.count == 30 && ak.control.count == 30);
+        CHECK(Near(ak.raw.p[1].x, 0.108520f, 1e-4f));
+        CHECK(Near(ak.raw.p[1].y, 0.209980f, 1e-4f));
+        // Full compensation starting at bullet 1 leaves every compensated shot at 0.
+        const BuildResult full = Build(Silenzio::WeaponProfiles::kAk47, 1.f, 1.f, 1);
+        for (int i = 0; i < full.count; ++i) {
+            CHECK(Near(full.control.p[i].x, 0.f, 1e-5f));
+            CHECK(Near(full.control.p[i].y, 0.f, 1e-5f));
+        }
+        // Bullets before startBullet stay uncompensated; later deltas are scaled.
+        const BuildResult late = Build(Silenzio::WeaponProfiles::kAk47, 1.f, 1.f, 3);
+        CHECK(Near(late.control.p[0].y, late.raw.p[0].y, 1e-5f));
+        CHECK(Near(late.control.p[1].y, late.raw.p[1].y, 1e-5f));
+        CHECK(Near(late.control.p[2].y, late.raw.p[1].y, 1e-5f));
+        // Every selectable profile has a finite, non-empty real pattern.
+        for (int id = 0; id < Silenzio::WeaponProfiles::kProfileCount; ++id) {
+            const BuildResult r = Build(id, 0.5f, 0.5f, 1);
+            CHECK(r.count >= 1 && r.count <= 30);
+            CHECK(std::isfinite(r.raw.p[r.count - 1].x) &&
+                  std::isfinite(r.raw.p[r.count - 1].y));
+        }
     }
 
     std::printf(g_fail ? "recoil_punch_test: %d FAILED\n" : "recoil_punch_test: all passed\n", g_fail);

@@ -32,7 +32,9 @@ double s_ringStart[128][kRingPool];
 Vec3   s_ringPos[128][kRingPool];
 int    s_ringCount[128][kRingPool];
 int    s_ringHead[128]{};
+double s_lastStepTime[128]{};
 StepAccumulator s_stepAcc[128];
+constexpr double kSoundEspChamsBurstSec = 0.26;
 
 void SpawnStepEvent(int slot, double now, int rings, const Vec3& pos) {
     if (slot < 0 || slot >= 128) return;
@@ -42,12 +44,14 @@ void SpawnStepEvent(int slot, double now, int rings, const Vec3& pos) {
     s_ringPos[slot][idx] = pos;
     s_ringCount[slot][idx] = rings;
     s_ringHead[slot] = (s_ringHead[slot] + 1) % kRingPool;
+    s_lastStepTime[slot] = now;
 }
 
 void ResetSoundEspState() {
     for (int s = 0; s < 128; ++s) {
         for (int e = 0; e < kRingPool; ++e) { s_ringStart[s][e] = 0.0; s_ringCount[s][e] = 1; }
         s_stepAcc[s] = {};
+        s_lastStepTime[s] = 0.0;
     }
 }
 
@@ -182,25 +186,26 @@ void EspSystem::ProjectToScreen(int W, int H) {
         p.projected = false;
         if (!p.valid) continue;
 
-        bool haveBounds = false;
-        float minX = 0.f, maxX = 0.f, minY = 0.f, maxY = 0.f;
-        auto includePoint = [&](float x, float y) {
-            if (!haveBounds) {
-                minX = maxX = x;
-                minY = maxY = y;
-                haveBounds = true;
-            } else {
-                if (x < minX) minX = x;
-                if (x > maxX) maxX = x;
-                if (y < minY) minY = y;
-                if (y > maxY) maxY = y;
-            }
+        // Project the skeleton for skeletal rendering, but reject bones that are
+        // implausibly far from the pawn origin (stale / partially updated pose).
+        const Vec3 origin = p.origin;
+        auto farFromOrigin = [&](const Vec3& b) {
+            const float dx = b.x - origin.x;
+            const float dy = b.y - origin.y;
+            const float dz = b.z - origin.z;
+            return !(dx * dx + dy * dy + dz * dz <= 160.f * 160.f);
         };
 
+        bool haveSkel = false;
+        float skelMinX = 0.f, skelMaxX = 0.f, skelMinY = 0.f, skelMaxY = 0.f;
         int projectedBones = 0;
         if (p.hasBones) {
             for (int bi = 0; bi < Player::kMaxBones; ++bi) {
                 if (!p.boneOk[bi]) continue;
+                if (farFromOrigin(p.boneW[bi])) {
+                    p.boneOk[bi] = false;
+                    continue;
+                }
                 const AimMath::ScreenPoint sp = AimMath::ProjectPoint(
                     vm, p.boneW[bi].x, p.boneW[bi].y, p.boneW[bi].z, W, H);
                 if (!sp.ok) {
@@ -210,49 +215,95 @@ void EspSystem::ProjectToScreen(int W, int H) {
                 }
                 p.boneSx[bi] = sp.x;
                 p.boneSy[bi] = sp.y;
-                includePoint(sp.x, sp.y);
+                if (!haveSkel) {
+                    skelMinX = skelMaxX = sp.x;
+                    skelMinY = skelMaxY = sp.y;
+                    haveSkel = true;
+                } else {
+                    if (sp.x < skelMinX) skelMinX = sp.x;
+                    if (sp.x > skelMaxX) skelMaxX = sp.x;
+                    if (sp.y < skelMinY) skelMinY = sp.y;
+                    if (sp.y > skelMaxY) skelMaxY = sp.y;
+                }
                 ++projectedBones;
             }
             if (projectedBones > 0) p.projected = true;
         }
 
-        // No usable skeleton projection: fall back to independent head/feet points.
-        // A partially visible target may have only one of them in front of the camera.
-        if (projectedBones == 0) {
-            Vec3 feet = p.origin;
-            Vec3 head = p.head;
-            if (p.hasBones && p.boneOk[4]) feet = p.boneW[4];
-            if (p.hasBones && p.boneOk[0]) head = p.boneW[0];
-            const AimMath::ScreenPoint fp = AimMath::ProjectPoint(
-                vm, feet.x, feet.y, feet.z, W, H);
-            const AimMath::ScreenPoint hp = AimMath::ProjectPoint(
-                vm, head.x, head.y, head.z, W, H);
-            if (fp.ok) includePoint(fp.x, fp.y);
-            if (hp.ok) includePoint(hp.x, hp.y);
-            if (!p.hasBones && hp.ok) p.projected = true;
-            if (fp.ok && !hp.ok) {
-                // Keep a sensible box when only the feet/ground point is visible.
-                minY -= 48.f;
-            } else if (hp.ok && !fp.ok) {
-                // Keep a sensible box when only the head point is visible (close/partial).
-                minY = hp.y - 12.f;
-                maxY = hp.y + 48.f;
-                minX -= 12.f;
-                maxX += 12.f;
-            }
+        // The box is derived from the feet (origin) and the head bone (as in the
+        // reference), never from the min/max of every projected limb bone: one
+        // stale/outlier bone or an extended arm used to stretch and shift it away
+        // from the real enemy position.
+        Vec3 feet = p.origin;
+        Vec3 head = p.head;
+        bool headBoneOk = p.hasBones && p.boneOk[0];
+        if (headBoneOk) {
+            const float dx = head.x - feet.x;
+            const float dy = head.y - feet.y;
+            const float dz = head.z - feet.z;
+            const float horiz2 = dx * dx + dy * dy;
+            // Player standing/crouching: head 35..100 units above the feet and
+            // within ~45 units horizontally. Anything else is a stale pose.
+            if (horiz2 > 45.f * 45.f || dz < 35.f || dz > 100.f)
+                headBoneOk = false;
+        }
+        if (!headBoneOk) {
+            head = { feet.x, feet.y, feet.z + 72.f };
         }
 
-        if (!haveBounds) continue;
+        const AimMath::ScreenPoint fp = AimMath::ProjectPoint(
+            vm, feet.x, feet.y, feet.z, W, H);
+        const AimMath::ScreenPoint hp = AimMath::ProjectPoint(
+            vm, head.x, head.y, head.z, W, H);
+        if (fp.ok || hp.ok) p.projected = true;
 
-        float bw = maxX - minX;
-        float bh = maxY - minY;
-        if (!(bw > 0.5f)) { bw = 2.f; minX -= 1.f; maxX += 1.f; }
-        if (!(bh > 0.5f)) { bh = 2.f; minY -= 1.f; maxY += 1.f; }
+        float minX = 0.f, maxX = 0.f, minY = 0.f, maxY = 0.f;
+        bool haveBox = false;
+        if (fp.ok && hp.ok) {
+            const float height = std::max(6.f, fp.y - hp.y);
+            const float width = std::max(4.f, height / 2.4f);
+            const float centerX = (fp.x + hp.x) * 0.5f;
+            minX = centerX - width * 0.5f;
+            maxX = centerX + width * 0.5f;
+            minY = hp.y - width * 0.25f;
+            maxY = fp.y;
+            haveBox = true;
+        } else if (fp.ok || hp.ok) {
+            // Partially visible target (one point behind the near plane): build a
+            // modest box from the visible anchor instead of a huge rectangle.
+            const float height = 80.f;
+            const float width = height / 2.4f;
+            const float anchorX = fp.ok ? fp.x : hp.x;
+            const float anchorY = fp.ok ? fp.y : hp.y;
+            minX = anchorX - width * 0.5f;
+            maxX = anchorX + width * 0.5f;
+            if (fp.ok) {
+                maxY = anchorY;
+                minY = anchorY - height;
+            } else {
+                minY = anchorY - width * 0.25f;
+                maxY = anchorY + height;
+            }
+            haveBox = true;
+        } else if (haveSkel) {
+            // Head/feet behind the camera while some bones projected (very close):
+            // fall back to the projected skeleton bounds with a sane aspect.
+            minX = skelMinX; maxX = skelMaxX;
+            minY = skelMinY; maxY = skelMaxY;
+            haveBox = true;
+        }
+        if (!haveBox) continue;
 
-        minX -= bw * 0.18f + 4.f;
-        maxX += bw * 0.18f + 4.f;
-        minY -= bh * 0.10f + 4.f;
-        maxY += bh * 0.06f + 2.f;
+        if (!(maxX - minX > 0.5f)) {
+            const float cx = (minX + maxX) * 0.5f;
+            minX = cx - 2.f;
+            maxX = cx + 2.f;
+        }
+        if (!(maxY - minY > 0.5f)) {
+            const float cy = (minY + maxY) * 0.5f;
+            minY = cy - 2.f;
+            maxY = cy + 2.f;
+        }
 
         p.hx = (minX + maxX) * 0.5f;
         p.hy = minY;
@@ -552,6 +603,12 @@ void EspSystem::Update(const Memory::Process& proc,
             s_lastOrigin[slot][1] = pl.origin.y;
             s_lastOrigin[slot][2] = pl.origin.z;
             s_lastValid[slot] = true;
+        }
+        {
+            const int stepSlot = i & 127;
+            const double last = s_lastStepTime[stepSlot];
+            pl.stepChams = cfg.soundEsp && cfg.soundEspChamsBurst && last > 0.0 &&
+                           (nowT - last) <= kSoundEspChamsBurstSec;
         }
 
         // head + full skeleton (19 slots), one bone-array resolve per player

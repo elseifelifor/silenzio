@@ -54,10 +54,12 @@ constexpr size_t MAX_ENTRIES = 192;
 constexpr uintptr_t STUB = 0x1000;
 constexpr uint64_t MAGIC = 0x534D4148435441ADull;
 constexpr int OWNER_FIELDS = 8;
-constexpr int SLOT_COUNT = 14;
+constexpr int SLOT_COUNT = 15;
+constexpr int BURST_SLOT = 14;
 constexpr int MAX_MAKE = 4;
 constexpr uint32_t NO_HIDDEN = 0x100;
 constexpr uint32_t SKIP = 0x200;
+constexpr uint32_t SOUND_BURST = 0x400;
 
 // Stack layout of the DrawArray stub.
 constexpr int32_t ARGS = 0xC0;
@@ -111,7 +113,6 @@ constexpr uintptr_t kOffNodeChild = 0x40;        // CGameSceneNode
 constexpr uintptr_t kOffNodeNextSibling = 0x48;  // CGameSceneNode
 constexpr uintptr_t kOffNodeOwner = 0x30;        // CGameSceneNode -> CEntityInstance*
 constexpr uintptr_t kOffOwnerEntity = 0x520;     // C_BaseEntity
-constexpr uintptr_t kOffGunGameImmunity = 0x3508; // C_CSPlayerPawn
 
 int HexDigit(char c) {
     if (c >= '0' && c <= '9') return c - '0';
@@ -696,10 +697,11 @@ const Group& GroupOf(const Config& cfg, int kind) {
     }
 }
 
-// Only classes 1..4 have a behind-walls layer, and only for Flat/Glow.
+// Only classes 1..4 have a behind-walls layer (player/team/bomb/items); local
+// hands and the first-person weapon are never behind a wall from our view.
 bool HasHiddenClass(int kind, const Group& group) {
     if (kind < kClassEnemy || kind > kClassItems) return false;
-    return group.hidden.enabled && HasBehindWalls(group.material);
+    return group.hidden.enabled && HasBehindWalls(group.hiddenMaterial);
 }
 
 bool LayeredClass(int kind, const Group& group) {
@@ -708,6 +710,10 @@ bool LayeredClass(int kind, const Group& group) {
 
 bool WantedClass(int kind, const Group& group) {
     return group.visible.enabled || HasHiddenClass(kind, group);
+}
+
+bool SoundBurstWanted(const Config& cfg) {
+    return cfg.soundBurst && HasBehindWalls(cfg.soundBurstMaterial);
 }
 
 bool AnyGroupWanted(const Config& cfg) {
@@ -747,14 +753,19 @@ private:
     }
 
     static bool SameGroup(const Group& a, const Group& b) {
-        return a.material == b.material &&
+        return a.visibleMaterial == b.visibleMaterial &&
+               a.hiddenMaterial == b.hiddenMaterial &&
                SameLayer(a.visible, b.visible) &&
                SameLayer(a.hidden, b.hidden);
     }
 
     static bool SameConfig(const Config& a, const Config& b) {
-        return a.master == b.master &&
-               SameGroup(a.enemy, b.enemy) &&
+        if (a.master != b.master || a.soundBurst != b.soundBurst ||
+            a.soundBurstMaterial != b.soundBurstMaterial)
+            return false;
+        for (int i = 0; i < 4; ++i)
+            if (a.soundBurstColor[i] != b.soundBurstColor[i]) return false;
+        return SameGroup(a.enemy, b.enemy) &&
                SameGroup(a.team, b.team) &&
                SameGroup(a.bomb, b.bomb) &&
                SameGroup(a.items, b.items) &&
@@ -769,7 +780,8 @@ private:
         for (size_t i = 0; i < a.targets.size(); ++i) {
             const Target& x = a.targets[i];
             const Target& y = b.targets[i];
-            if (x.entity != y.entity || x.groupClass != y.groupClass || x.visible != y.visible)
+            if (x.entity != y.entity || x.groupClass != y.groupClass ||
+                x.visible != y.visible || x.soundBurst != y.soundBurst)
                 return false;
         }
         return true;
@@ -842,6 +854,7 @@ private:
     int generation_ = 0;
     int failures_ = 0;
     std::chrono::steady_clock::time_point calibrateSince_{};
+    std::chrono::steady_clock::time_point nextMaterialTry_{};
     bool calibrateTold_ = false;
     MainThread mainThread_;
 };
@@ -1023,6 +1036,7 @@ void Impl::ResetForInit() {
     generation_ = 0;
     failures_ = 0;
     calibrateSince_ = std::chrono::steady_clock::time_point{};
+    nextMaterialTry_ = std::chrono::steady_clock::time_point{};
     calibrateTold_ = false;
     mainThread_.Reset();
 }
@@ -1063,6 +1077,7 @@ void Impl::StopWorkerAndRestore() {
     generation_ = 0;
     failures_ = 0;
     calibrateSince_ = std::chrono::steady_clock::time_point{};
+    nextMaterialTry_ = std::chrono::steady_clock::time_point{};
     calibrateTold_ = false;
 
     hookInstalled_.store(false);
@@ -1308,7 +1323,8 @@ void Impl::Tick(const Snapshot& snap) {
     const bool fresh = snap.updatedAt.time_since_epoch().count() != 0 &&
                        now - snap.updatedAt <= STALE_UPDATE;
     bool bodies = !snap.hiddenBodies.empty();
-    const bool wanted = fresh && snap.cfg.master && (AnyGroupWanted(snap.cfg) || bodies);
+    const bool normalWanted = snap.cfg.master && (AnyGroupWanted(snap.cfg) || bodies);
+    const bool wanted = fresh && (normalWanted || SoundBurstWanted(snap.cfg));
     (void)bodies;
 
     if (!hookInstalled_.load()) {
@@ -1342,9 +1358,15 @@ void Impl::Tick(const Snapshot& snap) {
         return;
     }
 
+    if (failures_ >= MAX_FAILURES && now >= nextMaterialTry_) {
+        failures_ = 0;
+        SetStatus("");
+    }
     if (failures_ < MAX_FAILURES && !UpdateMaterials(snap)) {
-        if (++failures_ >= MAX_FAILURES)
+        if (++failures_ >= MAX_FAILURES) {
+            nextMaterialTry_ = now + std::chrono::seconds(5);
             SetStatus("the game did not make the materials");
+        }
     }
 
     const uintptr_t entityList = ResolveEffectiveEntityList(snap);
@@ -1495,12 +1517,28 @@ bool Impl::Install() {
     c.put({ 0x41, 0xFF, 0xC5 });
     c.back({ 0xE9 }, check);
 
-    auto slots = [&]() {
-        c.put({ 0x83, 0xE0, 0x07 });
-        c.put({ 0x4C, 0x8B, 0xD0 });
-        c.put({ 0x49, 0xC1, 0xE2, 0x04 });
-        c.put({ 0x4D, 0x03, 0xD4 });
-        c.put({ 0x49, 0x83, 0xC2, static_cast<uint8_t>(DATA_MATERIALS - 0x10) });
+    auto slots = [&](bool hiddenPass) {
+        auto normalSlots = [&]() {
+            c.put({ 0x83, 0xE0, 0x07 });
+            c.put({ 0x4C, 0x8B, 0xD0 });
+            c.put({ 0x49, 0xC1, 0xE2, 0x04 });
+            c.put({ 0x4D, 0x03, 0xD4 });
+            c.put({ 0x49, 0x83, 0xC2, static_cast<uint8_t>(DATA_MATERIALS - 0x10) });
+        };
+        if (!hiddenPass) {
+            normalSlots();
+            return;
+        }
+        // Hidden pass: targets flagged SOUND_BURST use the dedicated behind-walls
+        // material slot (r10 + 8 = slot BURST_SLOT); all other classes are unchanged.
+        c.put({ 0xA9 }); c.put32(SOUND_BURST); // test eax, SOUND_BURST
+        const size_t notBurst = c.jump({ 0x0F, 0x84 });
+        c.put({ 0x4D, 0x8D, 0x94, 0x24 });
+        c.put32(DATA_MATERIALS + (BURST_SLOT - 1) * 8);
+        const size_t done = c.jump({ 0xE9 });
+        c.land(notBurst);
+        normalSlots();
+        c.land(done);
     };
     auto draw_with = [&]() {
         c.put({ 0x49, 0x8B, 0x56, kMeshMaterial });
@@ -1522,7 +1560,7 @@ bool Impl::Install() {
     const size_t hidden_none = c.jump({ 0x0F, 0x84 });
     c.put({ 0xA9 }); c.put32(NO_HIDDEN);
     const size_t hidden_seen = c.jump({ 0x0F, 0x85 });
-    slots();
+    slots(true);
     c.put({ 0x49, 0x8B, 0x42, 0x08 });
     c.put({ 0x48, 0x85, 0xC0 });
     const size_t hidden_off = c.jump({ 0x0F, 0x84 });
@@ -1544,7 +1582,7 @@ bool Impl::Install() {
     const size_t visible_none = c.jump({ 0x0F, 0x84 });
     c.put({ 0xA9 }); c.put32(SKIP);
     const size_t visible_skip = c.jump({ 0x0F, 0x85 });
-    slots();
+    slots(false);
     c.put({ 0x49, 0x8B, 0x02 });
     c.put({ 0x48, 0x85, 0xC0 });
     const size_t visible_off = c.jump({ 0x0F, 0x84 });
@@ -1612,11 +1650,13 @@ bool Impl::UpdateMaterials(const Snapshot& snap) {
     std::array<std::string, SLOT_COUNT> wanted{};
     auto layer = [&](int slot, int kind, bool hidden, bool firstPerson) {
         if (slot < 0 || slot >= SLOT_COUNT) return;
+        if (!snap.cfg.master) return;
         const Group& group = GroupOf(snap.cfg, kind);
         const Layer& from = hidden ? group.hidden : group.visible;
         const bool on = hidden ? HasHiddenClass(kind, group) : from.enabled;
         if (!on) return;
-        wanted[slot] = MaterialText(group.material, hidden, LayeredClass(kind, group),
+        const int style = hidden ? group.hiddenMaterial : group.visibleMaterial;
+        wanted[slot] = MaterialText(style, hidden, LayeredClass(kind, group),
                                     from.color[0], from.color[1], from.color[2], from.color[3],
                                     firstPerson);
     };
@@ -1628,6 +1668,11 @@ bool Impl::UpdateMaterials(const Snapshot& snap) {
         layer(visibleSlot, kind, false, firstPerson);
         if (HasHiddenClass(kind, group))
             layer(visibleSlot + 1, kind, true, false);
+    }
+    if (SoundBurstWanted(snap.cfg)) {
+        const float* c = snap.cfg.soundBurstColor;
+        wanted[BURST_SLOT] = MaterialText(snap.cfg.soundBurstMaterial, true, true,
+                                          c[0], c[1], c[2], c[3], false);
     }
 
     const auto now = std::chrono::steady_clock::now();
@@ -1865,30 +1910,32 @@ void Impl::WriteTargets(const Snapshot& snap, uintptr_t entityList) {
     for (const uintptr_t pawn : snap.hiddenBodies)
         add(pawn, static_cast<uint64_t>(SKIP | NO_HIDDEN));
 
+    // Weapons held/worn by targets are added after every primary target so a
+    // crowded inventory can never push a player out of the table.
+    std::vector<std::pair<uintptr_t, uint64_t>> pendingWeapons;
+
     for (const auto& target : snap.targets) {
         if (!target.entity || count >= MAX_ENTRIES) continue;
         int kind = target.groupClass;
         if (kind < kClassEnemy || kind > kClassHands) kind = kClassEnemy;
         const Group& group = GroupOf(cfg, kind);
         const bool localTarget = (kind == kClassLocal);
-        const bool wantedKind = WantedClass(kind, group);
-        const bool wantHands = localTarget && WantedClass(kClassHands, GroupOf(cfg, kClassHands));
-        const bool wantWeapon = localTarget && WantedClass(kClassWeapon, GroupOf(cfg, kClassWeapon));
-        if (!wantedKind && !(localTarget && wantWeapon)) continue;
+        const bool normalOn = cfg.master;
+        const bool wantedKind = normalOn && WantedClass(kind, group);
+        const bool wantBurst = target.soundBurst && SoundBurstWanted(cfg);
+        const bool wantHands = normalOn && localTarget && WantedClass(kClassHands, GroupOf(cfg, kClassHands));
+        const bool wantWeapon = normalOn && localTarget && WantedClass(kClassWeapon, GroupOf(cfg, kClassWeapon));
+        if (!wantedKind && !wantBurst && !(localTarget && wantWeapon)) continue;
 
-        if (wantedKind) {
-            if (kind == kClassEnemy || kind == kClassTeam) {
-                uint8_t immunity = 0;
-                if (proc.Read(target.entity + kOffGunGameImmunity, immunity) && immunity)
-                    continue;
-            }
-            const bool noHidden = target.visible && !LayeredClass(kind, group);
-            const uint64_t tableKind = static_cast<uint64_t>(kind) |
-                                       (noHidden ? NO_HIDDEN : 0);
+        if (wantedKind || wantBurst) {
+            const bool noHidden = target.visible && !LayeredClass(kind, group) && !wantBurst;
+            const uint64_t normalKind = static_cast<uint64_t>(kind) |
+                                        (noHidden ? NO_HIDDEN : 0);
+            const uint64_t tableKind = normalKind | (wantBurst ? SOUND_BURST : 0);
             add(target.entity, tableKind);
-            if (kind == kClassEnemy || kind == kClassTeam || kind == kClassLocal) {
+            if (wantedKind && (kind == kClassEnemy || kind == kClassTeam || kind == kClassLocal)) {
                 for (const uintptr_t weapon : weapons_of(target.entity))
-                    add(weapon, tableKind);
+                    pendingWeapons.emplace_back(weapon, normalKind);
             }
         }
 
@@ -1941,6 +1988,11 @@ void Impl::WriteTargets(const Snapshot& snap, uintptr_t entityList) {
                 }
             }
         }
+    }
+
+    for (const auto& pw : pendingWeapons) {
+        if (count >= MAX_ENTRIES) break;
+        add(pw.first, pw.second);
     }
 
     if (!table.empty())
@@ -2042,7 +2094,9 @@ Impl& Instance() {
 // Public API
 // ---------------------------------------------------------------------------
 bool HasBehindWalls(int material) {
-    return material == kMaterialFlat || material == kMaterialGlow;
+    // Every material text has a behind-walls variant (F_DISABLE_Z_BUFFERING),
+    // so the hidden layer works for all four styles.
+    return material >= kMaterialFlat && material < kMaterialCount;
 }
 
 bool Init(const Memory::Process& proc, uintptr_t clientBase) {

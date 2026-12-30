@@ -388,6 +388,34 @@ private:
 
 } // namespace
 
+bool IsSupportedKnifeType(int defIndex) {
+    if (defIndex == 0) return true; // automatic
+    static const int kTypes[] = {
+        500, 503, 505, 506, 507, 508, 509, 512, 514, 515, 516, 517, 518,
+        519, 520, 521, 522, 523, 525, 526
+    };
+    for (const int t : kTypes)
+        if (t == defIndex) return true;
+    return false;
+}
+
+bool IsSupportedGloveType(int defIndex) {
+    if (defIndex == 0) return true;
+    return defIndex >= 5030 && defIndex <= 5035;
+}
+
+int GloveTypeForSynthetic(int syntheticId) {
+    switch (syntheticId) {
+    case 950: case 951: case 952: case 953: return 5030; // Sport
+    case 954: case 955: case 956: return 5034;           // Specialist
+    case 957: case 958: case 959: return 5031;           // Driver
+    case 960: case 961: case 962: return 5033;           // Moto
+    case 963: case 964: return 5032;                     // Hand Wraps
+    case 965: return 5035;                               // Hydra
+    default: return 0;
+    }
+}
+
 bool ParseHexColor(const std::string& hex, float out[3]) {
     if (hex.size() != 7 || hex[0] != '#') return false;
     int v[6];

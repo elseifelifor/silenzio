@@ -36,15 +36,16 @@ int main() {
         for (const auto& x : r) {
             const Entry& e = kEntries[x.entry];
             if ((std::strcmp(e.id, "world_crosshair") == 0 || std::strcmp(e.id, "world_hitmarker") == 0) &&
-                e.tab == 1 && e.subTab == 3)
+                e.tab == 1 && e.subTab == 4)
                 found = true;
         }
         CHECK(found);
     }
-    // Crosshair and hitmarker must not route to HUD anymore.
+    // Crosshair and hitmarker were moved from World to HUD (Visual -> HUD).
     for (const auto& x : Query("прицел", 12)) {
         const Entry& e = kEntries[x.entry];
-        CHECK(!(e.subTab == 4));
+        if (std::strcmp(e.id, "world_crosshair") == 0)
+            CHECK(e.subTab == 4);
     }
 
     // Typo tolerance: one missing/swapped char.

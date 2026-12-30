@@ -28,10 +28,10 @@ const FeatureInfo kFeatures[] = {
       "Box, skeleton, health and labels over the enemy model.",
       &OverlayConfig::espEnabled, ActorObj, 0.55f, 0.12f, 5.2f, 0.90f, 3.0f },
 
-    { FeatureChams, GroupVisual, "Chams", "Chams",
-      "Заливка модели видимым и «сквозь стены» цветом в выбранном стиле.",
-      "Model fill in the visible and through-walls colour and style.",
-      &OverlayConfig::chamsEnabled, ActorObj, 0.55f, 0.12f, 5.2f, 0.90f, 3.0f },
+    { FeatureChams, GroupVisual, "Material Chams", "Material Chams",
+      "Нативные материалы CS2: видимый слой и слой за стенами настраиваются отдельно для каждой цели.",
+      "Native CS2 materials: visible and behind-walls layers per target.",
+      &OverlayConfig::matChamsEnabled, ActorObj, 0.55f, 0.12f, 5.2f, 0.90f, 3.0f },
 
     { FeatureSoundEsp, GroupVisual, "Sound ESP", "Sound ESP",
       "Модель шагает на месте, от ступней расходятся кольца шагов.",

@@ -12,6 +12,11 @@
 namespace Silenzio {
 namespace TriggerMachine {
 
+// Set while Triggerbot itself holds the injected fire button. Letting the
+// aimbot's recoil control know about it keeps RCS working for Triggerbot
+// sprays without depending on GetAsyncKeyState seeing injected mouse input.
+inline bool g_mouseDownInjected = false;
+
 enum class MachineState : int {
     Idle = 0,
     Acquiring,

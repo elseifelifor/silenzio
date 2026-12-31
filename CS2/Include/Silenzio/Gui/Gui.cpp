@@ -5919,6 +5919,9 @@ void Renderer::DrawTabSkins(bool ru) {
     // ================= DETAIL PAGE: all skins of the selected weapon =================
     if (skinDetailOpen && catOk && wsel) {
         SearchAnchor("skins_skinlist");
+        // The whole detail page scrolls as one region so the skin grid is
+        // reachable with the mouse wheel even when the preview takes height.
+        ImGui::BeginChild("##skins_detail_scroll", ImVec2(0, 0), false);
         ImDrawList* dl = ImGui::GetWindowDrawList();
         const float availX = ImGui::GetContentRegionAvail().x;
         const float availY = ImGui::GetContentRegionAvail().y;
@@ -6054,7 +6057,12 @@ void Renderer::DrawTabSkins(bool ru) {
                                    backMin.y + (backMax.y - backMin.y - bs.y) * 0.5f),
                             IM_COL32(255, 255, 255, 255), backText);
             }
-            if (backClicked) { skinDetailOpen = false; skinTypeStage = false; return; }
+            if (backClicked) {
+                skinDetailOpen = false;
+                skinTypeStage = false;
+                ImGui::EndChild();
+                return;
+            }
             ImGui::Dummy(ImVec2(availX, 4.f * gs));
             ImGui::Spacing();
 
@@ -6144,6 +6152,7 @@ void Renderer::DrawTabSkins(bool ru) {
                 }
             }
             ImGui::EndChild();
+            ImGui::EndChild();
             return;
         }
 
@@ -6195,6 +6204,7 @@ void Renderer::DrawTabSkins(bool ru) {
         }
         if (backClicked) {
             skinDetailOpen = false;
+            ImGui::EndChild();
             return;
         }
         ImGui::Dummy(ImVec2(availX, 4.f * gs));
@@ -6219,6 +6229,7 @@ void Renderer::DrawTabSkins(bool ru) {
             ImGui::SameLine(0.f, 8.f * gs);
             if (ImGui::Button(T("Сменить тип", "Change type"), ImVec2(120.f * gs, 0))) {
                 skinTypeStage = true;
+                ImGui::EndChild();
                 return;
             }
         }
@@ -6424,7 +6435,6 @@ void Renderer::DrawTabSkins(bool ru) {
                     return std::string(an) < std::string(bn);
                 });
             }
-            ImGui::BeginChild("##skins_detail_grid", ImVec2(0, 0), false);
             const float innerW = ImGui::GetContentRegionAvail().x;
             const float cardGap = 6.f;
             const float minCardW = 92.f * gs;
@@ -6527,8 +6537,9 @@ void Renderer::DrawTabSkins(bool ru) {
             }
             if (items.empty())
                 TextDimWrapped(T("Ничего не найдено", "No matches"));
-            ImGui::EndChild();
+            ImGui::Dummy(ImVec2(0.f, 6.f * gs));
         }
+        ImGui::EndChild();
         return;
     }
 

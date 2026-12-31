@@ -31,10 +31,14 @@ constexpr uintptr_t m_bInitialized        = 0x1E8;  // bool
 constexpr uintptr_t m_nSubclassID         = 0x380;  // CUtlStringToken on C_BaseEntity
 
 // ---- C_CSPlayerPawn glove / arms fields ---------------------------------------
-constexpr uintptr_t m_EconGloves          = 0x1770; // C_EconItemView
-constexpr uintptr_t m_bNeedToReApplyGloves= 0x176D; // bool
-constexpr uintptr_t m_hHudModelArms       = 0x1DA8; // CHandle<C_CS2HudModelArms>
-constexpr uintptr_t gloveHelper           = 0x15F8; // default; signature overrides
+// C_CSPlayerPawn glove layout from cs2-dumper 2026-11-24 (client_dll.hpp):
+// m_bNeedToReApplyGloves=0x179D, m_EconGloves=0x17A0, m_hHudModelArms=0x1DD8.
+// (The 2026-10-31 values 0x176D/0x1770/0x1DA8 were stale and made glove
+// writes land in the wrong pawn memory.)
+constexpr uintptr_t m_EconGloves          = 0x17A0; // C_EconItemView
+constexpr uintptr_t m_bNeedToReApplyGloves= 0x179D; // bool
+constexpr uintptr_t m_hHudModelArms       = 0x1DD8; // CHandle<C_CS2HudModelArms>
+constexpr uintptr_t gloveHelper           = 0x1628; // fallback; signature overrides
 
 // ---- scene node / model state -------------------------------------------------
 constexpr uintptr_t m_MeshGroupMask       = 0x208;  // uint64 in CModelState

@@ -52,6 +52,7 @@ inline std::mt19937& Rng() {
 }
 
 inline void Fire(bool down) {
+    Silenzio::TriggerMachine::g_mouseDownInjected = down;
     INPUT inp{};
     inp.type = INPUT_MOUSE;
     inp.mi.dwFlags = down ? MOUSEEVENTF_LEFTDOWN : MOUSEEVENTF_LEFTUP;

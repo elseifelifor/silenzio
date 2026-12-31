@@ -44,6 +44,7 @@
 #include "Nn/PolicyRuntime.h"
 #include "Combat/AiSafety.h"
 #include "Combat/AimAssist.h"
+#include "Combat/TriggerMachine.h"
 
 namespace Aimbot {
 
@@ -63,6 +64,11 @@ inline uint32_t g_rcsErrSeed = 0x51A3C0DEu;
 inline uint32_t g_rcsErrFrame = 0u;
 inline float    g_rcsErrTime = 0.f;
 inline int      g_rcsPrevShots = 0;
+// Fire-hold gate: RCS only engages on a held spray (actual fire button held,
+// at least two shots fired during that hold), never on a single click/tap.
+inline float    g_rcsHoldTime = 0.f;
+inline bool     g_rcsHoldPrev = false;
+inline int      g_rcsHoldStartShots = 0;
 
 // Last mouse counts emitted (our output), fed to the NN feature vector next frame.
 inline int g_lastMouseX = 0;
@@ -101,6 +107,9 @@ inline void Reset() {
     g_rcsErrFrame = 0u;
     g_rcsErrTime = 0.f;
     g_rcsPrevShots = 0;
+    g_rcsHoldTime = 0.f;
+    g_rcsHoldPrev = false;
+    g_rcsHoldStartShots = 0;
     g_lastMouseX = g_lastMouseY = 0;
     g_gate.Reset();
     g_maskUnavailable = false;
@@ -752,6 +761,38 @@ inline void Run(const Silenzio::EspSystem& esp,
                 aimDegY += r2 * 2.f * cfg.aimJitterDeg;
             }
         }
+    }
+
+    // Recoil control engages only while fire is actually held (human LMB or a
+    // Triggerbot spray), and only after at least two shots during that hold.
+    // A single click/tap never gets compensation.
+    if (rcs.enabled) {
+        const bool lmbHeld = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
+        const bool fireHeld = lmbHeld || Silenzio::TriggerMachine::g_mouseDownInjected;
+        const float rdt = std::clamp(dt, 0.f, 0.1f);
+        int shotsNow = 0;
+        if (esp.LocalPawn())
+            shotsNow = proc.Read<int>(esp.LocalPawn() + Silenzio::off::m_iShotsFired);
+        if (!fireHeld) {
+            g_rcsHoldTime = 0.f;
+            g_rcsHoldPrev = false;
+            g_rcsHoldStartShots = 0;
+        } else {
+            if (!g_rcsHoldPrev) {
+                g_rcsHoldPrev = true;
+                g_rcsHoldTime = 0.f;
+                // A fresh spray usually starts with shots reset to 0 or already
+                // at 1 by the time this frame sees the press.
+                g_rcsHoldStartShots = (shotsNow <= 1) ? 0 : shotsNow;
+            } else {
+                g_rcsHoldTime += rdt;
+                if (shotsNow < g_rcsHoldStartShots) g_rcsHoldStartShots = 0;
+            }
+        }
+        const int shotsDuringHold =
+            (fireHeld && shotsNow >= g_rcsHoldStartShots) ? (shotsNow - g_rcsHoldStartShots) : 0;
+        if (g_rcsHoldTime < 0.10f || shotsDuringHold < 2)
+            rcs.enabled = false;
     }
 
     float rcsX = 0.f, rcsY = 0.f;

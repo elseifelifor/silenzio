@@ -6,6 +6,7 @@
 // and row-major view matrix. No process writes are performed anywhere.
 
 #include "Silenzio/ESP/WorldEsp.h"
+#include "Silenzio/Gui/UiIcons.h"
 #include "Silenzio/Misc/GameState.h"
 
 #include <algorithm>
@@ -13,6 +14,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <unordered_map>
 
 namespace Silenzio {
 namespace WorldEsp {
@@ -557,6 +559,77 @@ void DrawBombBox3D(ImDrawList* dl, const Matrix4x4& view, int W, int H, const Ve
         dl->AddLine(projected[a], projected[b], shadow, 2.8f);
         dl->AddLine(projected[a], projected[b], color, 1.4f);
     }
+}
+
+// Icon slug for a dropped item, matching the PNG assets in Resources/weapons.
+// Weapons get their own icon; other categories share one asset each.
+const char* ItemIconSlug(int category, int defIndex) {
+    if (category == 0) { // Weapon
+        static const struct { int def; const char* slug; } kTable[] = {
+            { 1, "deagle" }, { 2, "elite" }, { 3, "fiveseven" }, { 4, "glock" },
+            { 7, "ak47" }, { 8, "aug" }, { 9, "awp" }, { 10, "famas" },
+            { 11, "g3sg1" }, { 13, "galilar" }, { 14, "m249" }, { 16, "m4a1" },
+            { 17, "mac10" }, { 19, "p90" }, { 23, "mp5sd" }, { 24, "ump45" },
+            { 25, "xm1014" }, { 26, "bizon" }, { 27, "mag7" }, { 28, "negev" },
+            { 29, "sawedoff" }, { 30, "tec9" }, { 31, "zeus" }, { 32, "p2000" },
+            { 33, "mp7" }, { 34, "mp9" }, { 35, "nova" }, { 36, "p250" },
+            { 38, "scar20" }, { 39, "sg556" }, { 40, "ssg08" }, { 61, "usp_silencer" },
+            { 63, "cz75a" }, { 64, "revolver" }, { 60, "m4a1_silencer" },
+        };
+        for (const auto& e : kTable)
+            if (e.def == defIndex) return e.slug;
+        // Knives: knife_<def>.png, generic knife.png otherwise.
+        if ((defIndex >= 500 && defIndex < 600) || defIndex == 42 || defIndex == 59)
+            return nullptr; // resolved as knife_<def> by the caller
+        return "knife";
+    }
+    if (category == 2) return "c4";
+    if (category == 3) return "defuser";
+    return "flashbang"; // utility placeholder
+}
+
+// Loads (and caches) a weapon PNG for the item ESP. Keyed by slug, same WIC
+// pipeline as the GUI icons but with an independent cache that never touches
+// the menu loader (WorldEsp lives longer than the GUI device).
+UiIcons::Texture* ItemIconTexture(ID3D11Device* device, const char* slug) {
+    if (!device || !slug || !slug[0]) return nullptr;
+    static std::unordered_map<std::string, UiIcons::Texture> s_cache;
+    auto it = s_cache.find(slug);
+    if (it != s_cache.end()) return it->second.srv ? &it->second : nullptr;
+    char rel[MAX_PATH];
+    std::snprintf(rel, sizeof(rel), "weapons\\%s.png", slug);
+    auto resolve = [&](char* out, size_t outSz) -> bool {
+        static const char* const kRels[] = {
+            "Resources\\%s", "..\\Resources\\%s", "CS2\\Resources\\%s",
+            "..\\CS2\\Resources\\%s", "%s"
+        };
+        char mod[MAX_PATH];
+        if (!GetModuleFileNameA(nullptr, mod, MAX_PATH)) return false;
+        char* slash = strrchr(mod, '\\');
+        if (!slash) slash = strrchr(mod, '/');
+        if (slash) *slash = 0;
+        for (const char* r : kRels) {
+            char relBuf[MAX_PATH];
+            std::snprintf(relBuf, sizeof(relBuf), r, rel);
+            std::snprintf(out, outSz, "%s\\%s", mod, relBuf);
+            FILE* f = fopen(out, "rb");
+            if (f) { fclose(f); return true; }
+        }
+        return false;
+    };
+    char path[MAX_PATH];
+    if (!resolve(path, sizeof(path))) {
+        s_cache.emplace(slug, UiIcons::Texture{});
+        return nullptr;
+    }
+    wchar_t wpath[MAX_PATH];
+    if (!MultiByteToWideChar(CP_UTF8, 0, path, -1, wpath, MAX_PATH)) return nullptr;
+    auto res = s_cache.emplace(slug, UiIcons::Texture{});
+    if (!UiIcons::LoadPngWic(device, wpath, res.first->second)) {
+        res.first->second = UiIcons::Texture{};
+        return nullptr;
+    }
+    return &res.first->second;
 }
 
 void DrawItemGlyph(ImDrawList* dl, ImVec2 c, float s, ItemCategory cat, int defIndex, ImU32 col) {
@@ -1154,22 +1227,56 @@ void System::Draw(ImDrawList* dl, int W, int H, const Matrix4x4& view, const Con
             const ImU32 bombCol = ColorFromFloats(cfg.bombColor, alpha);
 
             const bool isBomb = item.category == ItemCategory::Bomb;
+            const bool isWeapon = item.category == ItemCategory::Weapon;
             if (isBomb && cfg.bombBox) {
                 DrawBombBox3D(dl, view, W, H, item.pos, bombCol);
             } else if (cfg.itemBox) {
-                const float half = 6.f;
-                const ImVec2 a(std::floor(screen.x - half), std::floor(screen.y - half));
-                const ImVec2 b(std::floor(screen.x + half), std::floor(screen.y + half));
-                dl->AddRectFilled(a, b, IM_COL32(6, 8, 12, static_cast<int>(70.f * alpha + 0.5f)), 2.f);
-                dl->AddRect(a, b, catCol, 2.f, 1.4f);
+                // Box framing the icon itself (like the enemy ESP box): the
+                // weapon PNG inside a rounded rectangle, scaled by distance.
+                const float iconSize = cfg.itemIcons
+                    ? std::clamp(cfg.itemIconSize, 8.f, 48.f) : 0.f;
+                const float boxH = std::max(14.f, iconSize + 8.f);
+                const float boxW = boxH * (isWeapon ? 2.2f : 1.4f);
+                const float scale = maxDist > 0.f && item.distanceM > 0.f
+                    ? std::clamp(1.25f - item.distanceM / maxDist, 0.65f, 1.15f) : 1.f;
+                const ImVec2 a(std::floor(screen.x - boxW * 0.5f * scale),
+                               std::floor(screen.y - boxH * 0.5f * scale - 6.f));
+                const ImVec2 b(std::floor(screen.x + boxW * 0.5f * scale),
+                               std::floor(screen.y + boxH * 0.5f * scale - 6.f));
+                dl->AddRectFilled(a, b, IM_COL32(6, 8, 12, static_cast<int>(60.f * alpha + 0.5f)),
+                                  3.f * scale);
+                dl->AddRect(a, b, catCol, 3.f * scale, 0, 1.5f);
             }
 
             if (cfg.itemIcons) {
                 const float iconSize = std::clamp(cfg.itemIconSize, 8.f, 48.f);
-                const ImVec2 ic(std::floor(screen.x), std::floor(screen.y - 8.f - iconSize * 0.5f));
-                DrawItemGlyph(dl, ImVec2(ic.x + 1.f, ic.y + 1.f), iconSize, item.category,
-                              item.defIndex, IM_COL32(0, 0, 0, static_cast<int>(170.f * alpha + 0.5f)));
-                DrawItemGlyph(dl, ic, iconSize, item.category, item.defIndex, catCol);
+                ID3D11Device* dev = reinterpret_cast<ID3D11Device*>(cfg.device);
+                const char* slug = ItemIconSlug(static_cast<int>(item.category), item.defIndex);
+                char knifeSlug[24]{};
+                if (!slug && isWeapon) { // knife_<def>.png
+                    std::snprintf(knifeSlug, sizeof(knifeSlug), "knife_%d", item.defIndex);
+                    slug = knifeSlug;
+                }
+                UiIcons::Texture* tex = ItemIconTexture(dev, slug ? slug : "knife");
+                const ImVec2 ic(screen.x, screen.y - 8.f - iconSize * 0.5f);
+                if (tex && tex->srv) {
+                    // Fit the wide weapon sheet inside the icon box, tinted
+                    // towards white so the silhouette reads on any background.
+                    const float aspect = tex->aspect();
+                    const float ih = iconSize;
+                    const float iw = ih * aspect;
+                    const float tintAlpha = 0.88f * alpha;
+                    const ImU32 tint = IM_COL32(235, 238, 245,
+                        static_cast<int>(255.f * tintAlpha + 0.5f));
+                    dl->AddImage(reinterpret_cast<ImTextureID>(tex->srv),
+                                 ImVec2(ic.x - iw * 0.5f, ic.y - ih * 0.5f),
+                                 ImVec2(ic.x + iw * 0.5f, ic.y + ih * 0.5f),
+                                 ImVec2(0.f, 0.f), ImVec2(1.f, 1.f), tint);
+                } else {
+                    DrawItemGlyph(dl, ImVec2(ic.x + 1.f, ic.y + 1.f), iconSize, item.category,
+                                  item.defIndex, IM_COL32(0, 0, 0, static_cast<int>(170.f * alpha + 0.5f)));
+                    DrawItemGlyph(dl, ic, iconSize, item.category, item.defIndex, catCol);
+                }
             }
 
             char label[160]{};

@@ -1,12 +1,14 @@
-// Silenzio Loader — single-file Win32 + GDI+ launcher.
-// Build: see build_loader.bat (MinGW-w64 g++). GUI subsystem: no console window.
+// Silenzio Loader — native Win32 + Direct2D/DirectWrite (DirectComposition).
+// Rewritten after the burmalda loader: fluenta motion (Motion/Follow/Spring),
+// DPI-aware, composited per-monitor, single-instance mutex, game detection by
+// process name, Silenzio.exe lifetime owned by a kill-on-close job.
 //
-// Performance model: everything static (shadow, card, gradients, glows, static
-// text, footer, border) is rasterized once into a cached DIB. Every dynamic
-// element (logo, chips, buttons, labels, glows, particles) is a pre-rendered
-// DIB sprite composited per frame with GDI BitBlt / AlphaBlend only — there is
-// no GDI+ work and no text layout in the frame loop at all.
-// Frame pacing: 30 fps idle, 60 fps while interacting, paused when minimized.
+// Build (MinGW-w64): see build_loader.bat.
+//
+// Performance model: 120 fps while interacting, 30 fps idle; the whole UI is
+// drawn with D2D vector primitives each frame (cheap: one swapchain surface,
+// cached text layouts), presented through DirectComposition with per-frame
+// opacity animation of the window.
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -15,1517 +17,1135 @@
 #define NOMINMAX
 #endif
 
-#include <windows.h>
-#include <objidl.h>
-#include <propidl.h>
-#include <gdiplus.h>
+#include <Windows.h>
+#include <d2d1_1.h>
+#include <d3d11.h>
+#include <dxgi1_2.h>
+#include <dcomp.h>
+#include <dwrite.h>
 #include <tlhelp32.h>
-#include <timeapi.h>
+#include <wincodec.h>
+#include <wrl/client.h>
+#include <windowsx.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
-#include <cstdio>
-#include <cstdlib>
-#include <cstring>
 #include <cwchar>
+#include <filesystem>
+#include <functional>
 #include <map>
 #include <memory>
+#include <numbers>
 #include <string>
+#include <tuple>
+#include <utility>
 #include <vector>
 
-using namespace Gdiplus;
+using Microsoft::WRL::ComPtr;
+using Color = D2D1_COLOR_F;
 
 namespace {
 
-// ---------------------------------------------------------------------------
-// Layout (logical pixels, 96 DPI). The window is drawn into a layered buffer
-// with an extra transparent margin M for the soft outer shadow.
-// ---------------------------------------------------------------------------
-const float CW = 760.f;   // card width
-const float CH = 520.f;   // card height
-const float M  = 24.f;    // shadow margin
-const float WW = CW + 2.f * M;
-const float WH = CH + 2.f * M;
-const int   kSpritePadPx = 2; // anti-alias padding around every sprite
-
-const wchar_t* kWndClass = L"SilenzioLoaderWindow";
-const wchar_t* kWndTitle = L"Silenzio Loader";
-
-// ---------------------------------------------------------------------------
-// Small helpers
-// ---------------------------------------------------------------------------
-inline Color A(int a, int r, int g, int b) { return Color((BYTE)a, (BYTE)r, (BYTE)g, (BYTE)b); }
-
-inline Color MixC(const Color& x, const Color& y, float k) {
-    k = std::clamp(k, 0.f, 1.f);
-    return Color(
-        (BYTE)std::lround(x.GetA() + (y.GetA() - x.GetA()) * k),
-        (BYTE)std::lround(x.GetR() + (y.GetR() - x.GetR()) * k),
-        (BYTE)std::lround(x.GetG() + (y.GetG() - x.GetG()) * k),
-        (BYTE)std::lround(x.GetB() + (y.GetB() - x.GetB()) * k));
+inline Color rgb(unsigned value, float alpha = 1.0f) {
+    return D2D1::ColorF(value, alpha);
 }
 
-inline float EaseInOut(float x) {
-    x = std::clamp(x, 0.f, 1.f);
-    return x < 0.5f ? 2.f * x * x : 1.f - std::pow(-2.f * x + 2.f, 2.f) * 0.5f;
+namespace palette {
+inline const Color background = rgb(0x171719);
+inline const Color sidebar    = rgb(0x1e1e21);
+inline const Color group      = rgb(0x242427);
+inline const Color hover      = rgb(0x2d2d31);
+inline const Color line       = rgb(0x363639);
+inline const Color text       = rgb(0xf5f5f7);
+inline const Color secondary  = rgb(0xa1a1a8);
+inline const Color tertiary   = rgb(0x777780);
+inline const Color blue       = rgb(0x0a84ff);
+inline const Color green      = rgb(0x30d158);
+inline const Color red        = rgb(0xff453a);
+} // namespace palette
+
+// ---------------------------------------------------------------------------
+// Layout (logical px, 96 DPI). Same rounded "app card" proportions as the old
+// GDI+ loader but at burmalda's 440x460 size.
+// ---------------------------------------------------------------------------
+constexpr float kWidth  = 440.0f;
+constexpr float kHeight = 460.0f;
+constexpr float kRadius = 44.0f;
+
+constexpr wchar_t kWndClass[] = L"SilenzioLoaderSurface";
+constexpr wchar_t kOverlayClass[] = L"SilenzioOverlayClass";
+constexpr wchar_t kClientExe[] = L"cs2.exe";
+constexpr wchar_t kTargetExe[] = L"Silenzio.exe";
+constexpr wchar_t kTitle[] = L"Silenzio — loader";
+
+// ---------------------------------------------------------------------------
+// Motion primitives (from burmalda core.hpp).
+// ---------------------------------------------------------------------------
+struct Rect {
+    float x{}, y{}, w{}, h{};
+    bool contains(float px, float py) const {
+        return px >= x && py >= y && px < x + w && py < y + h;
+    }
+};
+
+inline float ease(float t) {
+    t = std::clamp(t, 0.0f, 1.0f);
+    return 1.0f - std::pow(1.0f - t, 3.0f);
 }
 
-double NowSec() {
-    using namespace std::chrono;
-    static const steady_clock::time_point start = steady_clock::now();
-    return duration<double>(steady_clock::now() - start).count();
-}
+class Motion {
+    float start_{}, target_{}, elapsed_{1.0f}, duration_{0.24f};
+public:
+    float value{};
+    explicit Motion(float initial = 0.0f)
+        : start_(initial), target_(initial), value(initial) {}
+    void to(float target, float duration = 0.24f) {
+        if (target == target_) return;
+        start_ = value;
+        target_ = target;
+        elapsed_ = 0.0f;
+        duration_ = std::max(duration, 0.001f);
+    }
+    void tick(float dt) {
+        elapsed_ = std::min(elapsed_ + std::max(dt, 0.0f), duration_);
+        value = start_ + (target_ - start_) * ease(elapsed_ / duration_);
+    }
+};
 
-void MakeRoundRect(GraphicsPath& p, float x, float y, float w, float h, float r) {
-    p.Reset();
-    r = std::min(r, std::min(w, h) * 0.5f);
-    const float d = r * 2.f;
-    p.AddArc(x, y, d, d, 180.f, 90.f);
-    p.AddArc(x + w - d, y, d, d, 270.f, 90.f);
-    p.AddArc(x + w - d, y + h - d, d, d, 0.f, 90.f);
-    p.AddArc(x, y + h - d, d, d, 90.f, 90.f);
-    p.CloseFigure();
-}
+class Follow {
+public:
+    float value{};
+    explicit Follow(float initial = 0.0f) : value(initial) {}
+    void tick(float target, float dt) {
+        value = target + (value - target) * std::exp(-32.0f * std::max(dt, 0.0f));
+        if (std::abs(value - target) < 0.0001f) value = target;
+    }
+};
 
-// Soft radial glow from stacked translucent ellipses (no 8-bit banding rings).
-void DrawGlow(Graphics& g, float cx, float cy, float rx, float ry, const Color& center, const Color& edge) {
-    (void)edge;
-    const int alpha = std::clamp((int)center.GetA(), 0, 255);
-    if (alpha <= 0) return;
-    const int N = 20;
-    const int step = std::max(1, (int)std::lround((float)alpha / (float)N));
-    for (int i = N; i >= 1; --i) {
-        const float k = (float)i / (float)N;
-        const float ex = rx * k, ey = ry * k;
-        SolidBrush b(A(step, center.GetR(), center.GetG(), center.GetB()));
-        g.FillEllipse(&b, cx - ex, cy - ey, ex * 2.f, ey * 2.f);
+class Spring {
+    float velocity_{};
+public:
+    float value{};
+    explicit Spring(float initial = 0) : value(initial) {}
+    void tick(float target, float dt) {
+        constexpr float frequency = 25.0f, damping = 0.72f;
+        constexpr float decay = frequency * damping;
+        const float angular = frequency * std::sqrt(1 - damping * damping);
+        dt = std::clamp(dt, 0.0f, 0.1f);
+        const float offset = value - target;
+        const float second = (velocity_ + decay * offset) / angular;
+        const float cosine = std::cos(angular * dt), sine = std::sin(angular * dt),
+                    envelope = std::exp(-decay * dt);
+        const float next = envelope * (offset * cosine + second * sine);
+        velocity_ = envelope * ((-offset * angular * sine + second * angular * cosine) -
+                                decay * (offset * cosine + second * sine));
+        value = target + next;
+        if (std::abs(next) < 0.0001f && std::abs(velocity_) < 0.001f) {
+            value = target;
+            velocity_ = 0;
+        }
+    }
+};
+
+class Handle {
+    HANDLE value_{};
+public:
+    Handle() = default;
+    explicit Handle(HANDLE value) : value_(value) {}
+    ~Handle() { reset(); }
+    Handle(const Handle&) = delete;
+    Handle& operator=(const Handle&) = delete;
+    Handle(Handle&& other) noexcept : value_(std::exchange(other.value_, nullptr)) {}
+    Handle& operator=(Handle&& other) noexcept {
+        if (this != &other) reset(std::exchange(other.value_, nullptr));
+        return *this;
+    }
+    void reset(HANDLE value = nullptr) {
+        if (value_ && value_ != INVALID_HANDLE_VALUE) CloseHandle(value_);
+        value_ = value;
+    }
+    HANDLE release() {
+        const HANDLE value = value_;
+        value_ = nullptr;
+        return value;
+    }
+    HANDLE get() const { return value_; }
+    explicit operator bool() const { return value_ && value_ != INVALID_HANDLE_VALUE; }
+};
+
+// ---------------------------------------------------------------------------
+// Renderer: D3D11 + D2D device context + DirectComposition, per-frame vector
+// drawing with cached text layouts and rounded-rect path geometries.
+// ---------------------------------------------------------------------------
+void check(HRESULT result) {
+    if (FAILED(result)) {
+        char buffer[48]{};
+        sprintf_s(buffer, "Windows API failed: 0x%08lX", static_cast<unsigned long>(result));
+        throw std::runtime_error(buffer);
     }
 }
 
-float MeasureTracked(Graphics& g, const std::wstring& s, const Font& f, float tracking) {
-    StringFormat fmt(StringFormat::GenericTypographic());
-    fmt.SetFormatFlags(fmt.GetFormatFlags() | StringFormatFlagsNoWrap | StringFormatFlagsMeasureTrailingSpaces);
-    float total = 0.f;
-    for (size_t i = 0; i < s.size(); ++i) {
-        RectF b;
-        g.MeasureString(&s[i], 1, &f, PointF(0.f, 0.f), &fmt, &b);
-        total += b.Width + tracking;
+class Renderer {
+    ComPtr<ID2D1Factory1> factory_;
+    ComPtr<IDWriteFactory> write_;
+    ComPtr<ID3D11Device> graphics_;
+    ComPtr<ID3D11DeviceContext> graphicsContext_;
+    ComPtr<IDXGISwapChain1> swapChain_;
+    ComPtr<ID2D1Device> device_;
+    ComPtr<ID2D1DeviceContext> target_;
+    ComPtr<ID2D1Bitmap1> surface_;
+    ComPtr<IDCompositionDevice> composition_;
+    ComPtr<IDCompositionTarget> compositionTarget_;
+    ComPtr<IDCompositionVisual> visual_;
+    ComPtr<IDCompositionEffectGroup> effect_;
+    ComPtr<ID2D1SolidColorBrush> brush_;
+    std::map<std::pair<int, int>, ComPtr<IDWriteTextFormat>> formats_;
+    std::map<std::tuple<float, float, float>, ComPtr<ID2D1PathGeometry>> shapes_;
+    std::map<std::tuple<std::wstring, int, float, float, int, int>, ComPtr<IDWriteTextLayout>>
+        layouts_;
+    std::map<std::filesystem::path, ComPtr<ID2D1Bitmap1>> images_;
+    ComPtr<ID2D1LinearGradientBrush> imageFade_;
+    HWND window_{};
+    int width_{}, height_{};
+    BYTE alpha_{255};
+    float scale_{1.0f};
+    void createDevice();
+    void createSurface();
+    void rebuildDevice();
+    void color(Color value) { brush_->SetColor(value); }
+public:
+    Renderer();
+    ~Renderer() = default;
+    Renderer(const Renderer&) = delete;
+    Renderer& operator=(const Renderer&) = delete;
+    void attach(HWND window);
+    void resize(int width, int height, float scale);
+    void begin(float zoom = 1.0f);
+    void end(BYTE alpha);
+    void shape(Rect rect, float radius, Color fill);
+    void rounded(Rect rect, float radius, Color fill);
+    void circle(float x, float y, float radius, Color fill);
+    void ellipse(float x, float y, float rx, float ry, Color color, float thickness = 1.0f);
+    void line(float x1, float y1, float x2, float y2, Color fill, float width = 1.0f);
+    void text(const std::wstring& value, Rect rect, float size = 14.0f,
+              Color fill = palette::text, bool semibold = false,
+              DWRITE_TEXT_ALIGNMENT align = DWRITE_TEXT_ALIGNMENT_LEADING);
+    void image(const std::filesystem::path& path, Rect rect, float radius,
+               float opacity = 1.0f, bool fade = false);
+    const std::wstring& font() const { return family_; }
+    std::wstring family_;
+};
+
+void Renderer::createDevice() {
+    HRESULT result = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr,
+                                       D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0,
+                                       D3D11_SDK_VERSION, &graphics_, nullptr,
+                                       &graphicsContext_);
+    if (FAILED(result)) {
+        check(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr,
+                                D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0,
+                                D3D11_SDK_VERSION, &graphics_, nullptr, &graphicsContext_));
     }
-    if (!s.empty()) total -= tracking;
-    return total;
+    ComPtr<IDXGIDevice1> dxgi;
+    check(graphics_.As(&dxgi));
+    check(dxgi->SetMaximumFrameLatency(1));
+    check(factory_->CreateDevice(dxgi.Get(), &device_));
+    check(device_->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, &target_));
+    check(target_->CreateSolidColorBrush(palette::text, &brush_));
+    target_->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+    check(DCompositionCreateDevice(dxgi.Get(), __uuidof(IDCompositionDevice),
+                                   reinterpret_cast<void**>(composition_.GetAddressOf())));
 }
 
-void DrawTracked(Graphics& g, const std::wstring& s, const Font& f, Brush& br, float x, float y, float tracking) {
-    StringFormat fmt(StringFormat::GenericTypographic());
-    fmt.SetFormatFlags(fmt.GetFormatFlags() | StringFormatFlagsNoWrap | StringFormatFlagsMeasureTrailingSpaces);
-    float cx = x;
-    for (size_t i = 0; i < s.size(); ++i) {
-        g.DrawString(&s[i], 1, &f, PointF(cx, y), &fmt, &br);
-        RectF b;
-        g.MeasureString(&s[i], 1, &f, PointF(0.f, 0.f), &fmt, &b);
-        cx += b.Width + tracking;
+void Renderer::attach(HWND window) {
+    window_ = window;
+    ComPtr<IDXGIDevice> dxgi;
+    ComPtr<IDXGIAdapter> adapter;
+    ComPtr<IDXGIFactory2> factory;
+    check(graphics_.As(&dxgi));
+    check(dxgi->GetAdapter(&adapter));
+    check(adapter->GetParent(IID_PPV_ARGS(&factory)));
+    DXGI_SWAP_CHAIN_DESC1 descriptor{};
+    descriptor.Width = 1;
+    descriptor.Height = 1;
+    descriptor.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+    descriptor.SampleDesc.Count = 1;
+    descriptor.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+    descriptor.BufferCount = 2;
+    descriptor.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
+    descriptor.Scaling = DXGI_SCALING_STRETCH;
+    descriptor.AlphaMode = DXGI_ALPHA_MODE_PREMULTIPLIED;
+    check(factory->CreateSwapChainForComposition(graphics_.Get(), &descriptor, nullptr, &swapChain_));
+    check(composition_->CreateTargetForHwnd(window_, TRUE, &compositionTarget_));
+    check(composition_->CreateVisual(&visual_));
+    check(composition_->CreateEffectGroup(&effect_));
+    check(visual_->SetContent(swapChain_.Get()));
+    check(effect_->SetOpacity(static_cast<float>(alpha_) / 255.0f));
+    check(visual_->SetEffect(effect_.Get()));
+    check(compositionTarget_->SetRoot(visual_.Get()));
+    check(composition_->Commit());
+}
+
+void Renderer::resize(int width, int height, float scale) {
+    scale_ = scale;
+    if (width_ == width && height_ == height && surface_) return;
+    target_->SetTarget(nullptr);
+    surface_.Reset();
+    graphicsContext_->ClearState();
+    graphicsContext_->Flush();
+    width_ = width;
+    height_ = height;
+    const HRESULT result = swapChain_->ResizeBuffers(2, static_cast<UINT>(width),
+                                                     static_cast<UINT>(height),
+                                                     DXGI_FORMAT_B8G8R8A8_UNORM, 0);
+    if (result == DXGI_ERROR_DEVICE_REMOVED || result == DXGI_ERROR_DEVICE_RESET) {
+        rebuildDevice();
+        return;
     }
+    check(result);
+    createSurface();
 }
 
-float MeasureLineHeight(Graphics& g, const std::wstring& sample, const Font& f) {
-    StringFormat fmt(StringFormat::GenericTypographic());
-    fmt.SetFormatFlags(fmt.GetFormatFlags() | StringFormatFlagsNoWrap | StringFormatFlagsMeasureTrailingSpaces);
-    RectF b;
-    g.MeasureString(sample.c_str(), (INT)sample.size(), &f, PointF(0.f, 0.f), &fmt, &b);
-    return b.Height;
+void Renderer::createSurface() {
+    ComPtr<IDXGISurface> surface;
+    check(swapChain_->GetBuffer(0, IID_PPV_ARGS(&surface)));
+    const auto properties = D2D1::BitmapProperties1(
+        D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
+        D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96.0f, 96.0f);
+    check(target_->CreateBitmapFromDxgiSurface(surface.Get(), &properties, &surface_));
+    target_->SetTarget(surface_.Get());
 }
 
-void DrawTrackedC(Graphics& g, const std::wstring& s, const Font& f, Brush& br, float cx, float cy, float tracking) {
-    float w = MeasureTracked(g, s, f, tracking);
-    float h = MeasureLineHeight(g, s, f);
-    DrawTracked(g, s, f, br, cx - w * 0.5f, cy - h * 0.5f, tracking);
+void Renderer::rebuildDevice() {
+    target_->SetTarget(nullptr);
+    surface_.Reset();
+    images_.clear();
+    imageFade_.Reset();
+    visual_.Reset();
+    effect_.Reset();
+    compositionTarget_.Reset();
+    composition_.Reset();
+    swapChain_.Reset();
+    brush_.Reset();
+    target_.Reset();
+    device_.Reset();
+    graphicsContext_.Reset();
+    graphics_.Reset();
+    createDevice();
+    attach(window_);
+    const int width = width_, height = height_;
+    width_ = height_ = 0;
+    resize(width, height, scale_);
 }
 
-std::wstring GetExeDir() {
-    wchar_t buf[MAX_PATH * 4];
-    DWORD n = GetModuleFileNameW(nullptr, buf, (DWORD)(sizeof(buf) / sizeof(buf[0])));
-    std::wstring s(buf, n);
-    size_t p = s.find_last_of(L"\\/");
-    return p == std::wstring::npos ? L"." : s.substr(0, p);
+Renderer::Renderer() {
+    const D2D1_FACTORY_OPTIONS options{};
+    check(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, __uuidof(ID2D1Factory1),
+                            &options, reinterpret_cast<void**>(factory_.GetAddressOf())));
+    check(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
+                              reinterpret_cast<IUnknown**>(write_.GetAddressOf())));
+    ComPtr<IDWriteFontCollection> fonts;
+    check(write_->GetSystemFontCollection(&fonts));
+    family_ = L"Segoe UI";
+    for (const auto* name : {L"SF Pro Rounded", L"SF Pro Rounded Regular"}) {
+        UINT32 index{};
+        BOOL found{};
+        check(fonts->FindFamilyName(name, &index, &found));
+        if (found) { family_ = name; break; }
+    }
+    createDevice();
 }
 
-bool ProcessExists(const wchar_t* name) {
-    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-    if (snap == INVALID_HANDLE_VALUE) return false;
+void Renderer::begin(float zoom) {
+    target_->BeginDraw();
+    target_->SetTransform(D2D1::Matrix3x2F::Identity());
+    target_->Clear(D2D1::ColorF(0, 0.0f));
+    const D2D1_POINT_2F center{static_cast<float>(width_) / scale_ / 2.0f,
+                               static_cast<float>(height_) / scale_ / 2.0f};
+    target_->SetTransform(D2D1::Matrix3x2F::Scale(zoom, zoom, center) *
+                          D2D1::Matrix3x2F::Scale(scale_, scale_));
+}
+
+void Renderer::end(BYTE alpha) {
+    const HRESULT result = target_->EndDraw();
+    if (result == D2DERR_RECREATE_TARGET) { rebuildDevice(); return; }
+    check(result);
+    if (alpha_ != alpha) {
+        alpha_ = alpha;
+        check(effect_->SetOpacity(static_cast<float>(alpha) / 255.0f));
+        check(composition_->Commit());
+    }
+    const HRESULT presented = swapChain_->Present(0, 0);
+    if (presented == DXGI_ERROR_DEVICE_REMOVED || presented == DXGI_ERROR_DEVICE_RESET) {
+        rebuildDevice();
+        return;
+    }
+    check(presented);
+}
+
+void Renderer::shape(Rect r, float radius, Color fill) {
+    radius = std::min({radius, r.w / 2.0f, r.h / 2.0f});
+    auto& path = shapes_[{r.w, r.h, radius}];
+    if (!path) {
+        ComPtr<ID2D1GeometrySink> sink;
+        check(factory_->CreatePathGeometry(&path));
+        check(path->Open(&sink));
+        const std::array<D2D1_POINT_2F, 4> centers{{
+            {r.w - radius, radius}, {r.w - radius, r.h - radius},
+            {radius, r.h - radius}, {radius, radius}
+        }};
+        bool first = true;
+        for (size_t corner = 0; corner < centers.size(); ++corner) {
+            for (int step = 0; step <= 24; ++step) {
+                const float angle = (-0.5f + static_cast<float>(corner) * 0.5f +
+                                     static_cast<float>(step) / 48.0f) *
+                                    std::numbers::pi_v<float>;
+                const float c = std::cos(angle), s = std::sin(angle);
+                const D2D1_POINT_2F point{
+                    centers[corner].x + radius * std::copysign(std::pow(std::abs(c), 0.58f), c),
+                    centers[corner].y + radius * std::copysign(std::pow(std::abs(s), 0.58f), s)};
+                if (first) { sink->BeginFigure(point, D2D1_FIGURE_BEGIN_FILLED); first = false; }
+                else sink->AddLine(point);
+            }
+        }
+        sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+        check(sink->Close());
+    }
+    D2D1_MATRIX_3X2_F transform;
+    target_->GetTransform(&transform);
+    target_->SetTransform(D2D1::Matrix3x2F::Translation(r.x, r.y) * transform);
+    color(fill);
+    target_->FillGeometry(path.Get(), brush_.Get());
+    target_->SetTransform(transform);
+}
+
+void Renderer::rounded(Rect r, float radius, Color fill) {
+    color(fill);
+    target_->FillRoundedRectangle(
+        D2D1::RoundedRect(D2D1::RectF(r.x, r.y, r.x + r.w, r.y + r.h), radius, radius),
+        brush_.Get());
+}
+
+void Renderer::circle(float x, float y, float radius, Color fill) {
+    color(fill);
+    target_->FillEllipse(D2D1::Ellipse(D2D1::Point2F(x, y), radius, radius), brush_.Get());
+}
+
+void Renderer::ellipse(float x, float y, float rx, float ry, Color value, float thickness) {
+    color(value);
+    target_->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(x, y), rx, ry), brush_.Get(), thickness);
+}
+
+void Renderer::line(float x1, float y1, float x2, float y2, Color fill, float width) {
+    color(fill);
+    target_->DrawLine(D2D1::Point2F(x1, y1), D2D1::Point2F(x2, y2), brush_.Get(), width);
+}
+
+void Renderer::text(const std::wstring& value, Rect r, float size, Color fill, bool semibold,
+                    DWRITE_TEXT_ALIGNMENT align) {
+    const auto key = std::pair{static_cast<int>(std::lround(size * 10.0f)), semibold ? 1 : 0};
+    auto& format = formats_[key];
+    if (!format) {
+        check(write_->CreateTextFormat(family_.c_str(), nullptr,
+                                       semibold ? DWRITE_FONT_WEIGHT_SEMI_BOLD
+                                                : DWRITE_FONT_WEIGHT_NORMAL,
+                                       DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
+                                       size, L"ru-RU", &format));
+        check(format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP));
+        check(format->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER));
+        DWRITE_TRIMMING trimming{DWRITE_TRIMMING_GRANULARITY_CHARACTER, 0, 0};
+        ComPtr<IDWriteInlineObject> ellipsis;
+        check(write_->CreateEllipsisTrimmingSign(format.Get(), &ellipsis));
+        check(format->SetTrimming(&trimming, ellipsis.Get()));
+    }
+    if (layouts_.size() > 1024) layouts_.clear();
+    const auto layoutKey =
+        std::tuple{value, key.first, r.w, r.h, key.second, static_cast<int>(align)};
+    auto& layout = layouts_[layoutKey];
+    if (!layout) {
+        check(write_->CreateTextLayout(value.c_str(), static_cast<UINT32>(value.size()),
+                                       format.Get(), r.w, r.h, &layout));
+        check(layout->SetTextAlignment(align));
+    }
+    color(fill);
+    target_->DrawTextLayout(D2D1::Point2F(r.x, r.y), layout.Get(), brush_.Get(),
+                            D2D1_DRAW_TEXT_OPTIONS_CLIP);
+}
+
+void Renderer::image(const std::filesystem::path& path, Rect r, float radius,
+                     float opacity, bool fade) {
+    using Microsoft::WRL::ComPtr;
+    auto& bitmap = images_[path];
+    if (!bitmap) {
+        ComPtr<IWICImagingFactory> wic;
+        ComPtr<IWICBitmapDecoder> decoder;
+        ComPtr<IWICBitmapFrameDecode> frame;
+        ComPtr<IWICFormatConverter> converter;
+        if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
+                                    IID_PPV_ARGS(&wic)))) return;
+        if (FAILED(wic->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ,
+                                                  WICDecodeMetadataCacheOnLoad, &decoder))) return;
+        if (FAILED(decoder->GetFrame(0, &frame))) return;
+        if (FAILED(wic->CreateFormatConverter(&converter))) return;
+        if (FAILED(converter->Initialize(frame.Get(), GUID_WICPixelFormat32bppPBGRA,
+                                         WICBitmapDitherTypeNone, nullptr, 0,
+                                         WICBitmapPaletteTypeCustom))) return;
+        if (FAILED(target_->CreateBitmapFromWicBitmap(converter.Get(), nullptr, &bitmap))) return;
+    }
+    ComPtr<ID2D1RoundedRectangleGeometry> mask;
+    check(factory_->CreateRoundedRectangleGeometry(
+        D2D1::RoundedRect(D2D1::RectF(r.x, r.y, r.x + r.w, r.y + r.h), radius, radius), &mask));
+    if (fade && !imageFade_) {
+        const D2D1_GRADIENT_STOP stops[]{{0, rgb(0xffffff, 0)}, {0.35f, rgb(0xffffff, 0.02f)},
+                                         {1, rgb(0xffffff, 0.94f)}};
+        ComPtr<ID2D1GradientStopCollection> collection;
+        check(target_->CreateGradientStopCollection(stops, 3, &collection));
+        check(target_->CreateLinearGradientBrush(
+            D2D1::LinearGradientBrushProperties({r.x, r.y}, {r.x + r.w, r.y}),
+            collection.Get(), &imageFade_));
+    }
+    if (fade) {
+        imageFade_->SetStartPoint({r.x, r.y});
+        imageFade_->SetEndPoint({r.x + r.w, r.y});
+    }
+    const auto layer = D2D1::LayerParameters1(
+        D2D1::InfiniteRect(), mask.Get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+        D2D1::Matrix3x2F::Identity(), opacity, fade ? imageFade_.Get() : nullptr);
+    target_->PushLayer(layer, nullptr);
+    const auto size = bitmap->GetSize();
+    const float factor = std::max(r.w / size.width, r.h / size.height);
+    const float sw = r.w / factor, sh = r.h / factor;
+    const D2D1_RECT_F source{(size.width - sw) / 2, (size.height - sh) / 2,
+                             (size.width + sw) / 2, (size.height + sh) / 2};
+    target_->DrawBitmap(bitmap.Get(), D2D1::RectF(r.x, r.y, r.x + r.w, r.y + r.h), 1,
+                        D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, source);
+    target_->PopLayer();
+}
+
+// ---------------------------------------------------------------------------
+// Process helpers
+// ---------------------------------------------------------------------------
+std::wstring exeDirectory() {
+    std::array<wchar_t, 32768> path{};
+    const DWORD length = GetModuleFileNameW(nullptr, path.data(),
+                                            static_cast<DWORD>(path.size()));
+    if (!length || length >= path.size()) return L".";
+    std::filesystem::path p(path.data());
+    return p.parent_path().wstring();
+}
+
+DWORD findPidByName(const wchar_t* name) {
+    Handle snap(CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0));
+    if (!snap || snap.get() == INVALID_HANDLE_VALUE) return 0;
     PROCESSENTRY32W pe{};
     pe.dwSize = sizeof(pe);
-    bool found = false;
-    if (Process32FirstW(snap, &pe)) {
+    if (Process32FirstW(snap.get(), &pe)) {
         do {
-            if (_wcsicmp(pe.szExeFile, name) == 0) { found = true; break; }
-        } while (Process32NextW(snap, &pe));
+            if (_wcsicmp(pe.szExeFile, name) == 0) return pe.th32ProcessID;
+        } while (Process32NextW(snap.get(), &pe));
     }
-    CloseHandle(snap);
-    return found;
+    return 0;
 }
 
-DWORD FindPidByName(const wchar_t* name) {
-    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-    if (snap == INVALID_HANDLE_VALUE) return 0;
-    PROCESSENTRY32W pe{};
-    pe.dwSize = sizeof(pe);
-    DWORD pid = 0;
-    if (Process32FirstW(snap, &pe)) {
-        do {
-            if (_wcsicmp(pe.szExeFile, name) == 0) { pid = pe.th32ProcessID; break; }
-        } while (Process32NextW(snap, &pe));
-    }
-    CloseHandle(snap);
-    return pid;
-}
-
-bool ProcessAliveByPid(DWORD pid) {
+bool processAlive(DWORD pid) {
     if (!pid) return false;
-    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-    if (snap == INVALID_HANDLE_VALUE) return false;
-    PROCESSENTRY32W pe{};
-    pe.dwSize = sizeof(pe);
-    bool found = false;
-    if (Process32FirstW(snap, &pe)) {
-        do {
-            if (pe.th32ProcessID == pid) { found = true; break; }
-        } while (Process32NextW(snap, &pe));
-    }
-    CloseHandle(snap);
-    return found;
+    Handle process(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid));
+    if (!process) return false;
+    DWORD code = 0;
+    if (!GetExitCodeProcess(process.get(), &code)) return false;
+    return code == STILL_ACTIVE;
 }
 
+// The client's overlay window exists for the whole client lifetime (hidden
+// while in-game, destroyed only at shutdown); its presence means "running".
 struct OverlayEnumCtx { DWORD pid; bool found; };
 
-BOOL CALLBACK OverlayEnumProc(HWND h, LPARAM lp) {
-    auto* ctx = (OverlayEnumCtx*)lp;
+BOOL CALLBACK overlayEnumProc(HWND window, LPARAM param) {
+    auto* ctx = reinterpret_cast<OverlayEnumCtx*>(param);
     DWORD wpid = 0;
-    GetWindowThreadProcessId(h, &wpid);
+    GetWindowThreadProcessId(window, &wpid);
     if (wpid != ctx->pid) return TRUE;
     wchar_t cls[64]{};
-    if (GetClassNameW(h, cls, 64) > 0 && wcscmp(cls, L"SilenzioOverlayClass") == 0) {
+    if (GetClassNameW(window, cls, 64) > 0 &&
+        wcscmp(cls, kOverlayClass) == 0) {
         ctx->found = true;
         return FALSE;
     }
     return TRUE;
 }
 
-// The cheat's overlay window exists for the whole lifetime of the client
-// (hidden while in-game, destroyed only on shutdown), so its absence after it
-// was once seen means the GUI was closed.
-bool OverlayWindowExists(DWORD pid) {
+bool overlayWindowExists(DWORD pid) {
     if (!pid) return false;
-    OverlayEnumCtx ctx{ pid, false };
-    EnumWindows(OverlayEnumProc, (LPARAM)&ctx);
+    OverlayEnumCtx ctx{pid, false};
+    EnumWindows(overlayEnumProc, reinterpret_cast<LPARAM>(&ctx));
     return ctx.found;
 }
 
-HANDLE MakeKillOnCloseJob() {
-    HANDLE job = CreateJobObjectW(nullptr, nullptr);
+HANDLE makeKillOnCloseJob() {
+    Handle job(CreateJobObjectW(nullptr, nullptr));
     if (!job) return nullptr;
-    JOBOBJECT_EXTENDED_LIMIT_INFORMATION li{};
-    li.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-    if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, &li, sizeof(li))) {
-        CloseHandle(job);
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION info{};
+    info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    if (!SetInformationJobObject(job.get(), JobObjectExtendedLimitInformation,
+                                 &info, sizeof(info))) {
         return nullptr;
     }
-    return job;
+    return job.release();
 }
 
 // ---------------------------------------------------------------------------
 // Application
 // ---------------------------------------------------------------------------
-struct App {
-    enum State { Idle = 0, Launching = 1, Running = 2, Error = 3 };
-
-    // Pre-rendered DIB sprite (premultiplied 32bpp) ready for GDI AlphaBlend.
-    // w/h are the full logical size (incl. padding), cw/ch the logical content.
-    struct Sprite {
-        HDC dc = nullptr;
-        HBITMAP bmp = nullptr;
-        HGDIOBJ old = nullptr;
-        int pw = 0, ph = 0;
-        float w = 0.f, h = 0.f;
-        float cw = 0.f, ch = 0.f;
-
-        Sprite() = default;
-        Sprite(const Sprite&) = delete;
-        Sprite& operator=(const Sprite&) = delete;
-        Sprite(Sprite&& o) noexcept { *this = std::move(o); }
-        Sprite& operator=(Sprite&& o) noexcept {
-            if (this != &o) {
-                Release();
-                dc = o.dc; bmp = o.bmp; old = o.old;
-                pw = o.pw; ph = o.ph;
-                w = o.w; h = o.h; cw = o.cw; ch = o.ch;
-                o.dc = nullptr; o.bmp = nullptr; o.old = nullptr;
-            }
-            return *this;
-        }
-        ~Sprite() { Release(); }
-        void Release() {
-            if (dc && old) SelectObject(dc, old);
-            if (bmp) DeleteObject(bmp);
-            if (dc) DeleteDC(dc);
-            dc = nullptr; bmp = nullptr; old = nullptr;
-        }
-        bool ok() const { return dc != nullptr && bmp != nullptr; }
+class Application {
+    struct Hit {
+        Rect bounds;
+        std::function<void()> action;
     };
 
-    HWND hwnd = nullptr;
-    HINSTANCE inst = nullptr;
-    std::wstring exeDir;
+    Renderer renderer_;
+    HWND window_{};
+    Handle mutex_;
+    Handle job_;
+    Handle child_;
+    std::filesystem::path exeDir_;
 
-    // DPI / canvas
-    float scale = 1.f;
-    int bufW = 0, bufH = 0;
-    HDC memDC = nullptr;
-    HBITMAP dib = nullptr;
-    HGDIOBJ oldObj = nullptr;
-    void* canvasBits = nullptr;
+    enum class State { Idle, Launching, Running, Error };
+    State state_ = State::Idle;
+    double launchStart_ = 0.0;
+    std::wstring message_;
+    double messageUntil_ = 0.0;
 
-    // cached static layers: baseDC (no button) and idleDC (idle button + glow baked in)
-    HDC baseDC = nullptr, idleDC = nullptr;
-    HBITMAP baseDib = nullptr, idleDib = nullptr;
-    HGDIOBJ baseOld = nullptr, idleOld = nullptr;
-    void* baseBits = nullptr;
-    void* idleBits = nullptr;
+    bool cs2Running_ = false;
+    double nextCs2Poll_ = 0.0;
+    double nextProcPoll_ = 0.0;
+    bool sawOverlay_ = false;
+    DWORD pid_ = 0;
 
-    // cached sprites
-    Sprite heroLogo, glowBtnTeal, glowBtnRed, glowKnob, shimmer, topHL;
-    Sprite minHover, closeHover, pressShade, progTrack, progFill;
-    Sprite particleDot[3];
-    Sprite chipCs2[2];
-    Sprite btnLaunch[2], btnLaunching, btnStop[2];
-    std::map<std::wstring, Sprite> textCache;
+    // animation
+    Motion opening_{0.0f};
+    Motion closeHover_{0.0f};
+    Motion buttonHover_{0.0f};
+    Motion focusHover_{0.0f};
+    Spring pressSpring_{0.0f};
+    Follow progress_{0.0f};
+    float width_ = kWidth, height_ = kHeight;
+    float scale_ = 1.0f;
+    float dt_ = 0.016f;
+    float mouseX_ = -1.0f, mouseY_ = -1.0f;
+    double t_ = 0.0;
+    bool tracking_ = false;
+    bool closing_ = false;
+    bool moving_ = false;
+    POINT moveOrigin_{};
+    RECT moveWindow_{};
+    std::chrono::steady_clock::time_point last_;
+    std::vector<Hit> hits_;
 
-    // assets
-    std::unique_ptr<Bitmap> logo;
-    RectF logoCrop{ 0.f, 0.f, 1.f, 1.f };
-    PrivateFontCollection pfc;
-    FontFamily* fam = nullptr;
+    static LRESULT CALLBACK procedure(HWND window, UINT message, WPARAM wparam,
+                                      LPARAM lparam);
+    LRESULT handle(UINT message, WPARAM wparam, LPARAM lparam);
+    void frame();
+    void paint();
+    void loader();
+    void button(int id, Rect rect, const std::wstring& label, std::function<void()> action,
+                bool enabled = true, bool primary = false);
+    void iconButton(Rect rect, std::function<void()> action);
+    float animate(int id, float target);
+    void changed();
+    void start();
+    void stop();
+    void launch();
+    void terminate();
+    void setStatus(const std::wstring& message, double duration = 0.0);
+    bool interactive() const { return opening_.value > 0.99f && !closing_; }
 
-    // input
-    float mx = -9999.f, my = -9999.f;
-    bool trackingMouse = false;
-    int pressed = 0; // 1 close, 2 minimize, 3 main button
-    bool hoverClose = false, hoverMin = false, hoverBtn = false;
-    float hvClose = 0.f, hvMin = 0.f, hvBtn = 0.f;
+public:
+    explicit Application(std::filesystem::path exeDir);
+    ~Application();
+    int run(HINSTANCE instance);
+};
 
-    // time
-    double t = 0.0, lastT = 0.0;
+float Application::animate(int id, float target) {
+    static std::map<int, Motion> motions;
+    auto [it, created] = motions.try_emplace(id, target);
+    (void)created;
+    it->second.to(target);
+    it->second.tick(static_cast<float>(dt_));
+    return it->second.value;
+}
 
-    // state
-    State state = Idle;
-    double launchStart = 0.0;
-    std::wstring note;
-    int noteKind = 0; // 1 ok, 2 error
-    double noteUntil = 0.0;
+Application::Application(std::filesystem::path exeDir) : exeDir_(std::move(exeDir)) {
+    opening_.to(1.0f, 0.32f);
+}
 
-    // process
-    HANDLE hProc = nullptr;
-    HANDLE hJob = nullptr;
-    DWORD pid = 0;
+Application::~Application() {
+    if (window_ && IsWindow(window_)) DestroyWindow(window_);
+}
 
-    // environment
-    bool cs2 = false;
-    double nextCs2Poll = 0.0;
-    double nextProcPoll = 0.0;
-    bool sawOverlay = false;
+int Application::run(HINSTANCE instance) {
+    mutex_.reset(CreateMutexW(nullptr, FALSE, L"Local\\Silenzio.Loader.Mutex"));
+    const DWORD mutexError = GetLastError();
+    if (!mutex_) throw std::runtime_error("CreateMutexW failed");
+    if (mutexError == ERROR_ALREADY_EXISTS) return 2;
 
-    struct Particle { float x, y, r, sp, ph, al; int size; };
-    std::vector<Particle> parts;
+    WNDCLASSEXW type{sizeof(type)};
+    type.lpfnWndProc = procedure;
+    type.hInstance = instance;
+    type.hIcon = LoadIconW(instance, MAKEINTRESOURCEW(1));
+    type.hIconSm = type.hIcon;
+    type.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    type.lpszClassName = kWndClass;
+    if (!RegisterClassExW(&type) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS)
+        throw std::runtime_error("RegisterClassExW failed");
+    const DWORD extra = WS_EX_NOREDIRECTIONBITMAP | WS_EX_APPWINDOW;
+    window_ = CreateWindowExW(extra, type.lpszClassName, kTitle, WS_POPUP, 0, 0,
+                              static_cast<int>(width_), static_cast<int>(height_),
+                              nullptr, nullptr, instance, this);
+    if (!window_) throw std::runtime_error("CreateWindowExW failed");
+    renderer_.attach(window_);
 
-    ~App() {
-        StopProc();
-        DestroyBase();
-        DestroyCanvas();
-        logo.reset();
-        delete fam;
-        fam = nullptr;
-    }
+    scale_ = static_cast<float>(GetDpiForWindow(window_)) / 96.0f;
+    RECT work{};
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+    scale_ = std::min({scale_,
+                       static_cast<float>(work.right - work.left - 32) / width_,
+                       static_cast<float>(work.bottom - work.top - 32) / height_});
+    const int w = static_cast<int>(std::ceil(width_ * scale_));
+    const int h = static_cast<int>(std::ceil(height_ * scale_));
+    SetWindowPos(window_, nullptr, work.left + (work.right - work.left - w) / 2,
+                 work.top + (work.bottom - work.top - h) / 2, w, h,
+                 SWP_NOZORDER | SWP_NOACTIVATE);
+    renderer_.resize(w, h, scale_);
+    ShowWindow(window_, SW_SHOW);
 
-    // ----- assets ----------------------------------------------------------
-    void LoadFonts() {
-        std::wstring reg = exeDir + L"\\Resources\\Roboto-Regular.ttf";
-        std::wstring bold = exeDir + L"\\Resources\\Roboto-Bold.ttf";
-        if (GetFileAttributesW(reg.c_str()) != INVALID_FILE_ATTRIBUTES) pfc.AddFontFile(reg.c_str());
-        if (GetFileAttributesW(bold.c_str()) != INVALID_FILE_ATTRIBUTES) pfc.AddFontFile(bold.c_str());
-        INT count = pfc.GetFamilyCount();
-        if (count > 0) {
-            std::vector<FontFamily> found((size_t)count);
-            INT got = 0;
-            pfc.GetFamilies(count, found.data(), &got);
-            if (got > 0) fam = found[0].Clone();
-        }
-        if (!fam) fam = new FontFamily(L"Segoe UI");
-    }
-
-    void LoadLogo() {
-        std::unique_ptr<Bitmap> src(new Bitmap((exeDir + L"\\logo.png").c_str()));
-        if (src->GetLastStatus() != Ok) { src.reset(); return; }
-        const int W = (int)src->GetWidth();
-        const int H = (int)src->GetHeight();
-        logoCrop = RectF(0.f, 0.f, (float)W, (float)H);
-        Rect lockRect(0, 0, W, H);
-        BitmapData bd{};
-        if (src->LockBits(&lockRect, ImageLockModeRead, PixelFormat32bppARGB, &bd) == Ok) {
-            int x0 = W, y0 = H, x1 = -1, y1 = -1;
-            for (int y = 0; y < H; ++y) {
-                const BYTE* row = (const BYTE*)bd.Scan0 + (size_t)y * (size_t)bd.Stride;
-                for (int x = 0; x < W; ++x) {
-                    if (row[(size_t)x * 4 + 3] > 80) {
-                        if (x < x0) x0 = x;
-                        if (x > x1) x1 = x;
-                        if (y < y0) y0 = y;
-                        if (y > y1) y1 = y;
-                    }
-                }
-            }
-            src->UnlockBits(&bd);
-            if (x1 >= x0 && y1 >= y0) {
-                logoCrop = RectF((float)x0, (float)y0, (float)(x1 - x0 + 1), (float)(y1 - y0 + 1));
-            }
-        }
-        logo = std::move(src);
-    }
-
-    void DrawLogo(Graphics& g, float x, float y, float w, float h) {
-        if (!logo) return;
-        ImageAttributes ia;
-        ColorMatrix cm = { {
-            1.12f, 0.f, 0.f, 0.f, 0.f,
-            0.f, 1.55f, 0.f, 0.f, 0.f,
-            0.f, 0.f, 1.42f, 0.f, 0.f,
-            0.f, 0.f, 0.f, 1.08f, 0.f,
-            0.f, 0.f, 0.f, 0.f, 1.f
-        } };
-        ia.SetColorMatrix(&cm);
-        g.DrawImage(logo.get(), RectF(x, y, w, h),
-                    logoCrop.X, logoCrop.Y, logoCrop.Width, logoCrop.Height,
-                    UnitPixel, &ia, nullptr, nullptr);
-    }
-
-    float LogoAspect() const {
-        if (!logo || logoCrop.Height <= 0.f) return 1.f;
-        return logoCrop.Width / logoCrop.Height;
-    }
-
-    // ----- canvas / base ---------------------------------------------------
-    void DestroyCanvas() {
-        if (memDC) {
-            if (oldObj) SelectObject(memDC, oldObj);
-            oldObj = nullptr;
-        }
-        if (dib) { DeleteObject(dib); dib = nullptr; }
-        if (memDC) { DeleteDC(memDC); memDC = nullptr; }
-        canvasBits = nullptr;
-    }
-
-    bool CreateCanvas() {
-        DestroyCanvas();
-        bufW = std::max(1, (int)std::lround(WW * scale));
-        bufH = std::max(1, (int)std::lround(WH * scale));
-
-        BITMAPINFO bi{};
-        bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-        bi.bmiHeader.biWidth = bufW;
-        bi.bmiHeader.biHeight = -bufH; // top-down
-        bi.bmiHeader.biPlanes = 1;
-        bi.bmiHeader.biBitCount = 32;
-        bi.bmiHeader.biCompression = BI_RGB;
-
-        HDC screen = GetDC(nullptr);
-        memDC = CreateCompatibleDC(screen);
-        ReleaseDC(nullptr, screen);
-        if (!memDC) return false;
-
-        dib = CreateDIBSection(memDC, &bi, DIB_RGB_COLORS, &canvasBits, nullptr, 0);
-        if (!dib || !canvasBits) return false;
-        oldObj = SelectObject(memDC, dib);
-        memset(canvasBits, 0, (size_t)bufW * (size_t)bufH * 4);
-        return true;
-    }
-
-    void DestroyBaseLayer(HDC& dc, HBITMAP& bmp, HGDIOBJ& old, void*& bits) {
-        if (dc) {
-            if (old) SelectObject(dc, old);
-            old = nullptr;
-        }
-        if (bmp) { DeleteObject(bmp); bmp = nullptr; }
-        if (dc) { DeleteDC(dc); dc = nullptr; }
-        bits = nullptr;
-    }
-
-    void DestroyBase() {
-        DestroyBaseLayer(baseDC, baseDib, baseOld, baseBits);
-        DestroyBaseLayer(idleDC, idleDib, idleOld, idleBits);
-    }
-
-    bool CreateBaseLayer(HDC& outDC, HBITMAP& outDib, HGDIOBJ& outOld, void*& outBits, bool withIdleButton) {
-        BITMAPINFO bi{};
-        bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-        bi.bmiHeader.biWidth = bufW;
-        bi.bmiHeader.biHeight = -bufH;
-        bi.bmiHeader.biPlanes = 1;
-        bi.bmiHeader.biBitCount = 32;
-        bi.bmiHeader.biCompression = BI_RGB;
-
-        HDC screen = GetDC(nullptr);
-        HDC dc = CreateCompatibleDC(screen);
-        ReleaseDC(nullptr, screen);
-        if (!dc) return false;
-
-        void* bits = nullptr;
-        HBITMAP dib = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
-        if (!dib || !bits) { DeleteDC(dc); return false; }
-        HGDIOBJ old = SelectObject(dc, dib);
-        memset(bits, 0, (size_t)bufW * (size_t)bufH * 4);
-
-        Bitmap base(bufW, bufH, bufW * 4, PixelFormat32bppPARGB, (BYTE*)bits);
-        if (base.GetLastStatus() != Ok) {
-            SelectObject(dc, old); DeleteObject(dib); DeleteDC(dc);
-            return false;
-        }
-        Graphics g(&base);
-        g.SetSmoothingMode(SmoothingModeAntiAlias);
-        g.SetPixelOffsetMode(PixelOffsetModeHighQuality);
-        g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
-        g.SetTextRenderingHint(TextRenderingHintAntiAlias);
-        g.SetCompositingQuality(CompositingQualityHighQuality);
-        g.ScaleTransform(scale, scale);
-        DrawBaseContent(g, withIdleButton);
-
-        outDC = dc; outDib = dib; outOld = old; outBits = bits;
-        return true;
-    }
-
-    bool CreateBase() {
-        DestroyBase();
-        if (!CreateBaseLayer(baseDC, baseDib, baseOld, baseBits, false)) return false;
-        if (!CreateBaseLayer(idleDC, idleDib, idleOld, idleBits, true)) return false;
-        return true;
-    }
-
-    // ----- sprites ---------------------------------------------------------
-    template <typename Fn>
-    Sprite MakeSprite(float logicalW, float logicalH, Fn draw) {
-        Sprite sp;
-        const int pw = std::max(1, (int)std::ceil(logicalW * scale) + kSpritePadPx * 2);
-        const int ph = std::max(1, (int)std::ceil(logicalH * scale) + kSpritePadPx * 2);
-
-        BITMAPINFO bi{};
-        bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-        bi.bmiHeader.biWidth = pw;
-        bi.bmiHeader.biHeight = -ph;
-        bi.bmiHeader.biPlanes = 1;
-        bi.bmiHeader.biBitCount = 32;
-        bi.bmiHeader.biCompression = BI_RGB;
-
-        HDC screen = GetDC(nullptr);
-        HDC dc = CreateCompatibleDC(screen);
-        ReleaseDC(nullptr, screen);
-        if (!dc) return sp;
-
-        void* bits = nullptr;
-        HBITMAP bmp = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
-        if (!bmp || !bits) { DeleteDC(dc); return sp; }
-        memset(bits, 0, (size_t)pw * (size_t)ph * 4);
-        HGDIOBJ old = SelectObject(dc, bmp);
-        {
-            Bitmap wrap(pw, ph, pw * 4, PixelFormat32bppPARGB, (BYTE*)bits);
-            Graphics g(&wrap);
-            g.SetSmoothingMode(SmoothingModeAntiAlias);
-            g.SetPixelOffsetMode(PixelOffsetModeHighQuality);
-            g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
-            g.SetTextRenderingHint(TextRenderingHintAntiAlias);
-            g.SetCompositingQuality(CompositingQualityHighQuality);
-            g.ScaleTransform(scale, scale);
-            g.TranslateTransform((float)kSpritePadPx / scale, (float)kSpritePadPx / scale);
-            draw(g);
-        }
-
-        sp.dc = dc;
-        sp.bmp = bmp;
-        sp.old = old;
-        sp.pw = pw;
-        sp.ph = ph;
-        sp.w = (float)pw / scale;
-        sp.h = (float)ph / scale;
-        sp.cw = logicalW;
-        sp.ch = logicalH;
-        return sp;
-    }
-
-    Sprite MakeGlowSprite(float rx, float ry, int alpha, int r, int gr, int b) {
-        return MakeSprite(rx * 2.f, ry * 2.f, [&](Graphics& g) {
-            DrawGlow(g, rx, ry, rx, ry, A(alpha, r, gr, b), A(0, r, gr, b));
-        });
-    }
-
-    float PadLog() const { return (float)kSpritePadPx / scale; }
-    int Px(float v) const { return (int)std::lround(v * scale); }
-
-    void BlendSprite(HDC dst, const Sprite& sp, int x, int y, int alpha255 = 255) {
-        if (!sp.ok()) return;
-        alpha255 = std::clamp(alpha255, 0, 255);
-        if (alpha255 <= 0) return;
-        BLENDFUNCTION bf{ AC_SRC_OVER, 0, (BYTE)alpha255, AC_SRC_ALPHA };
-        AlphaBlend(dst, x, y, sp.pw, sp.ph, sp.dc, 0, 0, sp.pw, sp.ph, bf);
-    }
-
-    void BlendSpriteA(HDC dst, const Sprite& sp, float xLog, float yLog, float alpha = 1.f) {
-        BlendSprite(dst, sp, Px(xLog), Px(yLog), (int)std::lround(std::clamp(alpha, 0.f, 1.f) * 255.f));
-    }
-
-    void BlendCentered(HDC dst, const Sprite& sp, float cx, float cy, float alpha = 1.f) {
-        BlendSpriteA(dst, sp, cx - sp.w * 0.5f, cy - sp.h * 0.5f, alpha);
-    }
-
-    const Sprite& GetTextSprite(const std::wstring& s, float px, float tracking, const Color& col) {
-        std::wstring key = s;
-        key.push_back(L'\x1F');
-        key += std::to_wstring((int)std::lround(px * 100.f));
-        key.push_back(L'\x1F');
-        key += std::to_wstring((int)std::lround(tracking * 100.f));
-        key.push_back(L'\x1F');
-        key += std::to_wstring((unsigned long)(col.GetValue() & 0xFFFFFFFFu));
-        auto it = textCache.find(key);
-        if (it != textCache.end()) return it->second;
-
-        Font f(fam, px, FontStyleBold, UnitPixel);
-        float tw = 0.f, th = 0.f;
-        {
-            Bitmap scratch(1, 1, PixelFormat32bppPARGB);
-            Graphics mg(&scratch);
-            tw = MeasureTracked(mg, s, f, tracking);
-            th = MeasureLineHeight(mg, s, f);
-        }
-        Sprite sp = MakeSprite(tw, th, [&](Graphics& g) {
-            SolidBrush br(col);
-            DrawTracked(g, s, f, br, 0.f, 0.f, tracking);
-        });
-        auto res = textCache.emplace(std::move(key), std::move(sp));
-        return res.first->second;
-    }
-
-    Sprite MakeChipSprite(const std::wstring& text, bool active) {
-        Font f(fam, 9.8f, FontStyleBold, UnitPixel);
-        float tw = 0.f;
-        {
-            Bitmap scratch(1, 1, PixelFormat32bppPARGB);
-            Graphics mg(&scratch);
-            tw = MeasureTracked(mg, text, f, 1.7f);
-        }
-        const float h = 28.f;
-        const float w = 14.f + 7.f + 9.f + tw + 15.f;
-        return MakeSprite(w, h, [&](Graphics& g) {
-            GraphicsPath p;
-            MakeRoundRect(p, 0.f, 0.f, w, h, h * 0.5f);
-            SolidBrush bg(active ? A(22, 0, 190, 170) : A(12, 255, 255, 255));
-            g.FillPath(&bg, &p);
-            Pen pen(active ? A(86, 0, 205, 185) : A(34, 255, 255, 255), 1.f);
-            g.DrawPath(&pen, &p);
-
-            const float dx = 14.f + 3.5f;
-            if (active) {
-                DrawGlow(g, dx, h * 0.5f, 11.f, 11.f, A(98, 50, 235, 216), A(0, 50, 235, 216));
-                SolidBrush db(A(255, 76, 240, 220));
-                g.FillEllipse(&db, dx - 3.5f, h * 0.5f - 3.5f, 7.f, 7.f);
-            } else {
-                SolidBrush db(A(255, 74, 102, 100));
-                g.FillEllipse(&db, dx - 3.5f, h * 0.5f - 3.5f, 7.f, 7.f);
-            }
-            SolidBrush tb(active ? A(255, 216, 249, 244) : A(255, 132, 158, 155));
-            DrawTrackedC(g, text, f, tb, 14.f + 7.f + 9.f + tw * 0.5f, h * 0.5f, 1.7f);
-        });
-    }
-
-    void DrawButtonFace(Graphics& g, float ox, float oy, int kind) {
-        // 0 launch normal, 1 launch hover, 2 launching, 3 stop normal, 4 stop hover
-        const float bw = 300.f, bh = 54.f, cy = 27.f;
-        GraphicsPath bp;
-        MakeRoundRect(bp, ox, oy, bw, bh, bh * 0.5f);
-
-        if (kind == 0 || kind == 1) {
-            const float hv = kind == 1 ? 1.f : 0.f;
-            Color c1 = MixC(A(255, 13, 187, 168), A(255, 44, 224, 207), hv);
-            Color c2 = MixC(A(255, 0, 129, 114), A(255, 7, 158, 138), hv);
-            LinearGradientBrush bgb(PointF(ox, oy), PointF(ox + bw, oy + bh), c1, c2);
-            g.FillPath(&bgb, &bp);
-
-            GraphicsState st = g.Save();
-            g.SetClip(&bp, CombineModeIntersect);
-            LinearGradientBrush hb(PointF(ox, oy), PointF(ox, oy + bh), A(70, 255, 255, 255), A(0, 255, 255, 255));
-            Pen hp(&hb, 2.f);
-            GraphicsPath ip;
-            MakeRoundRect(ip, ox, oy, bw, bh, bh * 0.5f);
-            g.DrawPath(&hp, &ip);
-            g.Restore(st);
-
-            Font lf(fam, 14.f, FontStyleBold, UnitPixel);
-            const std::wstring label = L"ЗАПУСТИТЬ";
-            const float tw = MeasureTracked(g, label, lf, 3.0f);
-            const float iconW = 10.f, gap = 12.f;
-            const float total = iconW + gap + tw;
-            float ix = ox + bw * 0.5f - total * 0.5f;
-            SolidBrush tb(A(255, 255, 255, 255));
-            PointF tri[3] = { PointF(ix, oy + cy - 6.5f), PointF(ix + 10.5f, oy + cy), PointF(ix, oy + cy + 6.5f) };
-            g.FillPolygon(&tb, tri, 3);
-            ix += iconW + gap;
-            DrawTrackedC(g, label, lf, tb, ix + tw * 0.5f, oy + cy, 3.0f);
-        } else if (kind == 2) {
-            LinearGradientBrush bgb(PointF(ox, oy), PointF(ox + bw, oy + bh),
-                                    A(255, 0, 150, 134), A(255, 0, 104, 91));
-            g.FillPath(&bgb, &bp);
-        } else {
-            const float hv = kind == 4 ? 1.f : 0.f;
-            Color fill = MixC(A(22, 0, 178, 160), A(38, 231, 84, 84), hv);
-            Color border = MixC(A(128, 0, 200, 180), A(190, 232, 90, 90), hv);
-            Color text = MixC(A(255, 196, 246, 240), A(255, 255, 206, 206), hv);
-            SolidBrush fb(fill);
-            g.FillPath(&fb, &bp);
-            Pen pen(border, 1.3f);
-            g.DrawPath(&pen, &bp);
-
-            Font lf(fam, 13.f, FontStyleBold, UnitPixel);
-            const std::wstring label = L"ОСТАНОВИТЬ";
-            const float tw = MeasureTracked(g, label, lf, 2.8f);
-            const float iconW = 10.f, gap = 12.f;
-            const float total = iconW + gap + tw;
-            float ix = ox + bw * 0.5f - total * 0.5f;
-            SolidBrush tb(text);
-            GraphicsPath sq;
-            MakeRoundRect(sq, ix, oy + cy - 5.f, 10.f, 10.f, 2.5f);
-            g.FillPath(&tb, &sq);
-            ix += iconW + gap;
-            DrawTrackedC(g, label, lf, tb, ix + tw * 0.5f, oy + cy, 2.8f);
+    // Adopt an already-running Silenzio.exe so the button shows "Unload".
+    if (const DWORD existing = findPidByName(kTargetExe)) {
+        Handle process(OpenProcess(SYNCHRONIZE | PROCESS_TERMINATE |
+                                       PROCESS_QUERY_LIMITED_INFORMATION,
+                                   FALSE, existing));
+        if (process) {
+            job_.reset(makeKillOnCloseJob());
+            if (job_) AssignProcessToJobObject(job_.get(), process.get());
+            child_.reset(process.release());
+            pid_ = existing;
+            sawOverlay_ = overlayWindowExists(existing);
+            state_ = State::Running;
         }
     }
 
-    Sprite MakeButtonSprite(int kind) {
-        return MakeSprite(300.f, 54.f, [&](Graphics& g) { DrawButtonFace(g, 0.f, 0.f, kind); });
-    }
-
-    void BuildSprites() {
-        textCache.clear();
-
-        if (logo) {
-            const float lh = 128.f, lw = lh * LogoAspect();
-            heroLogo = MakeSprite(lw, lh, [&](Graphics& g) { DrawLogo(g, 0.f, 0.f, lw, lh); });
+    last_ = std::chrono::steady_clock::now();
+    Handle timer(CreateWaitableTimerExW(nullptr, nullptr,
+                                        CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
+                                        TIMER_MODIFY_STATE | SYNCHRONIZE));
+    if (!timer) throw std::runtime_error("CreateWaitableTimerExW failed");
+    auto next = last_;
+    MSG message{};
+    for (;;) {
+        for (int count = 0;
+             count < 128 && PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE); ++count) {
+            if (message.message == WM_QUIT) return static_cast<int>(message.wParam);
+            TranslateMessage(&message);
+            DispatchMessageW(&message);
         }
-
-        glowBtnTeal = MakeGlowSprite(168.f, 46.f, 100, 0, 204, 182);
-        glowBtnRed = MakeGlowSprite(168.f, 46.f, 100, 224, 72, 72);
-        glowKnob = MakeGlowSprite(8.f, 8.f, 150, 120, 248, 232);
-
-        shimmer = MakeSprite(92.f, 54.f, [&](Graphics& g) {
-            PointF q[4] = { PointF(0.f, 0.f), PointF(52.f, 0.f), PointF(92.f, 54.f), PointF(40.f, 54.f) };
-            GraphicsPath band;
-            band.AddPolygon(q, 4);
-            PathGradientBrush sb(&band);
-            sb.SetCenterPoint(PointF(46.f, 27.f));
-            sb.SetCenterColor(A(54, 255, 255, 255));
-            int pc = band.GetPointCount();
-            std::vector<Color> cols((size_t)std::max(pc, 1), A(0, 255, 255, 255));
-            sb.SetSurroundColors(cols.data(), &pc);
-            g.FillPath(&sb, &band);
-        });
-
-        topHL = MakeSprite(240.f, 1.6f, [&](Graphics& g) {
-            LinearGradientBrush lh(PointF(0.f, 0.f), PointF(120.f, 0.f), A(0, 70, 240, 220), A(110, 80, 242, 224));
-            g.FillRectangle(&lh, RectF(0.f, 0.f, 120.f, 1.6f));
-            LinearGradientBrush rh(PointF(120.f, 0.f), PointF(240.f, 0.f), A(110, 80, 242, 224), A(0, 70, 240, 220));
-            g.FillRectangle(&rh, RectF(120.f, 0.f, 120.f, 1.6f));
-        });
-
-        minHover = MakeSprite(30.f, 30.f, [&](Graphics& g) {
-            SolidBrush bg(A(28, 255, 255, 255));
-            g.FillEllipse(&bg, 0.f, 0.f, 30.f, 30.f);
-            Pen p(A(255, 255, 255, 255), 1.6f);
-            p.SetStartCap(LineCapRound);
-            p.SetEndCap(LineCapRound);
-            g.DrawLine(&p, 9.8f, 15.2f, 20.2f, 15.2f);
-        });
-        closeHover = MakeSprite(30.f, 30.f, [&](Graphics& g) {
-            SolidBrush bg(A(235, 224, 74, 74));
-            g.FillEllipse(&bg, 0.f, 0.f, 30.f, 30.f);
-            Pen p(A(255, 255, 255, 255), 1.6f);
-            p.SetStartCap(LineCapRound);
-            p.SetEndCap(LineCapRound);
-            g.DrawLine(&p, 10.2f, 10.2f, 19.8f, 19.8f);
-            g.DrawLine(&p, 19.8f, 10.2f, 10.2f, 19.8f);
-        });
-
-        pressShade = MakeSprite(300.f, 54.f, [&](Graphics& g) {
-            GraphicsPath p;
-            MakeRoundRect(p, 0.f, 0.f, 300.f, 54.f, 27.f);
-            SolidBrush b(A(46, 0, 0, 0));
-            g.FillPath(&b, &p);
-        });
-
-        progTrack = MakeSprite(240.f, 3.f, [&](Graphics& g) {
-            GraphicsPath p;
-            MakeRoundRect(p, 0.f, 0.f, 240.f, 3.f, 1.5f);
-            SolidBrush b(A(70, 0, 0, 0));
-            g.FillPath(&b, &p);
-        });
-        progFill = MakeSprite(240.f, 3.f, [&](Graphics& g) {
-            GraphicsPath p;
-            MakeRoundRect(p, 0.f, 0.f, 240.f, 3.f, 1.5f);
-            LinearGradientBrush fb(PointF(0.f, 0.f), PointF(240.f, 0.f),
-                                   A(255, 50, 236, 216), A(255, 170, 252, 240));
-            g.FillPath(&fb, &p);
-        });
-
-        const float dotD[3] = { 1.8f, 3.2f, 4.6f };
-        for (int i = 0; i < 3; ++i) {
-            const float d = dotD[i];
-            particleDot[i] = MakeSprite(d, d, [&](Graphics& g) {
-                SolidBrush b(A(255, 70, 232, 214));
-                g.FillEllipse(&b, 0.f, 0.f, d, d);
-            });
+        const auto now = std::chrono::steady_clock::now();
+        if (now >= next) {
+            frame();
+            const bool interactive =
+                buttonHover_.value > 0.01f || closeHover_.value > 0.01f ||
+                focusHover_.value > 0.01f || opening_.value < 0.999f;
+            const auto period = std::chrono::nanoseconds(interactive ? 8333333 : 33333333);
+            next += period;
+            if (next < std::chrono::steady_clock::now()) next = std::chrono::steady_clock::now();
         }
-
-        chipCs2[0] = MakeChipSprite(L"CS2 НЕ ЗАПУЩЕНА", false);
-        chipCs2[1] = MakeChipSprite(L"CS2 ЗАПУЩЕНА", true);
-
-        btnLaunch[0] = MakeButtonSprite(0);
-        btnLaunch[1] = MakeButtonSprite(1);
-        btnLaunching = MakeButtonSprite(2);
-        btnStop[0] = MakeButtonSprite(3);
-        btnStop[1] = MakeButtonSprite(4);
-    }
-
-    bool BuildCaches() {
-        if (!CreateBase()) return false;
-        BuildSprites();
-        return true;
-    }
-
-    // ----- static base content --------------------------------------------
-    void DrawBaseContent(Graphics& g, bool withIdleButton) {
-        // soft drop shadow
-        for (int i = 20; i >= 1; --i) {
-            const float e = (float)i * 0.72f;
-            GraphicsPath sp;
-            MakeRoundRect(sp, M - e, M - e + 5.f, CW + 2.f * e, CH + 2.f * e + 3.f, 20.f + e * 0.5f);
-            SolidBrush sb(A(5 + (i <= 4 ? 2 : 0), 0, 0, 0));
-            g.FillPath(&sb, &sp);
-        }
-
-        GraphicsPath card;
-        MakeRoundRect(card, M, M, CW, CH, 20.f);
-        g.SetClip(&card, CombineModeReplace);
-
-        LinearGradientBrush bg(PointF(M, M), PointF(M, M + CH), A(255, 11, 23, 25), A(255, 4, 9, 10));
-        g.FillRectangle(&bg, RectF(M, M, CW, CH));
-
-        // teal ambient lights (static average of the old pulse)
-        DrawGlow(g, M + 380.f, M + 128.f, 330.f, 185.f, A(30, 0, 190, 170), A(0, 0, 190, 170));
-        DrawGlow(g, M + 30.f, M + 510.f, 290.f, 190.f, A(20, 0, 150, 132), A(0, 0, 150, 132));
-        DrawGlow(g, M + 750.f, M + 10.f, 230.f, 160.f, A(14, 0, 178, 160), A(0, 0, 178, 160));
-
-        LinearGradientBrush vg(PointF(M, M + CH - 190.f), PointF(M, M + CH), A(0, 0, 0, 0), A(110, 0, 0, 0));
-        g.FillRectangle(&vg, RectF(M, M + CH - 190.f, CW, 190.f));
-
-        // title bar: large app logo, brand, version pill
-        const float logoH = 34.f, logoW = logoH * LogoAspect();
-        DrawLogo(g, M + 26.f, M + 28.f - logoH * 0.5f, logoW, logoH);
-        const float brandX = M + 26.f + logoW + 13.f;
-        {
-            Font bf(fam, 13.5f, FontStyleBold, UnitPixel);
-            const std::wstring brand = L"SILENZIO";
-            const float bwid = MeasureTracked(g, brand, bf, 4.2f);
-            SolidBrush bb(A(255, 214, 245, 239));
-            DrawTrackedC(g, brand, bf, bb, brandX + bwid * 0.5f, M + 28.f, 4.2f);
-
-            Font vf(fam, 8.5f, FontStyleBold, UnitPixel);
-            const std::wstring ver = L"v0.1.0";
-            const float vw = MeasureTracked(g, ver, vf, 1.0f);
-            const float pillW = vw + 22.f;
-            const float pillX = brandX + bwid + 14.f;
-            GraphicsPath pill;
-            MakeRoundRect(pill, pillX, M + 28.f - 9.f, pillW, 18.f, 9.f);
-            SolidBrush pb(A(22, 0, 190, 170));
-            g.FillPath(&pb, &pill);
-            Pen pp(A(80, 0, 205, 185), 1.0f);
-            g.DrawPath(&pp, &pill);
-            SolidBrush pt(A(255, 140, 230, 220));
-            DrawTrackedC(g, ver, vf, pt, pillX + pillW * 0.5f, M + 28.f, 1.0f);
-        }
-
-        // window button icons (normal state; hover overlays are dynamic sprites)
-        {
-            auto icon = [&](float cx, float cy, bool closeBtn) {
-                Pen p(A(255, 140, 170, 167), 1.6f);
-                p.SetStartCap(LineCapRound);
-                p.SetEndCap(LineCapRound);
-                if (closeBtn) {
-                    g.DrawLine(&p, cx - 4.8f, cy - 4.8f, cx + 4.8f, cy + 4.8f);
-                    g.DrawLine(&p, cx + 4.8f, cy - 4.8f, cx - 4.8f, cy + 4.8f);
-                } else {
-                    g.DrawLine(&p, cx - 5.2f, cy + 0.2f, cx + 5.2f, cy + 0.2f);
-                }
-            };
-            icon(M + 682.f, M + 28.f, false);
-            icon(M + 722.f, M + 28.f, true);
-        }
-
-        // hero: static glow + wordmark
-        const float cx = M + 380.f;
-        DrawGlow(g, cx, M + 134.f, 150.f, 105.f, A(50, 0, 205, 184), A(0, 0, 205, 184));
-        {
-            Font wf(fam, 36.f, FontStyleBold, UnitPixel);
-            const std::wstring word = L"SILENZIO";
-            const float tracking = 11.f;
-            const float ww = MeasureTracked(g, word, wf, tracking);
-            const float wh = MeasureLineHeight(g, word, wf);
-            const float wx = cx - ww * 0.5f;
-            const float wy = M + 226.f - wh * 0.5f;
-            LinearGradientBrush wb(PointF(wx, wy), PointF(wx, wy + wh), A(255, 255, 255, 255), A(255, 158, 238, 228));
-            DrawTracked(g, word, wf, wb, wx, wy, tracking);
-        }
-
-        // footer
-        {
-            const float fyL = M + 452.f;
-            LinearGradientBrush dl(PointF(M + 28.f, fyL), PointF(M + 380.f, fyL), A(0, 255, 255, 255), A(28, 255, 255, 255));
-            Pen dp(&dl, 1.f);
-            g.DrawLine(&dp, M + 28.f, fyL, M + 380.f, fyL);
-            LinearGradientBrush dr(PointF(M + 380.f, fyL), PointF(M + 732.f, fyL), A(28, 255, 255, 255), A(0, 255, 255, 255));
-            Pen dpr(&dr, 1.f);
-            g.DrawLine(&dpr, M + 380.f, fyL, M + 732.f, fyL);
-
-            Font lf(fam, 9.5f, FontStyleBold, UnitPixel);
-            const float fy = M + 480.f;
-            SolidBrush lb(A(255, 96, 130, 127));
-            const std::wstring men = L"МЕНЮ";
-            const float mw = MeasureTracked(g, men, lf, 2.0f);
-            DrawTrackedC(g, men, lf, lb, M + 28.f + mw * 0.5f, fy, 2.0f);
-
-            const float kx = M + 28.f + mw + 12.f;
-            const std::wstring key = L"DELETE";
-            Font kf(fam, 9.f, FontStyleBold, UnitPixel);
-            const float kw = MeasureTracked(g, key, kf, 1.6f);
-            const float pillW = kw + 24.f, pillH = 24.f;
-            GraphicsPath kp;
-            MakeRoundRect(kp, kx, fy - pillH * 0.5f, pillW, pillH, 7.f);
-            SolidBrush kb(A(24, 0, 178, 160));
-            g.FillPath(&kb, &kp);
-            Pen kpen(A(96, 0, 205, 185), 1.f);
-            g.DrawPath(&kpen, &kp);
-            SolidBrush kt(A(255, 190, 244, 238));
-            DrawTrackedC(g, key, kf, kt, kx + pillW * 0.5f, fy, 1.6f);
-        }
-
-        // idle button + its steady glow are baked into the idle base layer
-        if (withIdleButton) {
-            const float bx = M + 230.f, by = M + 324.f, bw = 300.f, bh = 54.f;
-            DrawGlow(g, bx + bw * 0.5f, by + bh * 0.5f + 14.f, 168.f, 46.f,
-                     A(48, 0, 204, 182), A(0, 0, 204, 182));
-            DrawButtonFace(g, bx, by, 0);
-        }
-
-        // card border on top
-        g.ResetClip();
-        LinearGradientBrush br2(PointF(M, M), PointF(M, M + CH), A(120, 0, 205, 185), A(40, 190, 250, 242));
-        Pen pen(&br2, 1.2f);
-        g.DrawPath(&pen, &card);
-    }
-
-    void Present() {
-        if (!hwnd || !memDC) return;
-        POINT src{ 0, 0 };
-        SIZE sz{ bufW, bufH };
-        BLENDFUNCTION bf{ AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
-        UpdateLayeredWindow(hwnd, nullptr, nullptr, &sz, memDC, &src, 0, &bf, ULW_ALPHA);
-    }
-
-    // ----- geometry / hit testing -----------------------------------------
-    bool InCard(float x, float y) const {
-        const float r = 20.f;
-        const float lx = x - M, ly = y - M;
-        if (lx < 0.f || ly < 0.f || lx > CW || ly > CH) return false;
-        const float qx = std::clamp(lx, r, CW - r);
-        const float qy = std::clamp(ly, r, CH - r);
-        const float dx = lx - qx, dy = ly - qy;
-        return dx * dx + dy * dy <= r * r;
-    }
-
-    bool HitClose(float x, float y) const {
-        const float dx = x - (M + 722.f), dy = y - (M + 28.f);
-        return dx * dx + dy * dy <= 17.f * 17.f;
-    }
-    bool HitMin(float x, float y) const {
-        const float dx = x - (M + 682.f), dy = y - (M + 28.f);
-        return dx * dx + dy * dy <= 17.f * 17.f;
-    }
-    bool HitBtn(float x, float y) const {
-        return x >= M + 230.f && x <= M + 530.f && y >= M + 324.f && y <= M + 378.f;
-    }
-    bool InDragZone(float x, float y) const {
-        return x >= M + 12.f && x <= M + CW - 110.f && y >= M + 6.f && y <= M + 54.f;
-    }
-
-    void SetMouse(float x, float y) {
-        mx = x;
-        my = y;
-        hoverClose = HitClose(x, y);
-        hoverMin = HitMin(x, y);
-        hoverBtn = HitBtn(x, y);
-        const bool any = hoverClose || hoverMin || hoverBtn;
-        SetCursor(LoadCursorW(nullptr, any ? IDC_HAND : IDC_ARROW));
-    }
-
-    // ----- lifecycle -------------------------------------------------------
-    bool Init(HINSTANCE hInstance) {
-        inst = hInstance;
-        exeDir = GetExeDir();
-        srand(0x51E2);
-
-        HMODULE user32 = GetModuleHandleW(L"user32.dll");
-        typedef BOOL(WINAPI* SetDpiCtxFn)(HANDLE);
-        typedef UINT(WINAPI* GetDpiForSystemFn)();
-        if (auto fn = (SetDpiCtxFn)GetProcAddress(user32, "SetProcessDpiAwarenessContext"))
-            fn((HANDLE)-4); // PER_MONITOR_AWARE_V2
-        UINT dpi = 96;
-        if (auto fn = (GetDpiForSystemFn)GetProcAddress(user32, "GetDpiForSystem")) dpi = fn();
-        scale = (float)dpi / 96.f;
-
-        LoadFonts();
-        LoadLogo();
-
-        for (int i = 0; i < 30; ++i) {
-            Particle p;
-            p.x = 32.f + (float)(rand() % (int)(CW - 64.f));
-            p.y = 6.f + (float)(rand() % (int)(CH - 12.f));
-            p.r = 0.7f + (float)(rand() % 100) / 100.f * 1.6f;
-            p.sp = 4.f + (float)(rand() % 100) / 100.f * 12.f;
-            p.ph = (float)(rand() % 628) / 100.f;
-            p.al = 12.f + (float)(rand() % 100) / 100.f * 34.f;
-            p.size = p.r < 1.15f ? 0 : (p.r < 1.85f ? 1 : 2);
-            parts.push_back(p);
-        }
-
-        if (!CreateCanvas()) return false;
-        if (!BuildCaches()) return false;
-
-        WNDCLASSEXW wc{};
-        wc.cbSize = sizeof(wc);
-        wc.style = CS_HREDRAW | CS_VREDRAW;
-        wc.lpfnWndProc = WndProc;
-        wc.hInstance = hInstance;
-        wc.hIcon = (HICON)LoadImageW(hInstance, MAKEINTRESOURCEW(1), IMAGE_ICON, 0, 0, LR_DEFAULTSIZE | LR_SHARED);
-        wc.hIconSm = (HICON)LoadImageW(hInstance, MAKEINTRESOURCEW(1), IMAGE_ICON, 16, 16, LR_SHARED);
-        wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-        wc.lpszClassName = kWndClass;
-        RegisterClassExW(&wc);
-
-        const int winW = (int)std::lround(WW * scale);
-        const int winH = (int)std::lround(WH * scale);
-        RECT work{};
-        SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
-        const int x = work.left + ((work.right - work.left) - winW) / 2;
-        const int y = work.top + ((work.bottom - work.top) - winH) / 2;
-
-        hwnd = CreateWindowExW(WS_EX_APPWINDOW | WS_EX_LAYERED, kWndClass, kWndTitle,
-                               WS_POPUP | WS_MINIMIZEBOX | WS_SYSMENU,
-                               x, y, winW, winH, nullptr, nullptr, hInstance, this);
-        if (!hwnd) return false;
-
-        ShowWindow(hwnd, SW_SHOW);
-        UpdateWindow(hwnd);
-
-        AdoptExisting();
-        cs2 = ProcessExists(L"cs2.exe");
-        nextCs2Poll = NowSec() + 0.8;
-        return true;
-    }
-
-    void OnDpiChanged(UINT newDpi, RECT* suggested) {
-        scale = (float)newDpi / 96.f;
-        CreateCanvas();
-        BuildCaches();
-        if (suggested) {
-            SetWindowPos(hwnd, nullptr, suggested->left, suggested->top,
-                         suggested->right - suggested->left, suggested->bottom - suggested->top,
-                         SWP_NOZORDER | SWP_NOACTIVATE);
+        const auto remaining = std::chrono::duration_cast<std::chrono::nanoseconds>(
+            next - std::chrono::steady_clock::now()).count();
+        LARGE_INTEGER due;
+        due.QuadPart = -std::max<long long>(remaining / 100, 1);
+        if (!SetWaitableTimerEx(timer.get(), &due, 0, nullptr, nullptr, nullptr, 0))
+            throw std::runtime_error("SetWaitableTimerEx failed");
+        const HANDLE handle = timer.get();
+        if (MsgWaitForMultipleObjectsEx(1, &handle, INFINITE, QS_ALLINPUT,
+                                        MWMO_INPUTAVAILABLE) == WAIT_FAILED) {
+            throw std::runtime_error("MsgWaitForMultipleObjectsEx failed");
         }
     }
+}
 
-    // ----- process control -------------------------------------------------
-    std::wstring FindSilenzioExe() const {
-        const std::wstring cands[] = {
-            exeDir + L"\\Silenzio.exe",
-            exeDir + L"\\..\\build\\Silenzio.exe",
-            exeDir + L"\\..\\_b\\Silenzio.exe",
-        };
-        wchar_t full[MAX_PATH * 4];
-        for (const auto& c : cands) {
-            if (GetFileAttributesW(c.c_str()) == INVALID_FILE_ATTRIBUTES) continue;
-            DWORD n = GetFullPathNameW(c.c_str(), (DWORD)(sizeof(full) / sizeof(full[0])), full, nullptr);
-            if (n > 0 && n < (DWORD)(sizeof(full) / sizeof(full[0]))) return std::wstring(full, n);
-            return c;
-        }
-        return L"";
+LRESULT CALLBACK Application::procedure(HWND window, UINT message, WPARAM wparam,
+                                        LPARAM lparam) {
+    auto* app = reinterpret_cast<Application*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+    if (message == WM_NCCREATE) {
+        app = static_cast<Application*>(
+            reinterpret_cast<CREATESTRUCTW*>(lparam)->lpCreateParams);
+        app->window_ = window;
+        SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(app));
     }
-
-    void StopProc() {
-        if (hProc) {
-            if (WaitForSingleObject(hProc, 0) == WAIT_TIMEOUT) {
-                if (hJob) TerminateJobObject(hJob, 1);
-                TerminateProcess(hProc, 0);
-                WaitForSingleObject(hProc, 2000);
-            }
-            CloseHandle(hProc);
-            hProc = nullptr;
-        }
-        if (hJob) { CloseHandle(hJob); hJob = nullptr; }
-        pid = 0;
-        sawOverlay = false;
+    if (!app) return DefWindowProcW(window, message, wparam, lparam);
+    try {
+        return app->handle(message, wparam, lparam);
+    } catch (const std::exception& error) {
+        MessageBoxA(window, error.what(), "Silenzio", MB_OK | MB_ICONERROR);
+        DestroyWindow(window);
+        PostQuitMessage(1);
+        return 0;
     }
+}
 
-    bool LaunchProc(const std::wstring& exe) {
-        StopProc();
-        hJob = MakeKillOnCloseJob();
-
-        std::wstring wd = exe;
-        size_t slash = wd.find_last_of(L"\\/");
-        if (slash != std::wstring::npos) wd.resize(slash);
-
-        std::wstring cmd = L"\"" + exe + L"\" --silent";
-        STARTUPINFOW si{};
-        si.cb = sizeof(si);
-        si.dwFlags = STARTF_USESHOWWINDOW;
-        si.wShowWindow = SW_HIDE;
-
-        PROCESS_INFORMATION pi{};
-        // CREATE_NO_WINDOW: no console window; the overlay is WS_EX_TOOLWINDOW.
-        BOOL ok = CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, FALSE,
-                                 CREATE_NO_WINDOW | CREATE_SUSPENDED, nullptr, wd.c_str(), &si, &pi);
-        if (!ok) {
-            if (hJob) { CloseHandle(hJob); hJob = nullptr; }
-            return false;
-        }
-        if (hJob) AssignProcessToJobObject(hJob, pi.hProcess);
-        ResumeThread(pi.hThread);
-        CloseHandle(pi.hThread);
-        hProc = pi.hProcess;
-        pid = pi.dwProcessId;
-        return true;
-    }
-
-    void AdoptExisting() {
-        DWORD existing = FindPidByName(L"Silenzio.exe");
-        if (!existing) return;
-        HANDLE h = OpenProcess(SYNCHRONIZE | PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, existing);
-        if (!h) return;
-        hJob = MakeKillOnCloseJob();
-        if (hJob) AssignProcessToJobObject(hJob, h);
-        hProc = h;
-        pid = existing;
-        sawOverlay = OverlayWindowExists(existing);
-        state = Running;
-    }
-
-    void SetNote(const std::wstring& msg, int kind, double dur) {
-        note = msg;
-        noteKind = kind;
-        noteUntil = dur > 0.0 ? t + dur : 0.0;
-    }
-
-    void Trigger() {
-        if (state == Launching) return;
-        if (state == Running) {
-            StopProc();
-            state = Idle;
-            SetNote(L"SILENZIO ОСТАНОВЛЕН", 1, 3.2);
-            return;
-        }
-        std::wstring exe = FindSilenzioExe();
-        if (exe.empty()) {
-            state = Error;
-            SetNote(L"SILENZIO.EXE НЕ НАЙДЕН", 2, 0.0);
-            return;
-        }
-        if (!LaunchProc(exe)) {
-            state = Error;
-            SetNote(L"НЕ УДАЛОСЬ ЗАПУСТИТЬ SILENZIO", 2, 0.0);
-            return;
-        }
-        note.clear();
-        noteUntil = 0.0;
-        state = Launching;
-        launchStart = t;
-    }
-
-    // ----- per-frame update ------------------------------------------------
-    void Update() {
-        const double now = NowSec();
-        const float dt = (float)std::clamp(now - lastT, 0.0, 0.05);
-        lastT = now;
-        t = now;
-
-        for (auto& p : parts) {
-            p.y -= p.sp * dt;
-            if (p.y < 6.f) {
-                p.y = CH - 6.f;
-                p.x = 32.f + (float)(rand() % (int)(CW - 64.f));
+LRESULT Application::handle(UINT message, WPARAM wparam, LPARAM lparam) {
+    switch (message) {
+    case WM_SETCURSOR: {
+        if (LOWORD(lparam) != HTCLIENT) break;
+        POINT point{};
+        GetCursorPos(&point);
+        ScreenToClient(window_, &point);
+        const float x = static_cast<float>(point.x) / scale_;
+        const float y = static_cast<float>(point.y) / scale_;
+        LPCWSTR cursor = IDC_ARROW;
+        if (interactive()) {
+            for (auto it = hits_.rbegin(); it != hits_.rend(); ++it) {
+                if (it->bounds.contains(x, y)) { cursor = IDC_HAND; break; }
             }
         }
-
-        bool childGone = false;
-        if (hProc && WaitForSingleObject(hProc, 0) == WAIT_OBJECT_0) childGone = true;
-
-        // Safety poll: reconcile by PID and by the overlay window, so closing the
-        // GUI with its own power button always flips the loader back to "launch".
-        if (!childGone && pid && (state == Running || state == Launching) && now >= nextProcPoll) {
-            nextProcPoll = now + 0.5;
-            if (!ProcessAliveByPid(pid)) childGone = true;
-            else if (OverlayWindowExists(pid)) sawOverlay = true;
-            else if (sawOverlay && state == Running) childGone = true;
-        }
-        if ((state == Running || state == Launching) && !hProc) childGone = true;
-
-        if (childGone) {
-            if (hProc) {
-                if (WaitForSingleObject(hProc, 0) == WAIT_TIMEOUT) {
-                    if (hJob) TerminateJobObject(hJob, 1);
-                    TerminateProcess(hProc, 0);
-                }
-                CloseHandle(hProc);
-            }
-            hProc = nullptr;
-            if (hJob) { CloseHandle(hJob); hJob = nullptr; }
-            pid = 0;
-            nextProcPoll = 0.0;
-            sawOverlay = false;
-            if (state == Launching) {
-                state = Error;
-                SetNote(L"SILENZIO ЗАВЕРШИЛСЯ ПРИ ЗАПУСКЕ", 2, 0.0);
-            } else if (state == Running) {
-                state = Idle;
-                SetNote(L"SILENZIO ЗАКРЫТ", 1, 3.2);
-            }
-        }
-        if (state == Launching && t - launchStart >= 1.15) {
-            state = Running;
-            SetNote(L"SILENZIO ЗАПУЩЕН", 1, 3.0);
-        }
-        if (now >= nextCs2Poll) {
-            nextCs2Poll = now + 0.8;
-            cs2 = ProcessExists(L"cs2.exe");
-        }
-        if (noteUntil > 0.0 && t >= noteUntil) {
-            note.clear();
-            noteUntil = 0.0;
-        }
-
-        const float k = std::min(1.f, dt * 14.f);
-        hvClose += ((hoverClose ? 1.f : 0.f) - hvClose) * k;
-        hvMin += ((hoverMin ? 1.f : 0.f) - hvMin) * k;
-        hvBtn += ((hoverBtn ? 1.f : 0.f) - hvBtn) * k;
+        SetCursor(LoadCursorW(nullptr, cursor));
+        return TRUE;
     }
-
-    // ----- dynamic drawing (pure GDI: AlphaBlend of cached sprites) --------
-    void DrawParticlesGdi(HDC dst) {
-        for (const auto& p : parts) {
-            const float x = M + p.x + std::sin((float)t * 0.5f + p.ph) * 10.f;
-            const float y = M + p.y;
-            float a = p.al * (0.55f + 0.45f * std::sin((float)t * 1.25f + p.ph));
-            a = std::clamp(a, 0.f, 255.f);
-            const Sprite& dot = particleDot[p.size];
-            BlendSprite(dst, dot, Px(x - dot.cw * 0.5f), Px(y - dot.ch * 0.5f), (int)std::lround(a));
+    case WM_ERASEBKGND: return 1;
+    case WM_PAINT: {
+        PAINTSTRUCT paint{};
+        BeginPaint(window_, &paint);
+        EndPaint(window_, &paint);
+        return 0;
+    }
+    case WM_MOUSEMOVE: {
+        if (!tracking_) {
+            TRACKMOUSEEVENT tracking{sizeof(tracking), TME_LEAVE, window_, 0};
+            TrackMouseEvent(&tracking);
+            tracking_ = true;
         }
-    }
-
-    void DrawTopHighlightGdi(HDC dst) {
-        const float u = (float)std::fmod(t * 0.14, 1.0);
-        const float x0 = M - 180.f + (CW + 360.f) * u;
-        BlendSpriteA(dst, topHL, x0 - 120.f - PadLog(), M - PadLog());
-    }
-
-    void DrawHeroGdi(HDC dst) {
-        if (!heroLogo.ok()) return;
-        const float cx = M + 380.f;
-        const float lf = std::sin((float)t * 0.85f) * 3.f;
-        const float logoCy = M + 134.f + lf;
-        BlendSpriteA(dst, heroLogo, cx - heroLogo.w * 0.5f, logoCy - heroLogo.h * 0.5f);
-    }
-
-    void DrawWindowButtonsGdi(HDC dst) {
-        if (hvMin > 0.004f) BlendCentered(dst, minHover, M + 682.f, M + 28.f, hvMin);
-        if (hvClose > 0.004f) BlendCentered(dst, closeHover, M + 722.f, M + 28.f, hvClose);
-    }
-
-    void DrawChipsGdi(HDC dst) {
-        const Sprite& c1 = chipCs2[cs2 ? 1 : 0];
-        const float cy = M + 290.f;
-        BlendSpriteA(dst, c1, M + 380.f - c1.w * 0.5f, cy - c1.h * 0.5f);
-    }
-
-    void DrawButtonGdi(HDC dst) {
-        const float bx = M + 230.f, byBase = M + 324.f, bw = 300.f, bh = 54.f;
-        const bool down = (pressed == 3 && hoverBtn);
-        const float by = byBase + (down ? 1.5f : 0.f);
-        const float bcx = bx + bw * 0.5f;
-        const float bcy = by + bh * 0.5f;
-        const float pad = PadLog();
-
-        if (state == Idle || state == Error) {
-            // Idle button + steady glow are baked into idleDC; draw only hover/press/shimmer deltas.
-            if (hvBtn > 0.004f) {
-                BlendCentered(dst, glowBtnTeal, bcx, byBase + bh * 0.5f + 14.f, 0.52f * hvBtn);
-                BlendSprite(dst, btnLaunch[1], Px(bx - pad), Px(by - pad), (int)std::lround(hvBtn * 255.f));
-            }
-            if (down) BlendSprite(dst, pressShade, Px(bx - pad), Px(by - pad));
-
-            const float cyc = (float)std::fmod(t, 3.4);
-            if (cyc < 1.05f) {
-                const float u = cyc / 1.05f;
-                const float x0 = bx - 90.f + (bw + 180.f) * u;
-                const int saved = SaveDC(dst);
-                HRGN rgn = CreateRoundRectRgn(Px(bx), Px(by), Px(bx + bw) + 1, Px(by + bh) + 1, Px(bh), Px(bh));
-                if (rgn) SelectClipRgn(dst, rgn);
-                BlendSpriteA(dst, shimmer, x0 - 26.f - pad, by - pad);
-                if (saved) RestoreDC(dst, saved);
-                if (rgn) DeleteObject(rgn);
-            }
-        } else if (state == Launching) {
-            BlendCentered(dst, glowBtnTeal, bcx, bcy + 12.f, 0.36f);
-            BlendSprite(dst, btnLaunching, Px(bx - pad), Px(by - pad));
-
-            const int dots = 1 + ((int)(t * 3.0) % 3);
-            static const wchar_t* kDots[3] = { L"ЗАПУСК.", L"ЗАПУСК..", L"ЗАПУСК..." };
-            const Sprite& lbl = GetTextSprite(kDots[dots - 1], 12.5f, 3.0f, A(255, 214, 248, 243));
-            BlendCentered(dst, lbl, bcx, bcy - 4.f);
-
-            const float p = EaseInOut((float)((t - launchStart) / 1.05));
-            const float px = bx + 30.f, pw = bw - 60.f, py = by + bh - 12.5f, ph = 3.f;
-            BlendSpriteA(dst, progTrack, px - pad, py - pad);
-
-            const float fw = std::max(ph, pw * p);
-            const int cropW = std::max(1, Px(fw));
-            const int cropH = std::max(1, Px(ph));
-            BLENDFUNCTION bf{ AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
-            AlphaBlend(dst, Px(px), Px(py), cropW, cropH,
-                       progFill.dc, kSpritePadPx, kSpritePadPx, cropW, cropH, bf);
-            BlendCentered(dst, glowKnob, px + fw, py + ph * 0.5f, 0.9f);
-        } else { // Running
-            BlendCentered(dst, glowBtnTeal, bcx, bcy + 14.f, 0.36f * (1.f - hvBtn));
-            BlendCentered(dst, glowBtnRed, bcx, bcy + 14.f, 0.44f * hvBtn);
-            BlendSprite(dst, btnStop[0], Px(bx - pad), Px(by - pad), (int)std::lround((1.f - hvBtn) * 255.f));
-            if (hvBtn > 0.004f) BlendSprite(dst, btnStop[1], Px(bx - pad), Px(by - pad), (int)std::lround(hvBtn * 255.f));
+        mouseX_ = static_cast<float>(GET_X_LPARAM(lparam)) / scale_;
+        mouseY_ = static_cast<float>(GET_Y_LPARAM(lparam)) / scale_;
+        if (moving_) {
+            POINT cursor{};
+            GetCursorPos(&cursor);
+            SetWindowPos(window_, nullptr,
+                         moveWindow_.left + cursor.x - moveOrigin_.x,
+                         moveWindow_.top + cursor.y - moveOrigin_.y, 0, 0,
+                         SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         }
+        return 0;
     }
-
-    void DrawStatusGdi(HDC dst) {
-        std::wstring st;
-        Color sc = A(255, 104, 144, 140);
-        if (!note.empty()) {
-            st = note;
-            sc = (noteKind == 2) ? A(255, 255, 138, 138) : A(255, 118, 224, 210);
-        } else if (state == Idle) {
-            st = L"ГОТОВ К ЗАПУСКУ";
-        } else if (state == Launching) {
-            st = L"ПОДКЛЮЧЕНИЕ К SILENZIO";
-            sc = A(255, 118, 224, 210);
-        } else if (state == Running) {
-            st = cs2 ? L"SILENZIO РАБОТАЕТ  ·  ОВЕРЛЕЙ ПОВЕРХ CS2"
-                     : L"SILENZIO РАБОТАЕТ  ·  ОЖИДАНИЕ CS2";
-            sc = A(255, 110, 226, 211);
-        } else {
-            st = L"ОШИБКА ЗАПУСКА";
-            sc = A(255, 255, 138, 138);
-        }
-        const Sprite& sp = GetTextSprite(st, 9.8f, 2.0f, sc);
-        BlendCentered(dst, sp, M + 380.f, M + 402.f);
-    }
-
-    void Render() {
-        if (!memDC || !baseDC || !idleDC) return;
-
-        // 1) cached base layer: raw GDI blit
-        const bool idleBase = (state == Idle || state == Error);
-        BitBlt(memDC, 0, 0, bufW, bufH, idleBase ? idleDC : baseDC, 0, 0, SRCCOPY);
-
-        // 2) particles stay inside the card by construction: no clip region needed
-        DrawParticlesGdi(memDC);
-
-        // 3) dynamic sprites
-        DrawTopHighlightGdi(memDC);
-        DrawHeroGdi(memDC);
-        DrawWindowButtonsGdi(memDC);
-        DrawChipsGdi(memDC);
-        DrawButtonGdi(memDC);
-        DrawStatusGdi(memDC);
-
-        Present();
-    }
-
-    void Run() {
-        timeBeginPeriod(1);
-        lastT = NowSec();
-        double nextFrame = lastT;
-        bool running = true;
-        // MsgWaitForMultipleObjectsEx needs a non-empty handle array; this event is
-        // never signalled and only serves as a placeholder so the wait actually sleeps.
-        HANDLE waitEvt = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-        while (running) {
-            MSG msg;
-            while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
-                if (msg.message == WM_QUIT) { running = false; break; }
-                TranslateMessage(&msg);
-                DispatchMessageW(&msg);
-            }
-            if (!running) break;
-
-            const double now = NowSec();
-            if (now >= nextFrame) {
-                Update();
-                const bool minimized = IsIconic(hwnd) != FALSE || !IsWindowVisible(hwnd);
-                if (!minimized) Render();
-
-                const bool busy = (state == Launching) || pressed != 0 ||
-                    std::abs(hvBtn - (hoverBtn ? 1.f : 0.f)) > 0.002f ||
-                    std::abs(hvClose - (hoverClose ? 1.f : 0.f)) > 0.002f ||
-                    std::abs(hvMin - (hoverMin ? 1.f : 0.f)) > 0.002f;
-                const double interval = minimized ? 0.25 : (busy ? (1.0 / 60.0) : (1.0 / 25.0));
-                nextFrame = now + interval; // now = frame start; stays on a steady cadence
-            }
-
-            const double wait = nextFrame - NowSec();
-            const DWORD ms = wait <= 0.0 ? 0 : (DWORD)(wait * 1000.0);
-            MsgWaitForMultipleObjectsEx(1, &waitEvt, ms, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
-        }
-        if (waitEvt) CloseHandle(waitEvt);
-        timeEndPeriod(1);
-    }
-
-    static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
-        App* app = nullptr;
-        if (msg == WM_NCCREATE) {
-            auto* cs = (CREATESTRUCTW*)lParam;
-            app = (App*)cs->lpCreateParams;
-            app->hwnd = hwnd;
-            SetWindowLongPtrW(hwnd, GWLP_USERDATA, (LONG_PTR)app);
-        } else {
-            app = (App*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
-        }
-        if (!app) return DefWindowProcW(hwnd, msg, wParam, lParam);
-
-        switch (msg) {
-        case WM_ERASEBKGND:
-            return 1;
-
-        case WM_PAINT: {
-            PAINTSTRUCT ps;
-            BeginPaint(hwnd, &ps);
-            EndPaint(hwnd, &ps);
+    case WM_MOUSELEAVE:
+        mouseX_ = mouseY_ = -1.0f;
+        tracking_ = false;
+        return 0;
+    case WM_LBUTTONDOWN:
+        if (!interactive()) return 0;
+        mouseX_ = static_cast<float>(GET_X_LPARAM(lparam)) / scale_;
+        mouseY_ = static_cast<float>(GET_Y_LPARAM(lparam)) / scale_;
+        for (auto it = hits_.rbegin(); it != hits_.rend(); ++it) {
+            if (!it->bounds.contains(mouseX_, mouseY_)) continue;
+            pressSpring_.tick(1.0f, 0.05f);
+            it->action();
             return 0;
         }
-
-        case WM_NCHITTEST: {
-            POINT pt{ (short)LOWORD(lParam), (short)HIWORD(lParam) };
-            ScreenToClient(hwnd, &pt);
-            const float x = (float)pt.x / app->scale;
-            const float y = (float)pt.y / app->scale;
-            return app->InCard(x, y) ? HTCLIENT : HTTRANSPARENT;
+        // Free top area drags the window (same rule as burmalda).
+        if (mouseY_ < 108.0f) {
+            moving_ = true;
+            GetCursorPos(&moveOrigin_);
+            GetWindowRect(window_, &moveWindow_);
+            SetCapture(window_);
         }
+        return 0;
+    case WM_LBUTTONUP:
+        pressSpring_.tick(0.0f, 0.05f);
+        moving_ = false;
+        if (GetCapture() == window_) ReleaseCapture();
+        return 0;
+    case WM_CAPTURECHANGED:
+        moving_ = false;
+        return 0;
+    case WM_KILLFOCUS:
+        moving_ = false;
+        return 0;
+    case WM_DPICHANGED: {
+        scale_ = static_cast<float>(HIWORD(wparam)) / 96.0f;
+        const auto* rect = reinterpret_cast<RECT*>(lparam);
+        const int w = static_cast<int>(std::ceil(width_ * scale_));
+        const int h = static_cast<int>(std::ceil(height_ * scale_));
+        SetWindowPos(window_, nullptr, rect->left, rect->top, w, h,
+                     SWP_NOZORDER | SWP_NOACTIVATE);
+        renderer_.resize(w, h, scale_);
+        return 0;
+    }
+    case WM_KEYDOWN:
+        if (wparam == VK_ESCAPE) { SendMessageW(window_, WM_CLOSE, 0, 0); return 0; }
+        break;
+    case WM_CLOSE:
+        closing_ = true;
+        opening_.to(0.0f, 0.18f);
+        return 0;
+    case WM_DESTROY:
+        // Job object kills the client when the loader dies.
+        if (job_) { CloseHandle(job_.get()); job_.release(); }
+        PostQuitMessage(0);
+        return 0;
+    }
+    return DefWindowProcW(window_, message, wparam, lparam);
+}
 
-        case WM_SETCURSOR: {
-            if (LOWORD(lParam) == HTCLIENT) {
-                const bool any = app->hoverClose || app->hoverMin || app->hoverBtn;
-                SetCursor(LoadCursorW(nullptr, any ? IDC_HAND : IDC_ARROW));
-                return TRUE;
+void Application::setStatus(const std::wstring& message, double duration) {
+    message_ = message;
+    messageUntil_ = duration > 0.0 ? t_ + duration : 0.0;
+}
+
+void Application::terminate() {
+    if (child_ && WaitForSingleObject(child_.get(), 0) == WAIT_TIMEOUT) {
+        if (job_) TerminateJobObject(job_.get(), 1);
+        TerminateProcess(child_.get(), 0);
+        WaitForSingleObject(child_.get(), 2000);
+    }
+    child_.reset();
+    if (job_) { CloseHandle(job_.get()); job_.release(); }
+    pid_ = 0;
+    sawOverlay_ = false;
+}
+
+void Application::launch() {
+    terminate();
+    job_.reset(makeKillOnCloseJob());
+    const std::wstring exe = (exeDir_ / kTargetExe).wstring();
+    const std::wstring candidates[] = {
+        exe,
+        (exeDir_ / L"..\\build\\Silenzio.exe").wstring(),
+        (exeDir_ / L"..\\_b\\Silenzio.exe").wstring()
+    };
+    std::wstring found;
+    for (const auto& candidate : candidates) {
+        if (GetFileAttributesW(candidate.c_str()) != INVALID_FILE_ATTRIBUTES) {
+            wchar_t full[1024]{};
+            if (GetFullPathNameW(candidate.c_str(), 1024, full, nullptr) > 0) {
+                found = full;
+            } else {
+                found = candidate;
             }
             break;
         }
-
-        case WM_MOUSEMOVE: {
-            const float x = (float)(short)LOWORD(lParam) / app->scale;
-            const float y = (float)(short)HIWORD(lParam) / app->scale;
-            app->SetMouse(x, y);
-            if (!app->trackingMouse) {
-                TRACKMOUSEEVENT tme{ sizeof(tme), TME_LEAVE, hwnd, 0 };
-                TrackMouseEvent(&tme);
-                app->trackingMouse = true;
-            }
-            return 0;
-        }
-
-        case WM_MOUSELEAVE:
-            app->trackingMouse = false;
-            app->SetMouse(-9999.f, -9999.f);
-            return 0;
-
-        case WM_LBUTTONDOWN: {
-            const float x = (float)(short)LOWORD(lParam) / app->scale;
-            const float y = (float)(short)HIWORD(lParam) / app->scale;
-            app->SetMouse(x, y);
-            if (app->hoverClose) app->pressed = 1;
-            else if (app->hoverMin) app->pressed = 2;
-            else if (app->hoverBtn) app->pressed = 3;
-            else if (app->InDragZone(x, y)) {
-                app->pressed = 0;
-                ReleaseCapture();
-                SendMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, 0);
-            }
-            return 0;
-        }
-
-        case WM_LBUTTONUP: {
-            const float x = (float)(short)LOWORD(lParam) / app->scale;
-            const float y = (float)(short)HIWORD(lParam) / app->scale;
-            app->SetMouse(x, y);
-            const int p = app->pressed;
-            app->pressed = 0;
-            if (p == 1 && app->hoverClose) PostMessageW(hwnd, WM_CLOSE, 0, 0);
-            else if (p == 2 && app->hoverMin) ShowWindow(hwnd, SW_MINIMIZE);
-            else if (p == 3 && app->hoverBtn) app->Trigger();
-            return 0;
-        }
-
-        case WM_KEYDOWN:
-            if (wParam == VK_RETURN && (app->state == Idle || app->state == Error)) app->Trigger();
-            return 0;
-
-        case WM_DPICHANGED:
-            app->OnDpiChanged(HIWORD(wParam), (RECT*)lParam);
-            return 0;
-
-        case WM_CLOSE:
-            DestroyWindow(hwnd);
-            return 0;
-
-        case WM_DESTROY:
-            app->StopProc();
-            PostQuitMessage(0);
-            return 0;
-        }
-        return DefWindowProcW(hwnd, msg, wParam, lParam);
     }
-};
+    if (found.empty()) {
+        state_ = State::Error;
+        setStatus(L"Silenzio.exe не найден");
+        return;
+    }
+    std::wstring workdir = found;
+    const size_t slash = workdir.find_last_of(L"\\/");
+    if (slash != std::wstring::npos) workdir.resize(slash);
+
+    std::wstring command = L"\"" + found + L"\" --silent";
+    STARTUPINFOW startup{sizeof(startup)};
+    startup.dwFlags = STARTF_USESHOWWINDOW;
+    startup.wShowWindow = SW_HIDE;
+    PROCESS_INFORMATION process{};
+    if (!CreateProcessW(found.c_str(), command.data(), nullptr, nullptr, FALSE,
+                        CREATE_NO_WINDOW | CREATE_SUSPENDED, nullptr,
+                        workdir.c_str(), &startup, &process)) {
+        if (job_) { CloseHandle(job_.get()); job_.release(); }
+        state_ = State::Error;
+        setStatus(L"Не удалось запустить Silenzio");
+        return;
+    }
+    if (job_) AssignProcessToJobObject(job_.get(), process.hProcess);
+    ResumeThread(process.hThread);
+    CloseHandle(process.hThread);
+    child_.reset(process.hProcess);
+    pid_ = process.dwProcessId;
+    state_ = State::Launching;
+    launchStart_ = t_;
+}
+
+void Application::start() {
+    message_.clear();
+    launch();
+}
+
+void Application::stop() {
+    message_.clear();
+    terminate();
+    state_ = State::Idle;
+    setStatus(L"Silenzio выгружен", 3.2);
+}
+
+void Application::frame() {
+    const auto now = std::chrono::steady_clock::now();
+    const float interval = std::chrono::duration<float, std::milli>(now - last_).count();
+    dt_ = std::min(interval / 1000.0f, 0.1f);
+    last_ = now;
+    t_ = std::chrono::duration<double>(now.time_since_epoch()).count();
+
+    bool childGone = false;
+    if (child_ && WaitForSingleObject(child_.get(), 0) == WAIT_OBJECT_0) childGone = true;
+    if (!childGone && pid_ && (state_ == State::Running || state_ == State::Launching) &&
+        t_ >= nextProcPoll_) {
+        nextProcPoll_ = t_ + 0.5;
+        if (!processAlive(pid_)) childGone = true;
+        else if (overlayWindowExists(pid_)) sawOverlay_ = true;
+        else if (sawOverlay_ && state_ == State::Running) childGone = true;
+    }
+    if ((state_ == State::Running || state_ == State::Launching) && !child_) childGone = true;
+
+    if (childGone) {
+        terminate();
+        if (state_ == State::Launching) {
+            state_ = State::Error;
+            setStatus(L"Silenzio завершился раньше времени");
+        } else if (state_ == State::Running) {
+            state_ = State::Idle;
+            setStatus(L"Silenzio закрыт", 3.2);
+        }
+    }
+    if (state_ == State::Launching && t_ - launchStart_ >= 1.15) {
+        state_ = State::Running;
+        setStatus(L"Silenzio запущен", 3.0);
+    }
+    if (t_ >= nextCs2Poll_) {
+        nextCs2Poll_ = t_ + 0.8;
+        cs2Running_ = findPidByName(kClientExe) != 0;
+    }
+    if (messageUntil_ > 0.0 && t_ >= messageUntil_) {
+        message_.clear();
+        messageUntil_ = 0.0;
+    }
+
+    opening_.tick(dt_);
+    closeHover_.tick(dt_);
+    buttonHover_.tick(dt_);
+    focusHover_.tick(dt_);
+    paint();
+    if (closing_ && opening_.value <= 0.001f) DestroyWindow(window_);
+}
+
+void Application::button(int id, Rect rect, const std::wstring& label,
+                         std::function<void()> action, bool enabled, bool primary) {
+    const bool hover = enabled && rect.contains(mouseX_, mouseY_);
+    const float progress = animate(id, hover ? 1.0f : 0.0f);
+    const Color base = primary && enabled ? palette::blue : palette::group;
+    Color fill{base.r + progress * 0.035f, base.g + progress * 0.035f,
+               base.b + progress * 0.035f, 1.0f};
+    renderer_.shape(rect, 18.0f, fill);
+    renderer_.text(label, rect, 16.0f, enabled ? palette::text : palette::tertiary, true,
+                   DWRITE_TEXT_ALIGNMENT_CENTER);
+    if (enabled) hits_.push_back({rect, std::move(action)});
+}
+
+void Application::iconButton(Rect rect, std::function<void()> action) {
+    hits_.push_back({rect, std::move(action)});
+    const bool hover = rect.contains(mouseX_, mouseY_);
+    // Lighter plate than the sidebar, hover brightens it further.
+    Color plate = rgb(0x2a2a2e);
+    if (hover) plate = rgb(0x3a3a3f);
+    renderer_.rounded(rect, 10.0f, plate);
+    // Close icon (X)
+    const float cx = rect.x + rect.w / 2, cy = rect.y + rect.h / 2;
+    const float r = 6.0f;
+    renderer_.line(cx - r, cy - r, cx + r, cy + r, palette::text, 1.8f);
+    renderer_.line(cx + r, cy - r, cx - r, cy + r, palette::text, 1.8f);
+}
+
+void Application::paint() {
+    hits_.clear();
+    renderer_.begin(0.965f + opening_.value * 0.035f);
+    loader();
+    renderer_.end(255);
+}
+
+void Application::loader() {
+    renderer_.shape({0, 0, width_, height_}, kRadius, palette::background);
+    renderer_.shape({8, 8, width_ - 16, height_ - 16}, 38, palette::sidebar);
+
+    // Silenzio mark (Logo.png) + wordmark.
+    renderer_.image(exeDir_ / L"Logo.png", {32, 26, 40, 40}, 10);
+    renderer_.text(L"Silenzio", {84, 30, 220, 40}, 29, palette::text, true);
+    renderer_.text(L"CS2 external client", {84, 74, 320, 24}, 13, palette::secondary);
+
+    iconButton({width_ - 56, 24, 36, 36}, [this] { SendMessageW(window_, WM_CLOSE, 0, 0); });
+
+    // Game status card with CS2 banner art on the right (fades in from the left).
+    renderer_.shape({32, 116, width_ - 64, 120}, 22, palette::group);
+    renderer_.image(exeDir_ / L"assets\\cs2-banner.png",
+                    {32, 116, width_ - 64, 120}, 22, 0.88f, true);
+    renderer_.text(L"Counter-Strike 2", {52, 134, 292, 32}, 21, palette::text, true);
+    const wchar_t* gameStatus =
+        cs2Running_ ? L"Игра запущена" : L"Ожидание запуска игры";
+    renderer_.text(gameStatus, {52, 174, 292, 26}, 14, palette::secondary);
+
+    // Status line: state / message.
+    std::wstring status;
+    Color statusColor = palette::secondary;
+    if (!message_.empty()) {
+        status = message_;
+        statusColor = state_ == State::Error ? rgb(0xff9f9a) : rgb(0x9fe8df);
+    } else {
+        switch (state_) {
+        case State::Idle:     status = L"Готов к запуску"; break;
+        case State::Launching: status = L"Запуск..."; statusColor = rgb(0x9fe8df); break;
+        case State::Running:  status = cs2Running_
+                                  ? L"Silenzio подключён к CS2"
+                                  : L"Silenzio запущен — CS2 не найден";
+                              statusColor = rgb(0x9fe8df); break;
+        case State::Error:    status = L"Ошибка запуска";
+                              statusColor = rgb(0xff9f9a); break;
+        }
+    }
+    renderer_.text(status, {32, 250, width_ - 64, 26}, 14, statusColor);
+
+    // Launch / stop button.
+    const bool running = state_ == State::Running || state_ == State::Launching;
+    const wchar_t* label = running ? (state_ == State::Launching ? L"Запуск..." : L"Выгрузить")
+                                   : L"Загрузить";
+    const bool enabled = state_ != State::Launching;
+    button(401, {32, 286, width_ - 64, 56}, label, [this] {
+        if (state_ == State::Running) stop();
+        else if (state_ != State::Launching) start();
+    }, enabled, !running);
+
+    renderer_.text(running ? L"Клиент активен" : L"Клиент не запущен",
+                   {32, 356, width_ - 64, 24}, 13, palette::secondary);
+
+    button(402, {32, 388, width_ - 64, 44}, L"Перейти в игру", [this] {        if (cs2Running_) {
+            const DWORD cs2pid = findPidByName(kClientExe);
+            Handle snap(CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0));
+            // Simple foreground switch: find the CS2 window by PID.
+            struct Ctx { DWORD pid; HWND hwnd; } ctx{cs2pid, nullptr};
+            EnumWindows([](HWND h, LPARAM lp) -> BOOL {
+                auto* c = reinterpret_cast<Ctx*>(lp);
+                DWORD wpid = 0;
+                GetWindowThreadProcessId(h, &wpid);
+                if (wpid == c->pid && IsWindowVisible(h) &&
+                    !GetWindow(h, GW_OWNER)) {
+                    c->hwnd = h;
+                    return FALSE;
+                }
+                return TRUE;
+            }, reinterpret_cast<LPARAM>(&ctx));
+            if (ctx.hwnd) SetForegroundWindow(ctx.hwnd);
+        }
+    }, cs2Running_);
+}
 
 } // namespace
 
-int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
-    GdiplusStartupInput gsi;
-    ULONG_PTR token = 0;
-    if (GdiplusStartup(&token, &gsi, nullptr) != Ok) return 1;
-
-    int rc = 0;
-    {
-        App* app = new App();
-        if (!app->Init(hInstance)) {
-            rc = 1;
-        } else {
-            app->Run();
-        }
-        delete app;
+int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    if (FAILED(com)) return 1;
+    int result = 1;
+    try {
+        Application app{exeDirectory()};
+        result = app.run(instance);
+    } catch (const std::exception& error) {
+        MessageBoxA(nullptr, error.what(), "Silenzio", MB_OK | MB_ICONERROR);
     }
-    GdiplusShutdown(token);
-    return rc;
+    CoUninitialize();
+    return result;
 }

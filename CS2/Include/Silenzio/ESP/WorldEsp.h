@@ -151,6 +151,10 @@ struct Config {
         { 0.40f, 0.80f, 1.00f, 1.00f },
     };
     float bombColor[4] = { 1.00f, 0.84f, 0.00f, 1.00f }; // planted C4 box + "C4"
+
+    // Opaque handle of the overlay D3D11 device (IUnknown*), used to load the
+    // per-weapon PNG icons; null keeps the vector-glyph fallback.
+    void* device = nullptr;
 };
 
 struct LandingInfo {

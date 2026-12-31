@@ -159,6 +159,10 @@ struct OverlayConfig {
     bool  worldEspItemKits = true;
     bool  worldEspItemNames = true;
     bool  worldEspItemAmmo = true;
+    bool  worldEspItemIcons = true;
+    bool  worldEspItemBox = true;
+    float worldEspItemIconSize = 26.f;
+    float worldEspItemTextSize = 11.f;
     // Per-type grenade palette shared by Grenade ESP trails and live trajectory:
     // 0 Smoke, 1 Molotov/Incendiary, 2 Flash, 3 HE, 4 Decoy.
     float grenadeColors[5][4] = {
@@ -385,7 +389,7 @@ struct OverlayConfig {
 
     int   lang          = 0; // 0=RU 1=EN
     int   activeTab     = 0; // 0=Aimbot 1=Visual 2=Recoil 3=Misc 4=Configs 5=Skins 6=Settings
-    bool  cfgAutosave   = true; // auto-save the active config on changes
+    bool  cfgAutosave   = false; // auto-save the active config on changes
     bool  uiToasts      = true; // show toast notifications
     int   visualSubTab  = 0; // 0=enemies 1=chams 2=weapons 3=world 4=HUD
     int   miscSubTab    = 0; // 0=movement 1=grenades 2=other (section 11)
@@ -410,7 +414,7 @@ struct OverlayConfig {
     HudLayout hudLayout  = DefaultHudLayout();
 
     int   colorPreset   = 0;
-    float accentColor[4] = { 26.f / 255.f, 199.f / 255.f, 189.f / 255.f, 1.f };
+    float accentColor[4] = { 10.f / 255.f, 132.f / 255.f, 1.f, 1.f };
 };
 
 inline KeyBind* FeatBindOf(OverlayConfig& c, FeatBind f) {
@@ -437,7 +441,7 @@ public:
 
     bool IsRunning() const { return running_.load(); }
     void RequestQuit()     { running_.store(false);  }
-    bool IsQuitAnimating() const { return shatterActive_; }
+    bool IsQuitAnimating() const { return quitAnimActive_; }
 
     HWND                 Hwnd()   const { return hwnd_;   }
     ID3D11Device*        Device() const { return device_; }
@@ -464,6 +468,7 @@ public:
     bool undoPrevValid_ = false;
 
     void PushToast(const char* msg, float seconds = 2.f);
+    void MaterialStylePicker(const char* id, int& style, bool ru);
     bool SaveConfig(const char* path = nullptr);
     bool LoadConfig(const char* path = nullptr);
 
@@ -490,6 +495,12 @@ private:
     void DrawQuitShatter();
     void DrawBrand();
     void DrawHeaderTabs(bool ru, float fillW);
+    float sidebarSelection_ = -1.f;
+    float sidebarExpansion_[3]{};
+    int collapsedSidebarGroup_ = -1;
+    int menuPage_ = -1;
+    int menuPageFrom_ = -1;
+    float menuPageProgress_ = 1.f;
     void DrawToolbar(bool ru);
     void DrawSearchField(bool ru, float width);
     void DrawSearchDropdown(bool ru);
@@ -501,6 +512,7 @@ private:
     void DrawTriggerbotPanel(bool ru);
     void DrawTabVisual(bool ru);
     void DrawEspEnemies(bool ru);
+    void DrawWorldCamera(bool ru);
     void DrawEspWeapons(bool ru);
     void DrawChamsPanel(bool ru);
     void DrawWorldPanel(bool ru);
@@ -586,7 +598,11 @@ private:
     int   searchSel_ = 0;
     float searchFocusAnim_ = 0.f;
     float searchOpenAnim_ = 0.f;
-    float searchCaretBlink_ = 0.f;
+    float searchFieldX_ = 0.f;
+    float searchFieldY_ = 0.f;
+    float searchFieldBottom_ = 0.f;
+    float searchFieldWidth_ = 0.f;
+    bool  searchScrollToSelection_ = false;
     std::vector<Search::Result> searchResults_;
     std::string searchPulseId_;
     float searchPulseTimer_ = 0.f;
@@ -653,23 +669,13 @@ private:
     float  menuAnim_ = 0.f;
     bool   menuAnimClosing_ = false;
 
-    // "Quit client" glass-shatter animation.
-    struct ShatterPt { float x = 0.f, y = 0.f; };
-    struct ShatterShard {
-        std::vector<ShatterPt> pts;
-        float cx = 0.f, cy = 0.f;
-        float dirx = 0.f, diry = 0.f;
-        float speed = 0.f, angVel = 0.f;
-        float alphaMul = 1.f;
-        int   shade = 0;
-        int   hi = 0;
-    };
-    struct ShatterSpark { float x = 0.f, y = 0.f, vx = 0.f, vy = 0.f, size = 0.f, life = 0.f; };
-    bool   shatterActive_ = false;
-    float  shatterT_ = 0.f;
-    float  shatterOriginX_ = 0.f, shatterOriginY_ = 0.f;
-    std::vector<ShatterShard> shatterShards_;
-    std::vector<ShatterSpark> shatterSparks_;
+    // "Quit client" Apple-style close animation (window folds into the power
+    // button, like macOS minimize-to-Dock).
+    bool   quitAnimActive_ = false;
+    float  quitAnimT_ = 0.f;
+    float  quitOriginX_ = 0.f, quitOriginY_ = 0.f;   // target point (power button)
+    float  quitRectX_ = 0.f, quitRectY_ = 0.f;
+    float  quitRectW_ = 0.f, quitRectH_ = 0.f;
     float  powerBtnX_ = 0.f, powerBtnY_ = 0.f;
     bool   powerBtnValid_ = false;
 
@@ -681,6 +687,9 @@ private:
         bool  active;
     };
     Toast toasts_[kMaxToasts]{};
+    bool toastDragging_ = false;
+    float toastDragOffsetX_ = 0.f;
+    float toastDragOffsetY_ = 0.f;
 };
 
 } // namespace Silenzio

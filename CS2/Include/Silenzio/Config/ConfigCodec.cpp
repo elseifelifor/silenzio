@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "Silenzio/Gui/Gui.h"
+#include "Silenzio/ESP/MaterialChams.h"
 #include "Silenzio/Gui/MiscGroups.h"
 #include "Silenzio/Skins/SkinCatalog.h"
 #include "Silenzio/Skins/AgentCatalog.h"
@@ -68,7 +69,7 @@ void AppendOff2(std::string& out, const char* k, const HudElementPos& p) {
 
 } // namespace
 
-std::string SerializeConfig(const OverlayConfig& c) {
+static std::string SerializeConfig(const OverlayConfig& c, bool includeNavigation) {
     std::string o;
     o.reserve(8192);
     AppendInt(o, "cfgVersion", kConfigSchemaVersion);
@@ -181,6 +182,10 @@ std::string SerializeConfig(const OverlayConfig& c) {
     AppendBool(o, "worldEspItemKits", c.worldEspItemKits);
     AppendBool(o, "worldEspItemNames", c.worldEspItemNames);
     AppendBool(o, "worldEspItemAmmo", c.worldEspItemAmmo);
+    AppendBool(o, "worldEspItemIcons", c.worldEspItemIcons);
+    AppendBool(o, "worldEspItemBox", c.worldEspItemBox);
+    AppendFloat(o, "worldEspItemIconSize", c.worldEspItemIconSize);
+    AppendFloat(o, "worldEspItemTextSize", c.worldEspItemTextSize);
     for (int i = 0; i < 5; ++i) {
         char k[32];
         std::snprintf(k, sizeof(k), "grenadeColor%d", i);
@@ -216,7 +221,7 @@ std::string SerializeConfig(const OverlayConfig& c) {
     AppendBool(o, "nnRanker", c.nnRanker);
     AppendFloat(o, "nnRankerThreshold", c.nnRankerThreshold);
 
-    AppendInt(o, "weaponSelected", c.weaponSelected);
+    if (includeNavigation) AppendInt(o, "weaponSelected", c.weaponSelected);
     AppendBool(o, "triggerMaster", c.triggerMaster);
     AppendInt(o, "triggerFireMode", c.triggerFireMode);
     AppendBool(o, "rcsMaster", c.rcsMaster);
@@ -340,7 +345,7 @@ std::string SerializeConfig(const OverlayConfig& c) {
     }
 
     AppendBool(o, "skinsEnabled", c.skinsEnabled);
-    AppendInt(o, "skinPreviewTeam", c.skinPreviewTeam);
+    if (includeNavigation) AppendInt(o, "skinPreviewTeam", c.skinPreviewTeam);
     AppendInt(o, "skinAgentCT", c.skinAgentCT);
     AppendInt(o, "skinAgentT", c.skinAgentT);
     AppendInt(o, "skinKnifeType", c.skinKnifeType);
@@ -390,10 +395,18 @@ std::string SerializeConfig(const OverlayConfig& c) {
     AppendFloat(o, "aiCalibSensitivity", c.aiCalibSensitivity);
     AppendInt(o, "aiComputeDevice", c.aiComputeDevice);
     AppendInt(o, "aiThreads", c.aiThreads);
-    AppendInt(o, "miscSubTab", SanitizeMiscSubTab(c.miscSubTab));
+    if (includeNavigation) AppendInt(o, "miscSubTab", SanitizeMiscSubTab(c.miscSubTab));
     AppendBool(o, "cfgAutosave", c.cfgAutosave);
     AppendBool(o, "uiToasts", c.uiToasts);
     return o;
+}
+
+std::string SerializeConfig(const OverlayConfig& cfg) {
+    return SerializeConfig(cfg, true);
+}
+
+std::string SerializeConfigForComparison(const OverlayConfig& cfg) {
+    return SerializeConfig(cfg, false);
 }
 
 namespace {
@@ -698,6 +711,10 @@ bool ParseConfigText(const std::string& text, OverlayConfig& out, std::string* e
     r.Bool("worldEspItemKits", nc.worldEspItemKits);
     r.Bool("worldEspItemNames", nc.worldEspItemNames);
     r.Bool("worldEspItemAmmo", nc.worldEspItemAmmo);
+    r.Bool("worldEspItemIcons", nc.worldEspItemIcons);
+    r.Bool("worldEspItemBox", nc.worldEspItemBox);
+    r.Float("worldEspItemIconSize", nc.worldEspItemIconSize);
+    r.Float("worldEspItemTextSize", nc.worldEspItemTextSize);
     for (int i = 0; i < 5 && r.ok; ++i) {
         char k[32];
         std::snprintf(k, sizeof(k), "grenadeColor%d", i);
@@ -1122,8 +1139,8 @@ bool ParseConfigText(const std::string& text, OverlayConfig& out, std::string* e
     nc.espBoxStyle = std::clamp(nc.espBoxStyle, 0, 3);
     nc.espTracerStyle = std::clamp(nc.espTracerStyle, 0, 1);
     for (int g = 0; g < 6; ++g) {
-        nc.matChams[g].visibleMaterial = std::clamp(nc.matChams[g].visibleMaterial, 0, 3);
-        nc.matChams[g].hiddenMaterial = std::clamp(nc.matChams[g].hiddenMaterial, 0, 3);
+        nc.matChams[g].visibleMaterial = std::clamp(nc.matChams[g].visibleMaterial, 0, MatChams::kMaterialCount - 1);
+        nc.matChams[g].hiddenMaterial = std::clamp(nc.matChams[g].hiddenMaterial, 0, MatChams::kMaterialCount - 1);
     }
     nc.flashMaxAlpha = std::clamp(nc.flashMaxAlpha, 0.f, 255.f);
     nc.killEffect = std::clamp(nc.killEffect, 0, 16);

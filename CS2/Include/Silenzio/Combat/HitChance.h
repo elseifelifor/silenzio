@@ -121,11 +121,11 @@ inline float HitChance(const HitChanceInput& in) {
     const int n = std::max(1, in.pellets);
     if (n == 1) return p;
     const float any = 1.f - std::pow(1.f - p, static_cast<float>(n));
-    return (p >= 1.f) ? 1.f : std::clamp(any, 0.f, 1.f);
+    return (p >= 1.f) ? 1.f : std::clamp(any, 0.f, std::nextafter(1.f, 0.f));
 }
 
 inline bool GuaranteedHit(float chance) {
-    return chance >= 0.999999f;
+    return chance >= 1.f;
 }
 
 } // namespace Combat

@@ -52,6 +52,25 @@ int main() {
     CHECK(text1 == text2);
     CHECK(EncodeConfigCode(a) == EncodeConfigCode(b));
 
+    // Navigating the UI shouldn't dirty the config, but manual saves still
+    // round-trip the existing navigation fields and autosave preference.
+    b.weaponSelected = WeaponProfiles::kMp9;
+    b.miscSubTab = 2;
+    b.skinPreviewTeam = Skins::kTeamT;
+    CHECK(SerializeConfigForComparison(a) == SerializeConfigForComparison(b));
+    OverlayConfig navigation;
+    CHECK(ParseConfigText(SerializeConfig(b), navigation));
+    CHECK(navigation.weaponSelected == b.weaponSelected);
+    CHECK(navigation.miscSubTab == b.miscSubTab);
+    CHECK(navigation.skinPreviewTeam == b.skinPreviewTeam);
+    b.cfgAutosave = !a.cfgAutosave;
+    CHECK(SerializeConfigForComparison(a) != SerializeConfigForComparison(b));
+    CHECK(ParseConfigText(SerializeConfig(b), navigation));
+    CHECK(navigation.cfgAutosave == b.cfgAutosave);
+    b.cfgAutosave = a.cfgAutosave;
+    b.aimbotSmooth += 1.f;
+    CHECK(SerializeConfigForComparison(a) != SerializeConfigForComparison(b));
+
     OverlayConfig parsed;
     std::string err;
     CHECK(ParseConfigText(text1, parsed, &err));
@@ -404,7 +423,7 @@ int main() {
             "viewmodelY 999\n";
         OverlayConfig cl;
         CHECK(ParseConfigText(bad, cl, &e));
-        CHECK(cl.matChams[0].visibleMaterial >= 0 && cl.matChams[0].visibleMaterial <= 3);
+        CHECK(cl.matChams[0].visibleMaterial >= 0 && cl.matChams[0].visibleMaterial <= 5);
         // Legacy single-style key migrates into both visible and hidden styles.
         {
             OverlayConfig legacy;

@@ -374,13 +374,15 @@ inline void Run(const Silenzio::EspSystem& esp,
             aimFlashed, SmokeBlocked(p.head), cfg.aimbotFlashCheck, cfg.gateSmoke);
     };
 
-    // Per-weapon Aimbot profile follows the actually held weapon; unknown or
-    // unmapped weapons fall back to the legacy global Aimbot values.
+    // Only firearms can activate aim. Supported firearms with no individual
+    // profile (AUG/SG 553) still use the global settings.
     int heldDef = 0;
     if (entityList && esp.LocalPawn())
         heldDef = Silenzio::GameState::ReadActiveWeaponDefIndex(proc, entityList, esp.LocalPawn());
-    // Never aim while a knife is equipped (default CT/T knives and all knife skins).
-    if (Silenzio::Melee::IsKnifeDef(heldDef)) {
+    const auto& firearms = Silenzio::WeaponProfiles::kDefIndexTable;
+    const bool firearm = std::any_of(std::begin(firearms), std::end(firearms),
+        [heldDef](const auto& weapon) { return weapon.defindex == heldDef; });
+    if (!firearm) {
         keyHeld = false;
         g_errX = g_errY = 0.f;
         g_lastTarget = -1;

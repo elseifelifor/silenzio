@@ -1,0 +1,274 @@
+Start testing: Dec 31 17:29 RTZ 2 (çèìà)
+----------------------------------------------------------
+1/28 Testing: aimmath_test
+1/28 Test: aimmath_test
+Command: "C:/silenzio/_b/aimmath_test.exe"
+Directory: C:/silenzio/_b
+"aimmath_test" start time: Dec 31 17:29 RTZ 2 (çèìà)
+Output:
+----------------------------------------------------------
+aimmath_test: all passed
+<end of output>
+Test time =   0.05 sec
+----------------------------------------------------------
+Test Passed.
+"aimmath_test" end time: Dec 31 17:29 RTZ 2 (çèìà)
+"aimmath_test" time elapsed: 00:00:00
+----------------------------------------------------------
+
+2/28 Testing: grenade_json_test
+2/28 Test: grenade_json_test
+Command: "C:/silenzio/_b/grenade_json_test.exe"
+Directory: C:/silenzio/_b
+"grenade_json_test" start time: Dec 31 17:29 RTZ 2 (çèìà)
+Output:
+----------------------------------------------------------
+grenade_json_test: all passed
+<end of output>
+Test time =   0.03 sec
+----------------------------------------------------------
+Test Passed.
+"grenade_json_test" end time: Dec 31 17:29 RTZ 2 (çèìà)
+"grenade_json_test" time elapsed: 00:00:00
+----------------------------------------------------------
+
+3/28 Testing: visibility_test
+3/28 Test: visibility_test
+Command: "C:/silenzio/_b/visibility_test.exe"
+Directory: C:/silenzio/_b
+"visibility_test" start time: Dec 31 17:29 RTZ 2 (çèìà)
+Output:
+----------------------------------------------------------
+visibility_test: all passed
+<end of output>
+Test time =   0.03 sec
+----------------------------------------------------------
+Test Passed.
+"visibility_test" end time: Dec 31 17:29 RTZ 2 (çèìà)
+"visibility_test" time elapsed: 00:00:00
+----------------------------------------------------------
+
+4/28 Testing: nn_test
+4/28 Test: nn_test
+Command: "C:/silenzio/_b/nn_test.exe"
+Directory: C:/silenzio/_b
+"nn_test" start time: Dec 31 17:29 RTZ 2 (çèìà)
+Output:
+----------------------------------------------------------
+nn_test: all passed
+<end of output>
+Test time =   0.03 sec
+----------------------------------------------------------
+Test Passed.
+"nn_test" end time: Dec 31 17:29 RTZ 2 (çèìà)
+"nn_test" time elapsed: 00:00:00
+----------------------------------------------------------
+
+5/28 Testing: recoil_punch_test
+5/28 Test: recoil_punch_test
+Command: "C:/silenzio/_b/recoil_punch_test.exe"
+Directory: C:/silenzio/_b
+"recoil_punch_test" start time: Dec 31 17:29 RTZ 2 (çèìà)
+Output:
+----------------------------------------------------------
+recoil_punch_test: all passed
+<end of output>
+Test time =   0.06 sec
+----------------------------------------------------------
+Test Passed.
+"recoil_punch_test" end time: Dec 31 17:29 RTZ 2 (çèìà)
+"recoil_punch_test" time elapsed: 00:00:00
+----------------------------------------------------------
+
+6/28 Testing: esplayout_test
+6/28 Test: esplayout_test
+Command: "C:/silenzio/_b/esplayout_test.exe"
+Directory: C:/silenzio/_b
+"esplayout_test" start time: Dec 31 17:29 RTZ 2 (çèìà)
+Output:
+----------------------------------------------------------
+esplayout_test: all passed
+<end of output>
+Test time =   0.10 sec
+----------------------------------------------------------
+Test Passed.
+"esplayout_test" end time: Dec 31 17:29 RTZ 2 (çèìà)
+"esplayout_test" time elapsed: 00:00:00
+----------------------------------------------------------
+
+7/28 Testing: pure_helpers_test
+7/28 Test: pure_helpers_test
+Command: "C:/silenzio/_b/pure_helpers_test.exe"
+Directory: C:/silenzio/_b
+"pure_helpers_test" start time: Dec 31 17:29 RTZ 2 (çèìà)
+Output:
+----------------------------------------------------------
+pure_helpers_test: all passed
+<end of output>
+Test time =   0.04 sec
+----------------------------------------------------------
+Test Passed.
+"pure_helpers_test" end time: Dec 31 17:29 RTZ 2 (çèìà)
+"pure_helpers_test" time elapsed: 00:00:00
+----------------------------------------------------------
+
+8/28 Testing: keybind_test
+8/28 Test: keybind_test
+Command: "C:/silenzio/_b/keybind_test.exe"
+Directory: C:/silenzio/_b
+"keybind_test" start time: Dec 31 17:29 RTZ 2 (çèìà)
+Output:
+----------------------------------------------------------
+keybind_test: all passed
+<end of output>
+Test time =   0.06 sec
+----------------------------------------------------------
+Test Passed.
+"keybind_test" end time: Dec 31 17:29 RTZ 2 (çèìà)
+"keybind_test" time elapsed: 00:00:00
+----------------------------------------------------------
+
+9/28 Testing: aim_activation_test
+9/28 Test: aim_activation_test
+Command: "C:/silenzio/_b/aim_activation_test.exe"
+Directory: C:/silenzio/_b
+"aim_activation_test" start time: Dec 31 17:29 RTZ 2 (çèìà)
+Output:
+----------------------------------------------------------
+aim_activation_test: all passed
+<end of output>
+Test time =   0.10 sec
+----------------------------------------------------------
+Test Passed.
+"aim_activation_test" end time: Dec 31 17:29 RTZ 2 (çèìà)
+"aim_activation_test" time elapsed: 00:00:00
+----------------------------------------------------------
+
+10/28 Testing: weapon_profiles_test
+10/28 Test: weapon_profiles_test
+Command: "C:/silenzio/_b/weapon_profiles_test.exe"
+Directory: C:/silenzio/_b
+"weapon_profiles_test" start time: Dec 31 17:29 RTZ 2 (çèìà)
+Output:
+----------------------------------------------------------
+weapon_profiles_test: all passed
+<end of output>
+Test time =   0.10 sec
+----------------------------------------------------------
+Test Passed.
+"weapon_profiles_test" end time: Dec 31 17:29 RTZ 2 (çèìà)
+"weapon_profiles_test" time elapsed: 00:00:00
+----------------------------------------------------------
+
+11/28 Testing: trusted_mode_test
+11/28 Test: trusted_mode_test
+Command: "C:/silenzio/_b/trusted_mode_test.exe"
+Directory: C:/silenzio/_b
+"trusted_mode_test" start time: Dec 31 17:29 RTZ 2 (çèìà)
+Output:
+----------------------------------------------------------
+trusted_mode_test: all passed
+<end of output>
+Test time =   0.13 sec
+----------------------------------------------------------
+Test Passed.
+"trusted_mode_test" end time: Dec 31 17:29 RTZ 2 (çèìà)
+"trusted_mode_test" time elapsed: 00:00:00
+----------------------------------------------------------
+
+12/28 Testing: search_index_test
+12/28 Test: search_index_test
+Command: "C:/silenzio/_b/search_index_test.exe"
+Directory: C:/silenzio/_b
+"search_index_test" start time: Dec 31 17:29 RTZ 2 (çèìà)
+Output:
+----------------------------------------------------------
+search_index_test: all passed
+<end of output>
+Test time =   0.50 sec
+----------------------------------------------------------
+Test Passed.
+"search_index_test" end time: Dec 31 17:29 RTZ 2 (çèìà)
+"search_index_test" time elapsed: 00:00:00
+----------------------------------------------------------
+
+13/28 Testing: bomb_timer_test
+13/28 Test: bomb_timer_test
+Command: "C:/silenzio/_b/bomb_timer_test.exe"
+Directory: C:/silenzio/_b
+"bomb_timer_test" start time: Dec 31 17:29 RTZ 2 (çèìà)
+Output:
+----------------------------------------------------------
+bomb_timer_test: all passed
+<end of output>
+Test time =   0.08 sec
+----------------------------------------------------------
+Test Passed.
+"bomb_timer_test" end time: Dec 31 17:29 RTZ 2 (çèìà)
+"bomb_timer_test" time elapsed: 00:00:00
+----------------------------------------------------------
+
+14/28 Testing: hud_layout_test
+14/28 Test: hud_layout_test
+Command: "C:/silenzio/_b/hud_layout_test.exe"
+Directory: C:/silenzio/_b
+"hud_layout_test" start time: Dec 31 17:29 RTZ 2 (çèìà)
+Output:
+----------------------------------------------------------
+hud_layout_test: all passed
+<end of output>
+Test time =   0.06 sec
+----------------------------------------------------------
+Test Passed.
+"hud_layout_test" end time: Dec 31 17:29 RTZ 2 (çèìà)
+"hud_layout_test" time elapsed: 00:00:00
+----------------------------------------------------------
+
+15/28 Testing: misc_groups_test
+15/28 Test: misc_groups_test
+Command: "C:/silenzio/_b/misc_groups_test.exe"
+Directory: C:/silenzio/_b
+"misc_groups_test" start time: Dec 31 17:29 RTZ 2 (çèìà)
+Output:
+----------------------------------------------------------
+misc_groups_test: all passed
+<end of output>
+Test time =   0.04 sec
+----------------------------------------------------------
+Test Passed.
+"misc_groups_test" end time: Dec 31 17:29 RTZ 2 (çèìà)
+"misc_groups_test" time elapsed: 00:00:00
+----------------------------------------------------------
+
+16/28 Testing: policy_net_test
+16/28 Test: policy_net_test
+Command: "C:/silenzio/_b/policy_net_test.exe"
+Directory: C:/silenzio/_b
+"policy_net_test" start time: Dec 31 17:29 RTZ 2 (çèìà)
+Output:
+----------------------------------------------------------
+policy_net_test: all passed
+<end of output>
+Test time =   0.05 sec
+----------------------------------------------------------
+Test Passed.
+"policy_net_test" end time: Dec 31 17:29 RTZ 2 (çèìà)
+"policy_net_test" time elapsed: 00:00:00
+----------------------------------------------------------
+
+17/28 Testing: config_codec_test
+17/28 Test: config_codec_test
+Command: "C:/silenzio/_b/config_codec_test.exe"
+Directory: C:/silenzio/_b
+"config_codec_test" start time: Dec 31 17:29 RTZ 2 (çèìà)
+Output:
+----------------------------------------------------------
+config_codec_test: all passed
+<end of output>
+Test time =   0.26 sec
+----------------------------------------------------------
+Test Passed.
+"config_codec_test" end time: Dec 31 17:29 RTZ 2 (çèìà)
+"config_codec_test" time elapsed: 00:00:00
+----------------------------------------------------------
+

@@ -2,11 +2,13 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <vector>
 #include "Silenzio/Gui/MiscGroups.h"
 #include "Silenzio/Gui/SearchIndex.h"
 #include "Silenzio/Input/BindRegistry.h"
 #include "Silenzio/Combat/MeleeBot.h"
 #include "Silenzio/Combat/Matchmaking.h"
+#include "Silenzio/Misc/MatchmakingRuntime.h"
 
 using namespace Silenzio;
 static int g_fail = 0;
@@ -102,6 +104,33 @@ int main() {
         CHECK(mc.PollAccept(11.1, true, true, true));
         CHECK(mc.PollCancel(20.0, true, true, true, false));
         CHECK(!mc.PollCancel(20.3, true, true, true, false));
+
+        // MatchmakingRuntime pixel classifiers and cluster centroid.
+        using namespace Silenzio::MatchmakingRuntime;
+        CHECK(IsAcceptGreen(54, 183, 82));   // accept fill
+        CHECK(IsAcceptGreen(19, 60, 8));     // accept border
+        CHECK(!IsAcceptGreen(38, 38, 39));   // lobby grey
+        CHECK(!IsAcceptGreen(9, 89, 0));     // friends-panel green
+        CHECK(IsCancelRed(164, 45, 38));     // cancel button
+        CHECK(IsCancelRed(130, 40, 35));
+        CHECK(!IsCancelRed(54, 183, 82));    // accept green is not red
+        CHECK(!IsCancelRed(92, 45, 35));     // desaturated brown
+        {
+            // 100x100 buffer, green blob around (50,50), red blob bottom-right.
+            std::vector<unsigned char> px(100 * 100 * 4, 0);
+            auto put = [&](int x, int y, unsigned char r, unsigned char g, unsigned char b) {
+                unsigned char* p = &px[(y * 100 + x) * 4];
+                p[0] = b; p[1] = g; p[2] = r; p[3] = 255;
+            };
+            for (int y = 45; y < 56; ++y) for (int x = 45; x < 56; ++x) put(x, y, 54, 183, 82);
+            for (int y = 90; y < 96; ++y) for (int x = 80; x < 90; ++x) put(x, y, 170, 45, 38);
+            POINT c{};
+            CHECK(FindCluster(px.data(), 100, 100, 400, kAcceptBand, 10, &IsAcceptGreen, c));
+            CHECK(c.x >= 45 && c.x <= 55 && c.y >= 45 && c.y <= 55);
+            CHECK(FindCluster(px.data(), 100, 100, 400, kCancelBand, 5, &IsCancelRed, c));
+            CHECK(c.x >= 80 && c.x <= 89 && c.y >= 90 && c.y <= 95);
+            CHECK(!FindCluster(px.data(), 100, 100, 400, kAcceptBand, 10000, &IsAcceptGreen, c));
+        }
     }
 
     // HUD bind rows: only active binds are shown. Hold = key down only,

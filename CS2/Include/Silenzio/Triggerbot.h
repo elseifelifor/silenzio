@@ -19,6 +19,7 @@
 #include <random>
 
 #include "ESP/ESP.h"
+#include "ESP/ViewRuntime.h"
 #include "Gui/Gui.h"
 #include "AimMath.h"
 #include "Misc/GameState.h"
@@ -44,6 +45,7 @@ inline Machine g_machine;
 inline float g_lastChance = 0.f;
 inline bool  g_chanceKnown = false;
 inline uintptr_t g_lastTarget = 0;
+inline int g_lastWeaponDef = 0;
 inline Silenzio::Nn::CachedPolicy g_aiTrigger;
 
 inline std::mt19937& Rng() {
@@ -188,6 +190,7 @@ inline bool GameTargetValid(const Silenzio::Memory::Process& proc,
         if (!proc.Read(target + Silenzio::bo::m_iHealth, health) || health <= 0) return false;
 
         uint8_t team = 0;
+        if (!proc.Read(target + Silenzio::bo::m_iTeamNum, team)) return false;
         if (!Silenzio::IsEnemyTeam(localTeam, static_cast<int>(team))) return false;
 
         for (const auto& p : esp.Players()) {
@@ -209,6 +212,7 @@ template <typename AllowedFn, typename SmokePointFn>
 inline bool BestHitChanceTarget(const Silenzio::EspSystem& esp, int hitboxMask,
                                 int W, int H, AllowedFn&& allowed, SmokePointFn&& smokePoint,
                                 const Silenzio::Combat::WeaponStats& stats,
+                                float spread,
                                 const Silenzio::AimMath::Radii& radii,
                                 uintptr_t& outPawn, float& outChance) {
     using namespace Silenzio::AimMath;
@@ -224,8 +228,6 @@ inline bool BestHitChanceTarget(const Silenzio::EspSystem& esp, int hitboxMask,
         if (!p.valid || p.health <= 0 || !allowed(p)) continue;
         BoneSample bones[kBones];
         FillBoneSamples(p, vm, bones);
-        const float speed = p.speed;
-        const float spread = stats.baseSpreadDeg + (speed > 50.f ? stats.moveSpreadDeg : 0.f);
         for (int s = 0; s < kBones; ++s) {
             if (!bones[s].ok) continue;
             // Respect the selected hitbox zones.
@@ -310,6 +312,10 @@ inline void Update(const Silenzio::OverlayConfig& cfg,
     int   def = 0;
     if (entityList && esp.LocalPawn())
         def = Silenzio::GameState::ReadActiveWeaponDefIndex(proc, entityList, esp.LocalPawn());
+    if (g_lastWeaponDef != def) {
+        g_lastWeaponDef = def;
+        g_machine.Shutdown(fireCb);
+    }
     const bool meleeClaim =
         (cfg.knifeBot && Silenzio::Melee::IsKnifeDef(def)) ||
         (cfg.zeusBot && Silenzio::Melee::IsZeusDef(def));
@@ -337,13 +343,30 @@ inline void Update(const Silenzio::OverlayConfig& cfg,
         delayAfter = td.afterMs;
     }
     const Silenzio::Combat::WeaponStats stats = Silenzio::Combat::StatsForDefIndex(def);
+    Silenzio::Vec3 velocity{};
+    uint32_t flags = 0;
+    const bool motionKnown = stats.valid && esp.LocalPawn() &&
+        proc.Read(esp.LocalPawn() + Silenzio::bo::m_vecVelocity, velocity) &&
+        proc.Read(esp.LocalPawn() + Silenzio::bo::m_fFlags, flags) &&
+        std::isfinite(velocity.x) && std::isfinite(velocity.y);
+    const float speed = std::hypot(velocity.x, velocity.y);
+    const bool walking = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
+    const bool movingTooFast = def == Silenzio::bo::defidx::kAwp
+        ? speed > (walking ? 85.f : 35.f) : speed > 135.f;
+    if (!motionKnown || (flags & 1u) == 0 || movingTooFast || meleeClaim) {
+        g_machine.Shutdown(fireCb);
+        g_lastChance = 0.f;
+        g_chanceKnown = false;
+        g_lastTarget = 0;
+        return;
+    }
     const int mask = useAim ? aimMask : cfg.triggerHitboxMask;
     const Silenzio::AimMath::Radii hitRadii{
         cfg.hitHeadRadius, cfg.hitBodyRadius, cfg.hitLegsRadius, cfg.hitArmsRadius
     };
 
     auto allowed = [&](const Silenzio::Player& p) {
-        return Silenzio::CombatVisibility::CanTarget(
+        return Silenzio::IsEnemyTeam(esp.LocalTeam(), p.team) && Silenzio::CombatVisibility::CanTarget(
             p.valid && p.health > 0, p.visible, p.visibleDataOk,
             flashed, false, cfg.aimbotFlashCheck, false);
     };
@@ -357,7 +380,6 @@ inline void Update(const Silenzio::OverlayConfig& cfg,
     // Never interfere when the user is holding LMB themselves.
     if (!g_machine.mouseDown && (GetAsyncKeyState(VK_LBUTTON) & 0x8000)) {
         g_machine.Reset();
-        g_machine.clock = g_machine.clock; // keep clock monotonic
         return;
     }
 
@@ -381,20 +403,20 @@ inline void Update(const Silenzio::OverlayConfig& cfg,
         if (!valid)
             valid = CrosshairOnTarget(esp, mask, W, H, allowed, smokePoint, hitRadii, &targetPawn);
     } else {
+        const bool sniper = stats.fireClass == Silenzio::Combat::FireClass::Sniper;
+        const bool scoped = sniper && Silenzio::ViewRuntime::IsScoped(proc, esp.LocalPawn());
+        const int shots = proc.Read<int>(esp.LocalPawn() + Silenzio::bo::m_iShotsFired);
+        const float spread = stats.baseSpreadDeg +
+            stats.moveSpreadDeg * std::clamp((speed - 35.f) / 180.f, 0.f, 1.f) +
+            (sniper && !scoped ? stats.moveSpreadDeg : 0.f) +
+            stats.recoilSpreadDeg * std::clamp(shots - 1, 0, 4);
         float chance = 0.f;
         const bool any = BestHitChanceTarget(esp, mask, W, H, allowed, smokePoint,
-                                             stats, hitRadii, targetPawn, chance);
+                                             stats, spread, hitRadii, targetPawn, chance);
         g_chanceKnown = stats.valid && any;
         g_lastChance = chance;
         chanceOk = any && Silenzio::Combat::GuaranteedHit(chance);
         valid = g_chanceKnown && chanceOk;
-    }
-    if (meleeClaim) {
-        // Knife bot / zeus bot own the mouse pulse for melee/taser weapons;
-        // Triggerbot must release and stay out of the way.
-        valid = false;
-        targetPawn = 0;
-        g_chanceKnown = false;
     }
     g_lastTarget = valid ? targetPawn : 0;
 

@@ -928,7 +928,12 @@ std::string Impl::MaterialText(int material, bool hidden, bool layered,
             WHITE, NORMAL, MASK);
         break;
 
-    case kMaterialMetallic:
+    case kMaterialCeramic:
+    case kMaterialGlass:
+    case kMaterialMetallic: {
+        const bool glass = material == kMaterialGlass;
+        const bool metal = material == kMaterialMetallic;
+        const float opacity = glass ? a * 0.42f : a;
         body = Format(
             "\tshader = \"csgo_complex.vfx\"\n"
             "\tF_DISABLE_Z_BUFFERING = %d\n"
@@ -936,22 +941,26 @@ std::string Impl::MaterialText(int material, bool hidden, bool layered,
             "\tF_SELF_ILLUM = 1\n"
             "\tg_vColorTint = [%.3f, %.3f, %.3f, %.3f]\n"
             "\tg_flOpacityScale = %.3f\n"
-            "\tg_flMetalness = 1.0\n"
+            "\tg_flMetalness = %.3f\n"
+            "\tg_flRoughness = %.3f\n"
             "\tg_flModelTintAmount = 1.0\n"
             "\tg_vSelfIllumTint = [%.3f, %.3f, %.3f, 1.000]\n"
-            "\tg_flSelfIllumScale = 0.35\n"
+            "\tg_flSelfIllumScale = %.3f\n"
             "\tg_flSelfIllumBrightness = 0.0\n"
             "\tg_flSelfIllumAlbedoFactor = 0.0\n"
             "\tg_tSelfIllumMask = %s\n"
             "\tg_tColor = %s\n"
             "\tg_tNormal = %s\n"
             "\tg_tAmbientOcclusion = %s\n",
-            hidden ? 1 : 0, a < 0.999f || layered ? 1 : 0,
+            hidden ? 1 : 0, opacity < 0.999f || layered ? 1 : 0,
             static_cast<double>(r), static_cast<double>(g), static_cast<double>(b),
-            static_cast<double>(a), static_cast<double>(a),
+            static_cast<double>(opacity), static_cast<double>(opacity),
+            metal ? 1.0 : 0.0, glass ? 0.08 : metal ? 0.35 : 0.75,
             static_cast<double>(r), static_cast<double>(g), static_cast<double>(b),
+            metal ? 0.35 : glass ? 0.12 : 0.05,
             WHITE, WHITE, NORMAL, MASK);
         break;
+    }
 
     default:
         body = Format(

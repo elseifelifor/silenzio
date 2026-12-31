@@ -443,9 +443,9 @@ void StyleDarkBase() {
     s.FontScaleDpi  = fontScaleDpi;
     s.FontSizeBase  = fontSizeBase;
     ImGui::StyleColorsDark();
-    s.WindowRounding    = 12.f; s.FrameRounding    = 8.f;
-    s.ScrollbarRounding = 8.f;  s.GrabRounding     = 6.f;
-    s.ChildRounding     = 10.f; s.PopupRounding    = 10.f;
+    s.WindowRounding    = 32.f; s.FrameRounding    = 10.f;
+    s.ScrollbarRounding = 8.f;  s.GrabRounding     = 8.f;
+    s.ChildRounding     = 16.f; s.PopupRounding    = 16.f;
     s.WindowBorderSize  = 1.f;  s.FrameBorderSize  = 0.f;
     s.Alpha             = 1.00f;
     s.ItemSpacing       = ImVec2(12, 8);
@@ -455,26 +455,21 @@ void StyleDarkBase() {
     // No visible scrollbar track anywhere: the mouse wheel still scrolls.
     s.ScrollbarSize     = 0.f;
 
-    // Cool ink/graphite neutral ramp. Only #1AC7BD carries colour (ApplyAccent).
+    // Burmalda's graphite surfaces, with the active config's accent.
     ImVec4* c = s.Colors;
-    c[ImGuiCol_WindowBg]         = ImVec4(0.055f, 0.071f, 0.075f, 0.99f);
-    c[ImGuiCol_ChildBg]          = ImVec4(0.074f, 0.093f, 0.097f, 1.00f);
-    c[ImGuiCol_PopupBg]          = ImVec4(0.067f, 0.086f, 0.090f, 0.99f);
-    c[ImGuiCol_Border]           = ImVec4(0.165f, 0.200f, 0.200f, 1.00f);
-    c[ImGuiCol_FrameBg]          = ImVec4(0.086f, 0.110f, 0.114f, 1.00f);
-    c[ImGuiCol_FrameBgHovered]   = ImVec4(0.110f, 0.140f, 0.143f, 1.00f);
-    c[ImGuiCol_FrameBgActive]    = ImVec4(0.135f, 0.175f, 0.176f, 1.00f);
-    c[ImGuiCol_SliderGrab]       = ImVec4(0.102f, 0.780f, 0.741f, 1.00f);
-    c[ImGuiCol_SliderGrabActive] = ImVec4(0.204f, 0.871f, 0.827f, 1.00f);
-    c[ImGuiCol_Button]           = ImVec4(0.098f, 0.125f, 0.129f, 1.00f);
-    c[ImGuiCol_ButtonHovered]    = ImVec4(0.137f, 0.172f, 0.173f, 1.00f);
-    c[ImGuiCol_ButtonActive]     = ImVec4(0.172f, 0.216f, 0.212f, 1.00f);
-    c[ImGuiCol_Header]           = ImVec4(0.102f, 0.133f, 0.136f, 1.00f);
-    c[ImGuiCol_HeaderHovered]    = ImVec4(0.137f, 0.172f, 0.173f, 1.00f);
-    c[ImGuiCol_HeaderActive]     = ImVec4(0.172f, 0.216f, 0.212f, 1.00f);
-    c[ImGuiCol_Separator]        = ImVec4(0.165f, 0.200f, 0.200f, 0.70f);
-    c[ImGuiCol_Text]             = ImVec4(0.929f, 0.949f, 0.945f, 1.00f);
-    c[ImGuiCol_TextDisabled]     = ImVec4(0.494f, 0.553f, 0.541f, 1.00f);
+    const auto rgb = [](ImU32 color) { return ImGui::ColorConvertU32ToFloat4(color); };
+    c[ImGuiCol_WindowBg]       = rgb(IM_COL32(23, 23, 25, 255));
+    c[ImGuiCol_ChildBg]        = rgb(IM_COL32(36, 36, 39, 255));
+    c[ImGuiCol_PopupBg]        = c[ImGuiCol_ChildBg];
+    c[ImGuiCol_Border]         = rgb(IM_COL32(54, 54, 57, 255));
+    c[ImGuiCol_FrameBg]        = rgb(IM_COL32(30, 30, 33, 255));
+    c[ImGuiCol_FrameBgHovered] = rgb(IM_COL32(45, 45, 49, 255));
+    c[ImGuiCol_FrameBgActive]  = rgb(IM_COL32(56, 56, 60, 255));
+    c[ImGuiCol_Button]         = c[ImGuiCol_ChildBg];
+    c[ImGuiCol_Header]         = c[ImGuiCol_ChildBg];
+    c[ImGuiCol_Separator]      = c[ImGuiCol_Border];
+    c[ImGuiCol_Text]           = rgb(IM_COL32(245, 245, 247, 255));
+    c[ImGuiCol_TextDisabled]   = rgb(IM_COL32(161, 161, 168, 255));
 }
 
 void StyleLightBase() {
@@ -487,9 +482,9 @@ void StyleLightBase() {
     s.FontScaleDpi  = fontScaleDpi;
     s.FontSizeBase  = fontSizeBase;
     ImGui::StyleColorsLight();
-    s.WindowRounding    = 12.f; s.FrameRounding    = 8.f;
-    s.ScrollbarRounding = 8.f;  s.GrabRounding     = 6.f;
-    s.ChildRounding     = 10.f; s.PopupRounding    = 10.f;
+    s.WindowRounding    = 32.f; s.FrameRounding    = 10.f;
+    s.ScrollbarRounding = 8.f;  s.GrabRounding     = 8.f;
+    s.ChildRounding     = 16.f; s.PopupRounding    = 16.f;
     s.WindowBorderSize  = 1.f;  s.FrameBorderSize  = 1.f;
     s.Alpha             = 1.00f;
     s.ItemSpacing       = ImVec2(12, 8);
@@ -533,8 +528,7 @@ void SectionHeader(const char* label) {
 // Accent / presets
 // -----------------------------------------------------------------------
 void Renderer::ApplyAccent() {
-    // One accent only: #1AC7BD. Chrome (buttons, tabs, headers) stays neutral;
-    // the accent marks selection, active state and check marks.
+    // The accent marks selection, active state and check marks.
     ImGuiStyle& s = ImGui::GetStyle();
     ImVec4* c = s.Colors;
     const bool dark = cfg.darkTheme;
@@ -547,17 +541,12 @@ void Renderer::ApplyAccent() {
     c[ImGuiCol_SliderGrabActive]  = a;
     c[ImGuiCol_TextSelectedBg]    = ImVec4(a.x, a.y, a.z, dark ? 0.22f : 0.16f);
     c[ImGuiCol_NavCursor]         = a;
-    c[ImGuiCol_ButtonHovered]     = dark ? ImVec4(0.137f, 0.172f, 0.173f, 1.f)
-                                         : ImVec4(0.894f, 0.922f, 0.918f, 1.f);
-    c[ImGuiCol_ButtonActive]      = dark ? ImVec4(0.172f, 0.216f, 0.212f, 1.f)
-                                         : ImVec4(0.863f, 0.898f, 0.894f, 1.f);
-    c[ImGuiCol_HeaderHovered]     = dark ? ImVec4(0.137f, 0.172f, 0.173f, 1.f)
-                                         : ImVec4(0.894f, 0.922f, 0.918f, 1.f);
+    c[ImGuiCol_ButtonHovered]     = c[ImGuiCol_FrameBgHovered];
+    c[ImGuiCol_ButtonActive]      = c[ImGuiCol_FrameBgActive];
+    c[ImGuiCol_HeaderHovered]     = c[ImGuiCol_FrameBgHovered];
     c[ImGuiCol_HeaderActive]      = ImVec4(a.x, a.y, a.z, dark ? 0.20f : 0.14f);
-    c[ImGuiCol_TitleBg]           = dark ? ImVec4(0.074f, 0.093f, 0.097f, 1.f)
-                                         : ImVec4(0.925f, 0.945f, 0.941f, 1.f);
-    c[ImGuiCol_TitleBgActive]     = dark ? ImVec4(0.098f, 0.125f, 0.129f, 1.f)
-                                         : ImVec4(0.894f, 0.922f, 0.918f, 1.f);
+    c[ImGuiCol_TitleBg]           = c[ImGuiCol_ChildBg];
+    c[ImGuiCol_TitleBgActive]     = c[ImGuiCol_FrameBgActive];
     c[ImGuiCol_TabHovered]        = ImVec4(a.x, a.y, a.z, dark ? 0.14f : 0.10f);
     c[ImGuiCol_TabSelected]       = ImVec4(a.x, a.y, a.z, dark ? 0.20f : 0.14f);
     // No visible lower-right resize triangle; edge/corner resizing still works.
@@ -578,8 +567,8 @@ void Renderer::ApplyColorPreset(int preset) {
         }
     };
     switch (preset) {
-    case 0: // default #1AC7BD
-        set4(cfg.accentColor, 26.f / 255.f, 199.f / 255.f, 189.f / 255.f, 1.f);
+    case 0: // default #0A84FF
+        set4(cfg.accentColor, 10.f / 255.f, 132.f / 255.f, 1.f, 1.f);
         set4(cfg.espBoxColor, 26.f / 255.f, 199.f / 255.f, 189.f / 255.f, 1.f);
         setMat(26.f / 255.f, 199.f / 255.f, 189.f / 255.f, 0.06f, 0.42f, 0.40f);
         break;
@@ -808,7 +797,7 @@ void Renderer::ApplyLoadedConfig(const OverlayConfig& c) {
     if (cfg.smokeRadius <= 0.f) cfg.smokeRadius = 144.f;
     ClampHudLayout(cfg.hudLayout);
     ApplyTheme(cfg.darkTheme);
-    cfgBaselineText_ = SerializeConfig(cfg);
+    cfgBaselineText_ = SerializeConfigForComparison(cfg);
     cfgDirty_ = false;
     cfgDirtyTimer_ = 0.f;
     if (const ConfigEntry* e = cfgMgr_.Find(cfgSelectedId_))
@@ -860,7 +849,7 @@ void Renderer::InitConfigLibrary() {
     }
     if (const ConfigEntry* e = cfgMgr_.Find(cfgSelectedId_))
         std::snprintf(cfgNameBuf_, sizeof(cfgNameBuf_), "%s", e->name.c_str());
-    cfgBaselineText_ = SerializeConfig(cfg);
+    cfgBaselineText_ = SerializeConfigForComparison(cfg);
     cfgDirty_ = false;
     cfgDirtyTimer_ = 0.f;
     cfgInitialized_ = true;
@@ -873,7 +862,7 @@ void Renderer::TickConfigAutosave(float dt) {
     if (!cfgInitialized_) return;
     if (cfgSavedFlash_ > 0.f) cfgSavedFlash_ = (std::max)(0.f, cfgSavedFlash_ - dt);
     const float fdt = UiMotion::ClampDt(dt);
-    const std::string now = SerializeConfig(cfg);
+    const std::string now = SerializeConfigForComparison(cfg);
     if (now != cfgBaselineText_) {
         cfgDirty_ = true;
         if (!cfg.cfgAutosave) { cfgDirtyTimer_ = 0.f; return; }
@@ -898,15 +887,15 @@ void Renderer::TickConfigAutosave(float dt) {
 }
 
 bool Renderer::SaveConfig(const char* path) {
-    const std::string text = SerializeConfig(cfg);
+    const std::string snapshot = SerializeConfigForComparison(cfg);
     if (path && path[0]) {
-        if (!WriteWholeFile(path, text)) return false;
-        cfgBaselineText_ = text;
+        if (!WriteWholeFile(path, SerializeConfig(cfg))) return false;
+        cfgBaselineText_ = snapshot;
         return true;
     }
     std::string err;
     if (!cfgMgr_.SaveActive(cfg, &err)) return false;
-    cfgBaselineText_ = text;
+    cfgBaselineText_ = snapshot;
     cfgDirty_ = false;
     cfgDirtyTimer_ = 0.f;
     cfgSavedFlash_ = 1.4f;
@@ -975,7 +964,7 @@ bool Renderer::ToggleRow(const char* label, bool* v, float* color,
     const float frameH = ImGui::GetFrameHeight();
     const float h = compact ? frameH * 0.70f : frameH * 0.86f;
     const float sw = h * 1.78f;
-    const float rowH = std::max(h, textH);
+    const float rowH = std::max(32.f * gs, std::max(h, textH));
     const float gap = 6.f * gs;
     const float colorSz = textH * 0.95f;
 
@@ -1085,9 +1074,9 @@ bool Renderer::ToggleRow(const char* label, bool* v, float* color,
 
     const float dim = swDisabled ? 0.42f : 1.f;
     const bool dark = cfg.darkTheme;
-    const ImVec4 acc(cfg.accentColor[0], cfg.accentColor[1], cfg.accentColor[2], 1.f);
-    const ImVec4 offV = dark ? ImVec4(0.133f, 0.169f, 0.173f, 1.f)
-                             : ImVec4(0.800f, 0.840f, 0.840f, 1.f);
+    const ImVec4 acc(48.f / 255.f, 209.f / 255.f, 88.f / 255.f, 1.f);
+    const ImVec4 offV = dark ? ImVec4(0.282f, 0.282f, 0.302f, 1.f)
+                             : ImVec4(0.80f, 0.80f, 0.82f, 1.f);
     ImVec4 trackV(offV.x + (acc.x - offV.x) * an.t,
                   offV.y + (acc.y - offV.y) * an.t,
                   offV.z + (acc.z - offV.z) * an.t, dim);
@@ -1536,7 +1525,7 @@ void Renderer::Destroy() {
     liquidGlassActive_ = false;
     liquidGlassInitTried_ = false;
     if (cfgInitialized_) {
-        SaveConfig();
+        if (cfg.cfgAutosave && SerializeConfigForComparison(cfg) != cfgBaselineText_) SaveConfig();
         cfgInitialized_ = false;
     }
     running_.store(false);
@@ -1570,41 +1559,30 @@ void Renderer::DrawBrand() {
 
     const ImVec4 red = ImVec4(cfg.accentColor[0], cfg.accentColor[1],
                               cfg.accentColor[2], 1.f);
-    const ImVec4 white = cfg.darkTheme
-        ? ImVec4(0.929f, 0.949f, 0.945f, 1.f)
-        : ImVec4(0.086f, 0.125f, 0.122f, 1.f);
 
     ImDrawList* dl = ImGui::GetWindowDrawList();
     ImVec2 pos = ImGui::GetCursorScreenPos();
     const float sz = ImGui::GetFontSize();
     const float k  = sz / 26.f; // title font is 26px at 100% GUI scale
     const ImU32 logoCol = ImGui::ColorConvertFloat4ToU32(red);
-    const ImVec2 lc(pos.x + 10.f * k, pos.y + sz * .5f);
-    ImVec2 ring[6] = {
-        { lc.x, lc.y - 10.f * k }, { lc.x + 9.f * k, lc.y - 5.f * k }, { lc.x + 9.f * k, lc.y + 5.f * k },
-        { lc.x, lc.y + 10.f * k }, { lc.x - 9.f * k, lc.y + 5.f * k }, { lc.x - 9.f * k, lc.y - 5.f * k }
-    };
-    dl->AddConvexPolyFilled(ring, 6, (logoCol & 0x00FFFFFFu) | (36u << 24));
-    dl->AddPolyline(ring, 6, logoCol, ImDrawFlags_Closed, std::max(1.2f, 1.8f * k));
-    // Stylised S monogram inside the hexagon.
-    auto P = [&](float x, float y) { return ImVec2(lc.x + x * k, lc.y + y * k); };
-    dl->PathLineTo(P(3.4f, -4.8f));
-    dl->PathBezierCubicCurveTo(P(0.6f, -6.2f), P(-3.8f, -5.4f), P(-3.4f, -2.2f));
-    dl->PathBezierCubicCurveTo(P(-3.1f, 0.4f), P(3.6f, -0.2f), P(3.4f, 2.8f));
-    dl->PathBezierCubicCurveTo(P(3.2f, 5.4f), P(-1.0f, 6.2f), P(-3.4f, 4.8f));
-    dl->PathStroke(logoCol, 0, std::max(1.2f, 2.f * k));
-    pos.x += 28.f * k;
+    // Keep the whole mark inside the line's clip rect: centre it on the text
+    // x-height and scale so the dot and stroke never reach the top edge.
+    const float ls = std::min(sz * 0.5f, 11.f * k);          // mark half-height
+    const float gs = ls / 8.6f;                              // geometry scale
+    const ImVec2 lc(pos.x + 12.f * k, pos.y + sz * 0.55f);
+    // Silenzio mark: rounded "S" sweep with a floating dot at the top right.
+    auto P = [&](float x, float y) { return ImVec2(lc.x + x * gs, lc.y + y * gs); };
+    dl->PathLineTo(P(5.0f, -6.2f));
+    dl->PathBezierCubicCurveTo(P(1.4f, -8.0f), P(-4.6f, -7.0f), P(-4.4f, -2.8f));
+    dl->PathBezierCubicCurveTo(P(-4.2f, 0.6f), P(4.4f, -0.4f), P(4.2f, 3.4f));
+    dl->PathBezierCubicCurveTo(P(4.0f, 7.0f), P(-1.6f, 8.0f), P(-5.0f, 6.0f));
+    dl->PathStroke(logoCol, 0, std::max(1.4f, 2.4f * gs));
+    dl->AddCircleFilled(P(6.6f, -7.4f), std::max(1.4f, 2.1f * gs), logoCol, 20);
+    pos.x += 30.f * k;
 
-    const char* part1 = "SILEN";
-    const char* part2 = "ZIO";
-    ImVec2 s1 = ImGui::CalcTextSize(part1);
-    ImVec2 s2 = ImGui::CalcTextSize(part2);
-
-    dl->AddText(pos, ImGui::ColorConvertFloat4ToU32(white), part1);
-    dl->AddText(ImVec2(pos.x + s1.x, pos.y),
-                ImGui::ColorConvertFloat4ToU32(white), part2);
-
-    ImGui::Dummy(ImVec2(s1.x + s2.x + 32.f * k, sz));
+    const char* name = "Silenzio";
+    dl->AddText(pos, ImGui::GetColorU32(ImGuiCol_Text), name);
+    ImGui::Dummy(ImVec2(ImGui::CalcTextSize(name).x + 32.f * k, sz));
     ImGui::PopFont();
 }
 
@@ -1612,84 +1590,124 @@ void Renderer::DrawBrand() {
 // Header tabs
 // -----------------------------------------------------------------------
 void Renderer::DrawHeaderTabs(bool ru, float fillW) {
-    struct TabDef { const char* icon; const char* nameRU; const char* nameEN; };
+    struct TabDef { int page; const char* icon; const char* nameRU; const char* nameEN; };
     static const TabDef tabs[] = {
-        { ICON_FA_CROSSHAIR, "Аимбот",         "Aimbot"    },
-        { ICON_FA_EYE,       "Визуал",         "Visual"    },
-        { ICON_FA_SLIDERS,   "Отдача",         "Recoil"    },
-        { ICON_FA_BOLT,      "Разное",         "Misc"      },
-        { ICON_FA_FOLDER,    "Конфиги",        "Configs"   },
-        { ICON_FA_PAINTBRUSH, "Скины",         "Skins"     },
-        { ICON_FA_GEAR,      "Настройки",      "Settings"  },
-        { ICON_FA_ROCKET,    "Полигон",        "Range"     },
+        { 0, ICON_FA_CROSSHAIR,  "Аимбот",    "Aimbot"   },
+        { 1, ICON_FA_EYE,        "Визуал",    "Visual"   },
+        { 3, ICON_FA_BOLT,       "Разное",    "Misc"     },
+        { 4, ICON_FA_FOLDER,     "Конфиги",   "Configs"  },
+        { 5, ICON_FA_PAINTBRUSH, "Скины",     "Skins"    },
+        { 6, ICON_FA_GEAR,       "Настройки", "Settings" },
+        { 7, ICON_FA_ROCKET,     "Полигон",   "Range"    },
     };
-    (void)fillW;
-    constexpr int kTabCount = 8;
+    const char* aimLabels[] = { ru ? "Аимбот" : "Aimbot", ru ? "Триггербот" : "Triggerbot",
+                                ru ? "Контроль отдачи" : "Recoil control" };
+    const char* visualLabels[] = { ru ? "Противники" : "Enemies", ru ? "Чамсы" : "Chams",
+                                   ru ? "Предметы" : "Items", ru ? "Мир" : "World", "HUD" };
+    const char* miscLabels[kMiscGroupCount];
+    for (int i = 0; i < kMiscGroupCount; ++i) {
+        const auto group = static_cast<MiscGroup>(i);
+        miscLabels[i] = ru ? MiscGroupNameRU(group) : MiscGroupNameEN(group);
+    }
+    const char* const* subLabels[] = { aimLabels, visualLabels, miscLabels };
+    const int subCounts[] = { IM_ARRAYSIZE(aimLabels), IM_ARRAYSIZE(visualLabels), kMiscGroupCount };
+    const int parent = cfg.activeTab == 2 ? 0 : cfg.activeTab;
+    if (collapsedSidebarGroup_ != parent) collapsedSidebarGroup_ = -1;
+    const int selectedSub[] = { cfg.activeTab == 2 ? 2 : aimSubTab_, cfg.visualSubTab, cfg.miscSubTab };
     const float gs = cfg.guiScale;
-    const float gap = 4.f * gs;
-    const float height = 40.f * gs;
-    const float baseW = 44.f * gs;
-    const float padX = 8.f * gs;
-    const float padY = 6.f * gs;
-    const float iconX = 14.f * gs;
-    const float labelX = 38.f * gs;
-    const ImVec4 a(cfg.accentColor[0], cfg.accentColor[1], cfg.accentColor[2], 1.f);
-    static float widths[kTabCount] = { 44.f, 44.f, 44.f, 44.f, 44.f, 44.f, 44.f, 44.f };
-    const float dt = std::clamp(ImGui::GetIO().DeltaTime, 0.f, 0.05f);
-    const float speed = 1.f - std::exp(-dt * 14.f);
-
-    ImGui::PushFont(fontBold_);
-    float totalW = (float)kTabCount * baseW + (float)(kTabCount - 1) * gap;
-    for (int i = 0; i < kTabCount; ++i) totalW += widths[i] - baseW;
-    ImGui::SetCursorPosX((ImGui::GetWindowWidth() - totalW - 16.f * gs) * .5f);
-    const ImVec2 capsulePos = ImGui::GetCursorScreenPos();
+    const float height = 36.f * gs;
+    const float indent = 22.f * gs;
+    const float dt = UiMotion::ClampDt(ImGui::GetIO().DeltaTime);
+    const ImVec2 origin = ImGui::GetCursorScreenPos();
+    float offsets[IM_ARRAYSIZE(tabs)]{};
+    int selectedRow = 0;
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    const ImVec2 capsuleEnd(capsulePos.x + totalW + 16.f * gs, capsulePos.y + height + 12.f * gs);
-    const ImU32 capFill = cfg.darkTheme
-        ? (g_glassFrame ? IM_COL32(16, 21, 22, 180) : IM_COL32(16, 21, 22, 255))
-        : (g_glassFrame ? IM_COL32(237, 242, 241, 190) : IM_COL32(237, 242, 241, 255));
-    dl->AddRectFilled(capsulePos, capsuleEnd, capFill, 12.f * gs);
-    dl->AddRect(capsulePos, capsuleEnd,
-                cfg.darkTheme ? IM_COL32(35, 44, 44, 255) : IM_COL32(213, 222, 221, 255),
-                12.f * gs, 0, 1.f);
-    ImGui::SetCursorScreenPos(ImVec2(capsulePos.x + padX, capsulePos.y + padY));
-    for (int i = 0; i < kTabCount; ++i) {
-        const bool active = cfg.activeTab == i;
-        const char* name = ru ? tabs[i].nameRU : tabs[i].nameEN;
-        const float target = active ? (baseW + ImGui::CalcTextSize(name).x + 12.f * gs) : baseW;
-        widths[i] += (target - widths[i]) * speed;
-        if (i) ImGui::SameLine(0.f, gap);
-
+    ImGui::PushFont(fontBody_);
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.f, 4.f * gs));
+    dl->ChannelsSplit(2);
+    dl->ChannelsSetCurrent(1);
+    for (int i = 0; i < IM_ARRAYSIZE(tabs); ++i) {
+        const TabDef& tab = tabs[i];
+        const bool active = tab.page == parent;
+        if (active) selectedRow = i;
         ImGui::PushID(i);
         const ImVec2 p = ImGui::GetCursorScreenPos();
-        ImGui::InvisibleButton("##nav", ImVec2(widths[i], height));
-        if (ImGui::IsItemClicked()) cfg.activeTab = i;
-        if (active || ImGui::IsItemHovered()) {
-            const ImU32 fill = active
-                ? (cfg.darkTheme ? IM_COL32(26, 35, 35, 255) : IM_COL32(255, 255, 255, 255))
-                : (cfg.darkTheme ? IM_COL32(255, 255, 255, 10) : IM_COL32(0, 0, 0, 8));
-            dl->AddRectFilled(p, ImVec2(p.x + widths[i], p.y + height), fill, 8.f * gs);
-            if (active) {
-                dl->AddRect(p, ImVec2(p.x + widths[i], p.y + height),
-                            cfg.darkTheme ? IM_COL32(44, 58, 57, 255) : IM_COL32(205, 216, 214, 255),
-                            8.f * gs, 1.f, 0);
-                dl->AddRectFilled(ImVec2(p.x + 12.f * gs, p.y + height - 2.f),
-                                  ImVec2(p.x + widths[i] - 12.f * gs, p.y + height),
-                                  ImGui::ColorConvertFloat4ToU32(ImVec4(a.x, a.y, a.z, 1.f)), 1.f);
+        offsets[i] = p.y - origin.y;
+        if (ImGui::InvisibleButton("##nav", ImVec2(fillW, height), ImGuiButtonFlags_EnableNav)) {
+            if (active && i < IM_ARRAYSIZE(subCounts)) {
+                collapsedSidebarGroup_ = collapsedSidebarGroup_ == parent ? -1 : parent;
+            } else {
+                collapsedSidebarGroup_ = -1;
+                cfg.activeTab = tab.page;
+                if (tab.page == 0) aimSubTab_ = 0;
             }
         }
-        const ImU32 textCol = active
-            ? (cfg.darkTheme ? IM_COL32(237, 242, 241, 255) : IM_COL32(22, 32, 31, 255))
-            : (cfg.darkTheme ? IM_COL32(126, 141, 138, 255) : IM_COL32(108, 123, 120, 255));
-        const ImU32 iconCol = active
-            ? ImGui::ColorConvertFloat4ToU32(ImVec4(a.x, a.y, a.z, 1.f))
-            : textCol;
+        if (ImGui::IsItemHovered() && !active)
+            dl->AddRectFilled(p, ImGui::GetItemRectMax(),
+                              ImGui::GetColorU32(ImGuiCol_FrameBgHovered), 10.f * gs);
+        const ImU32 textCol = ImGui::GetColorU32(active ? ImGuiCol_Text : ImGuiCol_TextDisabled);
         const float textY = p.y + (height - ImGui::GetTextLineHeight()) * .5f;
-        dl->AddText(ImVec2(p.x + iconX, textY), iconCol, tabs[i].icon);
-        if (active) dl->AddText(ImVec2(p.x + labelX, textY), textCol, name);
+        dl->AddText(ImVec2(p.x + 10.f * gs, textY), active ? ImGui::GetColorU32(ImGuiCol_CheckMark) : textCol, tab.icon);
+        dl->AddText(ImVec2(p.x + 34.f * gs, textY), textCol, ru ? tab.nameRU : tab.nameEN);
+
+        if (i < IM_ARRAYSIZE(subCounts)) {
+            float& expand = sidebarExpansion_[i];
+            const float target = active && collapsedSidebarGroup_ != parent ? 1.f : 0.f;
+            expand = sidebarSelection_ < 0.f ? target : UiMotion::Approach(expand, target, dt, 0.18f);
+            const float cx = p.x + fillW - 12.f * gs;
+            const float cy = p.y + height * 0.5f;
+            const float angle = expand * IM_PI * 0.5f;
+            const auto point = [&](float x, float y) {
+                return ImVec2(cx + gs * (x * std::cos(angle) - y * std::sin(angle)),
+                              cy + gs * (x * std::sin(angle) + y * std::cos(angle)));
+            };
+            dl->AddLine(point(-2.f, -4.f), point(2.f, 0.f), textCol, 1.4f * gs);
+            dl->AddLine(point(2.f, 0.f), point(-2.f, 4.f), textCol, 1.4f * gs);
+            const float subHeight = 28.f * gs * expand;
+            if (subHeight >= 1.f) {
+                ImGui::Indent(indent);
+                ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.f, 2.f * gs * expand));
+                for (int sub = 0; sub < subCounts[i]; ++sub) {
+                    ImGui::PushID(sub);
+                    const bool enabled = active && expand > 0.8f;
+                    ImGui::BeginDisabled(!enabled);
+                    const bool clicked = ImGui::InvisibleButton("##sub", ImVec2(fillW - indent, subHeight), ImGuiButtonFlags_EnableNav);
+                    ImGui::EndDisabled();
+                    if (clicked) {
+                        cfg.activeTab = tab.page;
+                        if (i == 0) {
+                            if (sub == 2) cfg.activeTab = 2;
+                            else aimSubTab_ = sub;
+                        } else if (i == 1) cfg.visualSubTab = sub;
+                        else cfg.miscSubTab = sub;
+                    }
+                    const ImVec2 a = ImGui::GetItemRectMin();
+                    const ImVec2 b = ImGui::GetItemRectMax();
+                    const bool selected = active && selectedSub[i] == sub;
+                    if (selected || (enabled && ImGui::IsItemHovered()))
+                        dl->AddRectFilled(a, b, ImGui::GetColorU32(ImGuiCol_FrameBgHovered, expand), 7.f * gs);
+                    dl->PushClipRect(a, b, true);
+                    dl->AddText(ImVec2(a.x + 8.f * gs, a.y + (subHeight - ImGui::GetTextLineHeight()) * 0.5f),
+                                ImGui::GetColorU32(selected ? ImGuiCol_CheckMark : ImGuiCol_TextDisabled, expand), subLabels[i][sub]);
+                    dl->PopClipRect();
+                    ImGui::PopID();
+                }
+                ImGui::PopStyleVar();
+                ImGui::Unindent(indent);
+            }
+        }
         ImGui::PopID();
     }
-    ImGui::Dummy(ImVec2(totalW, height + 12.f * gs));
+    const float target = static_cast<float>(selectedRow);
+    sidebarSelection_ = sidebarSelection_ < 0.f ? target : UiMotion::Approach(sidebarSelection_, target, dt, 0.24f);
+    const int lower = static_cast<int>(sidebarSelection_);
+    const int upper = std::min(lower + 1, IM_ARRAYSIZE(tabs) - 1);
+    const float y = origin.y + ImLerp(offsets[lower], offsets[upper], sidebarSelection_ - lower);
+    dl->ChannelsSetCurrent(0);
+    dl->AddRectFilled(ImVec2(origin.x, y), ImVec2(origin.x + fillW, y + height),
+                      ImGui::GetColorU32(ImGuiCol_FrameBgActive), 10.f * gs);
+    dl->ChannelsMerge();
+    ImGui::PopStyleVar();
     ImGui::PopFont();
 }
 
@@ -1837,19 +1855,19 @@ bool DrawMinimalSlider(const OverlayConfig& cfg, const char* label, ImGuiDataTyp
     const float cy = trackBB.Min.y + trackZoneH * 0.5f;
     const float x0 = trackBB.Min.x + 2.f * gs;
     const float x1 = trackBB.Max.x - 2.f * gs;
-    const float thick = 2.4f * gs;
+    const float thick = 4.f * gs;
     const float knobX = std::clamp(usableMinX + usableSz * an.t, x0, x1);
 
-    const float kr = (3.0f + 0.8f * an.hover + 0.4f * an.active) * gs;
-    const ImU32 bgCol = dark ? IM_COL32(40, 49, 50, static_cast<int>(255.f * dim))
-                             : IM_COL32(205, 214, 212, static_cast<int>(255.f * dim));
+    const float kr = (5.f + 0.6f * an.hover + 0.4f * an.active) * gs;
+    const ImU32 bgCol = dark ? IM_COL32(72, 72, 77, static_cast<int>(255.f * dim))
+                             : IM_COL32(205, 205, 211, static_cast<int>(255.f * dim));
     dl->AddRectFilled(ImVec2(x0, cy - thick * 0.5f), ImVec2(x1, cy + thick * 0.5f), bgCol, thick * 0.5f);
     if (knobX > x0 + 0.5f) {
         dl->AddRectFilled(ImVec2(x0, cy - thick * 0.5f), ImVec2(knobX, cy + thick * 0.5f),
                           ImGui::ColorConvertFloat4ToU32(ImVec4(acc.x, acc.y, acc.z, dim)), thick * 0.5f);
     }
     dl->AddCircleFilled(ImVec2(knobX, cy), kr,
-                        ImGui::ColorConvertFloat4ToU32(ImVec4(acc.x, acc.y, acc.z, dim)), 24);
+                        ImGui::ColorConvertFloat4ToU32(ImVec4(0.96f, 0.96f, 0.97f, dim)), 24);
 
     return changed;
 }
@@ -1915,12 +1933,13 @@ void EndCard() {
     const bool dark = (bg.x + bg.y + bg.z) < 1.2f;
     const ImU32 fill = g_glassFrame
         ? (dark ? IM_COL32(255, 255, 255, 14) : IM_COL32(255, 255, 255, 120))
-        : (dark ? IM_COL32(19, 23, 24, 255) : IM_COL32(255, 255, 255, 255));
+        : ImGui::GetColorU32(ImGuiCol_ChildBg);
     const ImU32 border = g_glassFrame
         ? (dark ? IM_COL32(255, 255, 255, 38) : IM_COL32(255, 255, 255, 160))
-        : (dark ? IM_COL32(42, 52, 52, 255) : IM_COL32(213, 222, 221, 255));
-    dl->AddRectFilled(mn, mx, fill, 12.f);
-    dl->AddRect(mn, mx, border, 12.f, 1.f, 0);
+        : ImGui::GetColorU32(ImGuiCol_Border);
+    const float rounding = ImGui::GetStyle().ChildRounding;
+    dl->AddRectFilled(mn, mx, fill, rounding);
+    dl->AddRect(mn, mx, border, rounding, 1.f, 0);
     dl->ChannelsMerge();
     ImGui::Dummy(ImVec2(0.f, 4.f));
 }
@@ -1943,6 +1962,24 @@ void Renderer::DrawToolbar(bool ru) {
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,  ImVec2(4, 0));
 
     const float btnW = ImGui::GetFrameHeight() + 8.f;
+
+    const bool dirty = cfgInitialized_ && SerializeConfigForComparison(cfg) != cfgBaselineText_;
+    if (dirty) {
+        const ImVec4 a = ImGui::GetStyleColorVec4(ImGuiCol_CheckMark);
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(a.x, a.y, a.z, 0.26f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(a.x, a.y, a.z, 0.40f));
+        ImGui::PushStyleColor(ImGuiCol_Text, a);
+    }
+    ImGui::BeginDisabled(!cfgInitialized_);
+    const bool save = ImGui::Button(ICON_FA_FLOPPY "##save_active", ImVec2(btnW, 0));
+    ImGui::EndDisabled();
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", dirty
+        ? T("Сохранить конфиг · есть изменения", "Save config · unsaved changes")
+        : T("Сохранить конфиг", "Save config"));
+    if (dirty) ImGui::PopStyleColor(3);
+    if (save) PushToast(SaveConfig() ? T("Конфиг сохранён", "Config saved")
+                                     : T("Не удалось сохранить конфиг", "Couldn't save config"));
+    ImGui::SameLine();
 
     if (ImGui::Button(cfg.darkTheme ? ICON_FA_MOON : ICON_FA_SUN, ImVec2(btnW, 0))) {
         cfg.darkTheme = !cfg.darkTheme;
@@ -1983,100 +2020,119 @@ void Renderer::DrawToolbar(bool ru) {
 }
 
 // -----------------------------------------------------------------------
-// Top search field (always visible, expands between brand and toolbar)
+// Top search field and floating results
 // -----------------------------------------------------------------------
 namespace {
-ImVec2 g_searchFieldPos;
-float  g_searchFieldW = 0.f;
-bool   g_searchDropdownWasHovered = false;
+constexpr char kSearchDropdownName[] = "##search_dropdown";
+constexpr ImGuiPopupFlags kAnySearchBlockingPopup = ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel;
 } // namespace
 
 void Renderer::DrawSearchField(bool ru, float width) {
-    auto T = [ru](const char* a, const char* b) { return ru ? a : b; };
     const float gs = cfg.guiScale;
     const float dt = UiMotion::ClampDt(ImGui::GetIO().DeltaTime);
+    const bool dark = cfg.darkTheme;
     const ImVec2 pos = ImGui::GetCursorScreenPos();
-    const float h = ImGui::GetFrameHeight();
-    g_searchFieldPos = pos;
-    g_searchFieldW = width;
-    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const bool blocked = !cfg.showMenu || ImGui::IsPopupOpen(nullptr, kAnySearchBlockingPopup);
+    const bool focusShortcut = !blocked && ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_F,
+        ImGuiInputFlags_RouteGlobal);
+    constexpr char label[] = "##top_search";
+    const ImGuiID searchId = ImGui::GetID(label);
+    const bool wasActive = ImGui::GetActiveID() == searchId;
 
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 8.f);
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(28.f * gs, 5.f));
-    ImGui::PushStyleColor(ImGuiCol_FrameBg, cfg.darkTheme
-        ? ImVec4(0.067f, 0.086f, 0.090f, 1.00f)
-        : ImVec4(0.925f, 0.945f, 0.941f, 1.00f));
-    ImGui::SetNextItemWidth(width);
     ImGui::PushFont(fontBody_);
-    const bool edited = ImGui::InputTextWithHint("##top_search",
-        T("Поиск функций...", "Search features..."),
+    const float iconSize = 14.f * gs;
+    const ImVec2 icon = HudTextSize(ImGui::GetFont(), iconSize, ICON_FA_SEARCH);
+    const float iconInset = 10.f * gs;
+    const float textInset = iconInset + icon.x + 8.f * gs;
+    const float rounding = 9.f * gs;
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(textInset, 5.f));
+    const float h = ImGui::GetFrameHeight();
+    const ImVec2 end(pos.x + width, pos.y + h);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->AddRectFilled(pos, end, ImGui::GetColorU32(dark
+        ? IM_COL32(45, 45, 49, 255) : IM_COL32(233, 233, 238, 255)), rounding);
+
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.f);
+    ImGui::PushStyleColor(ImGuiCol_FrameBg, IM_COL32(0, 0, 0, 0));
+    ImGui::PushStyleColor(ImGuiCol_NavCursor, IM_COL32(0, 0, 0, 0));
+    ImGui::PushStyleColor(ImGuiCol_TextDisabled, dark
+        ? IM_COL32(164, 164, 174, 255) : IM_COL32(102, 102, 113, 255));
+    if (focusShortcut) ImGui::SetKeyboardFocusHere();
+    ImGui::SetNextItemWidth(width);
+    // Keep the entire field clickable; clip scrolled text before it reaches the icon.
+    dl->PushClipRect(ImVec2(pos.x + textInset, pos.y), end, true);
+    const bool edited = ImGui::InputTextWithHint(label,
+        ru ? "Поиск" : "Search",
         searchBuf_, sizeof(searchBuf_));
+    dl->PopClipRect();
     const bool active = ImGui::IsItemActive();
-    const bool focused = active || ImGui::IsItemFocused();
-    const bool justDeactivated = ImGui::IsItemDeactivated();
-    if (focused) searchActive_ = true;
+    const bool focused = active || (ImGui::IsItemFocused() && GImGui->NavCursorVisible);
+    const bool hovered = ImGui::IsItemHovered();
+    ImGui::PopStyleColor(3);
+    ImGui::PopStyleVar(2);
+
+    searchFieldX_ = pos.x;
+    searchFieldY_ = pos.y;
+    searchFieldBottom_ = end.y;
+    searchFieldWidth_ = width;
+    searchScrollToSelection_ = false;
+    if (!blocked && (active || focusShortcut)) searchActive_ = true;
     if (edited) {
         searchResults_ = Search::Query(searchBuf_, 10);
         searchSel_ = 0;
+        searchScrollToSelection_ = true;
         searchJumpPending_ = false;
         searchPulseTimer_ = 0.f;
         searchPulseId_.clear();
-        searchActive_ = true;
     }
-    if (focused || justDeactivated) {
-        if (ImGui::IsKeyPressed(ImGuiKey_DownArrow, false) && !searchResults_.empty())
-            searchSel_ = (searchSel_ + 1) % static_cast<int>(searchResults_.size());
-        else if (ImGui::IsKeyPressed(ImGuiKey_UpArrow, false) && !searchResults_.empty())
-            searchSel_ = (searchSel_ + static_cast<int>(searchResults_.size()) - 1) %
-                         static_cast<int>(searchResults_.size());
-        else if (ImGui::IsKeyPressed(ImGuiKey_Enter, false) && !searchResults_.empty())
+    if (!blocked && (active || wasActive || (searchActive_ && !ImGui::IsAnyItemActive())) &&
+        ImGui::IsKeyPressed(ImGuiKey_Escape, ImGuiInputFlags_None, searchId)) {
+        searchBuf_[0] = '\0';
+        searchResults_.clear();
+        searchSel_ = 0;
+        searchActive_ = false;
+        if (active) ImGui::ClearActiveID();
+    } else if (!blocked && (active || wasActive)) {
+        const int count = static_cast<int>(searchResults_.size());
+        if (count > 0 && (ImGui::IsKeyPressed(ImGuiKey_Enter, ImGuiInputFlags_None, searchId) ||
+                          ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, ImGuiInputFlags_None, searchId))) {
             SelectSearchResult(searchSel_, ru);
-        else if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
-            searchBuf_[0] = '\0';
-            searchResults_.clear();
-            searchActive_ = false;
-            ImGui::ClearActiveID();
+        } else if (active && count > 0) {
+            GImGui->ActiveIdUsingNavDirMask |= (1 << ImGuiDir_Up) | (1 << ImGuiDir_Down);
+            ImGui::SetKeyOwner(ImGuiKey_DownArrow, searchId);
+            ImGui::SetKeyOwner(ImGuiKey_UpArrow, searchId);
+            const int step = static_cast<int>(ImGui::IsKeyPressed(ImGuiKey_DownArrow, ImGuiInputFlags_Repeat, searchId)) -
+                             static_cast<int>(ImGui::IsKeyPressed(ImGuiKey_UpArrow, ImGuiInputFlags_Repeat, searchId));
+            if (step != 0) {
+                searchSel_ = (searchSel_ + count + step) % count;
+                searchScrollToSelection_ = true;
+            }
         }
     }
-    // Clicking outside the field/dropdown hides the dropdown.
-    if (searchActive_ && !focused && !ImGui::IsAnyItemActive() &&
-        ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !g_searchDropdownWasHovered) {
+    // ImGui resolves the hovered window with the current pointer before DrawMenu.
+    const ImGuiWindow* dropdown = GImGui->HoveredWindow;
+    const bool overDropdown = dropdown && std::strcmp(dropdown->Name, kSearchDropdownName) == 0;
+    if (blocked || (!focusShortcut && !active && !overDropdown &&
+        (!focused || (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !hovered)))) {
         searchActive_ = false;
     }
-    g_searchDropdownWasHovered = false;
 
-    searchFocusAnim_ = UiMotion::Approach(searchFocusAnim_, focused ? 1.f : 0.f, dt, 0.12f);
-    searchOpenAnim_ = UiMotion::Approach(searchOpenAnim_,
-        (searchActive_ && searchBuf_[0] != '\0') ? 1.f : 0.f, dt, 0.18f);
-    searchCaretBlink_ += dt;
-    if (searchCaretBlink_ > 1.f) searchCaretBlink_ -= 1.f;
+    searchFocusAnim_ = UiMotion::Approach(searchFocusAnim_, !blocked && focused ? 1.f : 0.f, dt, 0.12f);
+    searchOpenAnim_ = searchActive_ && searchBuf_[0] != '\0'
+        ? UiMotion::Approach(searchOpenAnim_, 1.f, dt, 0.14f) : 0.f;
+    const ImU32 iconColor = ImGui::GetColorU32(dark
+        ? IM_COL32(170, 170, 180, 255) : IM_COL32(102, 102, 113, 255));
+    dl->AddText(ImGui::GetFont(), iconSize,
+        ImVec2(pos.x + iconInset, pos.y + (h - icon.y) * 0.5f), iconColor, ICON_FA_SEARCH);
     ImGui::PopFont();
-    ImGui::PopStyleColor();
-    ImGui::PopStyleVar(2);
 
-    // Magnifier glyph inside the field on the left.
-    const ImU32 icoCol = ImGui::ColorConvertFloat4ToU32(cfg.darkTheme
-        ? ImVec4(0.494f, 0.553f, 0.541f, 0.75f + 0.25f * searchFocusAnim_)
-        : ImVec4(0.424f, 0.482f, 0.471f, 0.75f + 0.25f * searchFocusAnim_));
-    const ImVec2 icoSz = ImGui::CalcTextSize(ICON_FA_SEARCH);
-    dl->AddText(ImVec2(pos.x + 8.f * gs, pos.y + (h - icoSz.y) * 0.5f), icoCol, ICON_FA_SEARCH);
-
-    // Idle hairline, accent underline only while focused.
-    const ImU32 idleLine = cfg.darkTheme ? IM_COL32(237, 242, 241, 22) : IM_COL32(22, 32, 31, 24);
-    dl->AddLine(ImVec2(pos.x + 5.f * gs, pos.y + h - 1.f),
-                ImVec2(pos.x + width - 5.f * gs, pos.y + h - 1.f), idleLine, 1.f);
-    const ImU32 lineCol = ImGui::ColorConvertFloat4ToU32(ImVec4(
-        cfg.accentColor[0], cfg.accentColor[1], cfg.accentColor[2],
-        cfg.accentColor[3] * searchFocusAnim_));
+    dl->AddRect(pos, end, ImGui::GetColorU32(dark
+        ? IM_COL32(255, 255, 255, hovered ? 37 : 20)
+        : IM_COL32(0, 0, 0, hovered ? 36 : 20)), rounding);
     if (searchFocusAnim_ > 0.01f) {
-        dl->AddLine(ImVec2(pos.x + 8.f * gs, pos.y + h - 1.f),
-                    ImVec2(pos.x + width - 8.f * gs, pos.y + h - 1.f), lineCol, 1.5f);
-    }
-
-    // Blinking caret accent when the field is empty (placeholders fade in with focus).
-    if (focused && searchBuf_[0] == '\0' && searchCaretBlink_ < 0.55f) {
-        dl->AddRectFilled(ImVec2(pos.x + 24.f * gs, pos.y + 5.f * gs),
-                          ImVec2(pos.x + 25.4f * gs, pos.y + h - 5.f * gs), lineCol, 1.f);
+        const ImVec4 ring(cfg.accentColor[0], cfg.accentColor[1], cfg.accentColor[2],
+                         searchFocusAnim_ * 0.85f);
+        dl->AddRect(pos, end, ImGui::GetColorU32(ring), rounding, 1.5f * gs);
     }
 }
 
@@ -2085,6 +2141,7 @@ void Renderer::SelectSearchResult(int resultIndex, bool ru) {
     if (resultIndex < 0 || resultIndex >= static_cast<int>(searchResults_.size())) return;
     const Search::Entry& e = Search::kEntries[searchResults_[resultIndex].entry];
     cfg.activeTab = e.tab;
+    collapsedSidebarGroup_ = -1;
     if (e.tab == 1 && e.subTab >= 0) cfg.visualSubTab = e.subTab;
     if (e.tab == 3) cfg.miscSubTab = SanitizeMiscSubTab(e.subTab);
     if (e.tab == 0) aimSubTab_ = (std::strncmp(e.id, "trig_", 5) == 0) ? 1 : 0;
@@ -2100,77 +2157,91 @@ void Renderer::SelectSearchResult(int resultIndex, bool ru) {
 }
 
 void Renderer::DrawSearchDropdown(bool ru) {
-    auto T = [ru](const char* a, const char* b) { return ru ? a : b; };
-    if (!searchActive_ || searchBuf_[0] == '\0') return;
+    if (!searchActive_ || searchBuf_[0] == '\0' ||
+        ImGui::IsPopupOpen(nullptr, kAnySearchBlockingPopup)) return;
     const float gs = cfg.guiScale;
+    const bool dark = cfg.darkTheme;
     const int n = static_cast<int>(searchResults_.size());
-    const float rowH = 46.f * gs;
-    const float w = (std::max)(g_searchFieldW, 340.f * gs);
-    const float h = (float)(std::max)(1, n) * rowH + 12.f * gs;
-    const float alpha = std::clamp(UiMotion::EaseOutCubic(searchOpenAnim_), 0.f, 1.f);
-    const ImVec2 pos(g_searchFieldPos.x, g_searchFieldPos.y + ImGui::GetFrameHeight() + 6.f * gs);
+    const float rowH = std::round(44.f * gs);
+    const float pad = std::round(8.f * gs);
+    const ImGuiViewport* viewport = ImGui::GetMainViewport();
+    const ImVec2 boundsMin(viewport->WorkPos.x + pad, viewport->WorkPos.y + pad);
+    const ImVec2 boundsMax(viewport->WorkPos.x + viewport->WorkSize.x - pad,
+                           viewport->WorkPos.y + viewport->WorkSize.y - pad);
+    const float desiredH = (std::max)(1, n) * rowH + pad * 2.f;
+    const float belowY = (std::max)(searchFieldBottom_ + pad, boundsMin.y);
+    const float aboveY = (std::min)(searchFieldY_ - pad, boundsMax.y);
+    const float spaceBelow = boundsMax.y - belowY;
+    const float spaceAbove = aboveY - boundsMin.y;
+    const bool placeAbove = spaceBelow < desiredH && spaceAbove > spaceBelow;
+    const float h = (std::min)(desiredH, placeAbove ? spaceAbove : spaceBelow);
+    const float w = (std::min)((std::max)(searchFieldWidth_, 340.f * gs), boundsMax.x - boundsMin.x);
+    if (h < rowH + pad * 2.f || w <= pad * 2.f) return;
+    const float progress = UiMotion::EaseOutCubic(searchOpenAnim_);
+    const float slide = 4.f * gs * (1.f - progress);
+    const ImVec2 pos(std::clamp(searchFieldX_, boundsMin.x, boundsMax.x - w),
+                     placeAbove ? aboveY - h + slide : belowY - slide);
 
     ImGui::SetNextWindowPos(pos, ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(w, h), ImGuiCond_Always);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(6.f, 6.f));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 10.f);
-    ImGui::PushStyleVar(ImGuiStyleVar_Alpha, alpha);
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, cfg.darkTheme
-        ? ImVec4(0.067f, 0.086f, 0.090f, 0.99f)
-        : ImVec4(1.000f, 1.000f, 1.000f, 0.99f));
-    ImGui::PushStyleColor(ImGuiCol_Border, cfg.darkTheme
-        ? ImVec4(0.165f, 0.200f, 0.200f, 1.f)
-        : ImVec4(0.824f, 0.855f, 0.847f, 1.f));
+    ImGui::SetNextWindowContentSize(ImVec2(0.f, (std::max)(1, n) * rowH));
+    if (searchScrollToSelection_) {
+        const float visibleH = h - pad * 2.f;
+        const float rowCenter = (searchSel_ + 0.5f) * rowH;
+        ImGui::SetNextWindowScroll(ImVec2(-1.f, (std::max)(0.f, rowCenter - visibleH * 0.5f)));
+    }
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(pad, pad));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 14.f * gs);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.f);
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.f, 0.f));
+    ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * progress);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, dark
+        ? IM_COL32(37, 37, 42, 255) : IM_COL32(252, 252, 254, 255));
+    ImGui::PushStyleColor(ImGuiCol_Border, dark
+        ? IM_COL32(255, 255, 255, 30) : IM_COL32(0, 0, 0, 26));
 
-    const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration |
+    const ImGuiWindowFlags flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
+        ImGuiWindowFlags_NoCollapse | (h < desiredH ? ImGuiWindowFlags_AlwaysVerticalScrollbar : ImGuiWindowFlags_NoScrollbar) |
         ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing |
-        ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoMove;
-    if (ImGui::Begin("##search_dropdown", nullptr, flags)) {
+        ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBringToFrontOnFocus;
+    if (ImGui::Begin(kSearchDropdownName, nullptr, flags)) {
+        ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
         ImDrawList* dl = ImGui::GetWindowDrawList();
-        if (ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows))
-            g_searchDropdownWasHovered = true;
+        const ImU32 titleColor = ImGui::GetColorU32(dark
+            ? IM_COL32(242, 242, 247, 255) : IM_COL32(29, 29, 33, 255));
+        const ImU32 metaColor = ImGui::GetColorU32(dark
+            ? IM_COL32(172, 172, 183, 255) : IM_COL32(93, 93, 105, 255));
         if (n == 0) {
-            TextDimWrapped(T("Ничего не найдено", "No matches"));
+            const ImVec2 p = ImGui::GetCursorScreenPos();
+            dl->AddText(fontBody_, 14.f * gs, ImVec2(p.x + pad, p.y + (rowH - 14.f * gs) * 0.5f),
+                        metaColor, ru ? "Ничего не найдено" : "No matches");
         } else {
+            const float rowW = ImGui::GetContentRegionAvail().x;
             for (int i = 0; i < n; ++i) {
                 const Search::Entry& e = Search::kEntries[searchResults_[i].entry];
-                const float t = std::clamp(searchOpenAnim_ * 1.3f - (float)i * 0.07f, 0.f, 1.f);
-                const float slide = (1.f - UiMotion::EaseOutCubic(t)) * 12.f * gs;
                 ImGui::PushID(i);
-                ImGui::SetCursorPosY(ImGui::GetCursorPosY() + slide);
                 const ImVec2 p = ImGui::GetCursorScreenPos();
-                ImGui::InvisibleButton("##sr", ImVec2(w - 12.f, rowH));
-                const bool hovered = ImGui::IsItemHovered();
-                if (hovered) searchSel_ = i;
+                const bool clicked = ImGui::InvisibleButton("##sr", ImVec2(rowW, rowH));
                 const bool sel = (i == searchSel_);
-                const bool clicked = ImGui::IsItemClicked(ImGuiMouseButton_Left);
-                const ImVec2 q(p.x + w - 12.f, p.y + rowH);
-                if (sel || hovered) {
-                    dl->AddRectFilled(p, q, cfg.darkTheme
-                        ? IM_COL32(255, 255, 255, sel ? 14 : 8)
-                        : IM_COL32(0, 0, 0, sel ? 12 : 6), 8.f);
-                }
+                const ImVec2 q(p.x + rowW, p.y + rowH);
                 if (sel) {
-                    dl->AddRectFilled(ImVec2(p.x, p.y + 6.f), ImVec2(p.x + 2.f, q.y - 6.f),
-                        ImGui::ColorConvertFloat4ToU32(ImVec4(
-                            cfg.accentColor[0], cfg.accentColor[1], cfg.accentColor[2], 1.f)), 1.f);
+                    const ImVec4 selection(cfg.accentColor[0], cfg.accentColor[1], cfg.accentColor[2],
+                                           dark ? 0.28f : 0.20f);
+                    dl->AddRectFilled(p, q, ImGui::GetColorU32(selection), 6.f * gs);
+                } else if (ImGui::IsItemHovered()) {
+                    dl->AddRectFilled(p, q, ImGui::GetColorU32(dark
+                        ? IM_COL32(255, 255, 255, 15) : IM_COL32(0, 0, 0, 13)), 6.f * gs);
                 }
-                const ImU32 titleCol = cfg.darkTheme
-                    ? (sel ? IM_COL32(237, 242, 241, 255) : IM_COL32(190, 204, 201, 255))
-                    : (sel ? IM_COL32(22, 32, 31, 255) : IM_COL32(74, 90, 87, 255));
-                const ImU32 pathCol = cfg.darkTheme ? IM_COL32(126, 141, 138, 235)
-                                                    : IM_COL32(108, 123, 120, 235);
-                const ImU32 snipCol = pathCol;
-                const ImVec2 titlePos(p.x + 12.f * gs, p.y + 4.f * gs);
-                dl->AddText(fontBold_, 15.f * gs, titlePos, titleCol, ru ? e.titleRU : e.titleEN);
-                const ImVec2 pathPos(p.x + 12.f * gs, p.y + 24.f * gs);
+                const ImVec2 titlePos(p.x + pad, p.y + 6.f * gs);
+                const ImVec2 pathPos(titlePos.x, p.y + 24.f * gs);
                 const char* path = ru ? e.pathRU : e.pathEN;
                 const char* snip = ru ? e.snippetRU : e.snippetEN;
-                dl->PushClipRect(ImVec2(p.x + 8.f, p.y + 20.f * gs), ImVec2(q.x - 6.f, q.y), true);
-                dl->AddText(fontBody_, 12.f * gs, pathPos, pathCol, path);
+                dl->PushClipRect(p, ImVec2(q.x - pad, q.y), true);
+                dl->AddText(fontBody_, 15.f * gs, titlePos, titleColor, ru ? e.titleRU : e.titleEN);
+                dl->AddText(fontBody_, 12.f * gs, pathPos, metaColor, path);
                 const float pathW = HudTextSize(fontBody_, 12.f * gs, path).x;
                 dl->AddText(fontBody_, 12.f * gs,
-                            ImVec2(pathPos.x + pathW + 8.f * gs, pathPos.y), snipCol, snip);
+                            ImVec2(pathPos.x + pathW + pad, pathPos.y), metaColor, snip);
                 dl->PopClipRect();
                 ImGui::PopID();
                 if (clicked) {
@@ -2182,7 +2253,7 @@ void Renderer::DrawSearchDropdown(bool ru) {
     }
     ImGui::End();
     ImGui::PopStyleColor(2);
-    ImGui::PopStyleVar(3);
+    ImGui::PopStyleVar(5);
 }
 
 void Renderer::SearchAnchor(const char* id) {
@@ -2319,54 +2390,65 @@ void Renderer::DrawTrustedModal(bool ru) {
 // -----------------------------------------------------------------------
 void Renderer::DrawToasts() {
     const float dt = UiMotion::ClampDt(ImGui::GetIO().DeltaTime);
-    const float pad = 12.f;
-    float y = pad;
+    if (!cfg.uiToasts) {
+        for (auto& toast : toasts_) toast.active = false;
+        return;
+    }
+    const bool editing = cfg.showMenu && cfg.activeTab == 1 && cfg.visualSubTab == 4;
+    const auto T = [this](const char* ru, const char* en) { return cfg.lang == 0 ? ru : en; };
+    const float width = std::min(300.f * cfg.guiScale, static_cast<float>(width_));
+    if (width <= 0.f || height_ <= 0) return;
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    const float pad = 12.f * cfg.guiScale;
+    const float gap = 6.f * cfg.guiScale;
+    const auto cardHeight = [&](const char* text) { return ImGui::CalcTextSize(text, nullptr, false, width - 2.f * pad).y + 2.f * pad; };
 
     ImGui::PushFont(fontBody_);
-    for (int i = 0; i < kMaxToasts; ++i) {
-        Toast& t = toasts_[i];
-        if (!t.active) continue;
-        t.life -= dt;
-        if (t.life <= 0.f) { t.active = false; continue; }
-
-        const float age = t.maxLife - t.life;
-        const float in = UiMotion::EaseOutCubic(std::clamp(age / 0.16f, 0.f, 1.f));
-        const float alpha = std::clamp(t.life / 0.28f, 0.f, 1.f) * in;
-        const float slide = (1.f - in) * 8.f;
-        ImVec2 textSz = ImGui::CalcTextSize(t.text);
-        const float w = textSz.x + 28.f;
-        const float h = textSz.y + 16.f;
-        const float x = (float)width_ - w - pad + slide;
-
-        ImGui::SetNextWindowPos(ImVec2(x, y), ImGuiCond_Always);
-        ImGui::SetNextWindowSize(ImVec2(w, h));
-        ImGui::SetNextWindowBgAlpha(0.90f * alpha);
-
-        char wid[32];
-        snprintf(wid, sizeof(wid), "##toast%d", i);
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 10.f);
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(12, 8));
-        ImGui::PushStyleVar(ImGuiStyleVar_Alpha, alpha);
-        ImGui::PushStyleColor(ImGuiCol_WindowBg, cfg.darkTheme
-            ? ImVec4(0.067f, 0.086f, 0.090f, 0.96f)
-            : ImVec4(0.980f, 0.985f, 0.980f, 0.98f));
-        ImGui::PushStyleColor(ImGuiCol_Border, cfg.darkTheme
-            ? ImVec4(0.165f, 0.200f, 0.200f, 1.f)
-            : ImVec4(0.824f, 0.855f, 0.847f, 1.f));
-        ImGui::PushStyleColor(ImGuiCol_Text, cfg.darkTheme
-            ? ImVec4(0.929f, 0.949f, 0.945f, 1.f)
-            : ImVec4(0.086f, 0.125f, 0.122f, 1.f));
-
-        ImGui::Begin(wid, nullptr,
-            ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs |
-            ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoSavedSettings |
-            ImGuiWindowFlags_NoFocusOnAppearing);
-        ImGui::TextUnformatted(t.text);
-        ImGui::End();
-
-        ImGui::PopStyleColor(3);
-        ImGui::PopStyleVar(3);
-        y += h + 8.f;
+    float totalH = 0.f;
+    for (auto& toast : toasts_) {
+        if (!toast.active) continue;
+        toast.life -= dt;
+        toast.active = toast.life > 0.f;
+        if (toast.active) totalH += cardHeight(toast.text) + gap;
+    }
+    const char* sample = T("Уведомления", "Notifications");
+    const bool preview = editing && totalH == 0.f;
+    if (preview) totalH = cardHeight(sample) + gap;
+    if (totalH == 0.f) { ImGui::PopFont(); return; }
+    totalH -= gap;
+    auto& anchor = cfg.hudLayout[HudElemNotifications];
+    float x, y;
+    HudPixelPos(anchor, width, totalH, width_, height_, x, y);
+    const auto& mouse = ImGui::GetIO().MousePos;
+    const bool overMenu = mouse.x >= menuRectX_ && mouse.x < menuRectX_ + menuRectW_ &&
+                          mouse.y >= menuRectY_ && mouse.y < menuRectY_ + menuRectH_;
+    if (editing && !overMenu && ImGui::IsMouseClicked(ImGuiMouseButton_Left) &&
+        mouse.x >= x && mouse.x < x + width && mouse.y >= y && mouse.y < y + totalH) {
+        toastDragging_ = true;
+        toastDragOffsetX_ = mouse.x - x;
+        toastDragOffsetY_ = mouse.y - y;
+    }
+    if (!editing || !ImGui::IsMouseDown(ImGuiMouseButton_Left)) toastDragging_ = false;
+    if (toastDragging_) {
+        SetHudPosFromPixels(anchor, mouse.x - toastDragOffsetX_, mouse.y - toastDragOffsetY_,
+                            width, totalH, width_, height_);
+        HudPixelPos(anchor, width, totalH, width_, height_, x, y);
+    }
+    auto draw = [&](const char* text, float alpha, float slide) {
+        const float h = cardHeight(text);
+        const ImVec2 p(x, y + slide), q(x + width, y + slide + h);
+        dl->AddRectFilled(p, q, ImGui::GetColorU32(ImGuiCol_PopupBg, alpha), 14.f * cfg.guiScale);
+        dl->AddRect(p, q, ImGui::GetColorU32(editing ? ImGuiCol_CheckMark : ImGuiCol_Border, alpha),
+                    14.f * cfg.guiScale);
+        dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(p.x + pad, p.y + pad),
+                    ImGui::GetColorU32(ImGuiCol_Text, alpha), text, nullptr, width - 2.f * pad);
+        y += h + gap;
+    };
+    if (preview) draw(sample, 1.f, 0.f);
+    for (const auto& toast : toasts_) {
+        if (!toast.active) continue;
+        const float in = UiMotion::EaseOutCubic((toast.maxLife - toast.life) / 0.12f);
+        draw(toast.text, in * std::clamp(toast.life / 0.16f, 0.f, 1.f), (1.f - in) * 4.f);
     }
     ImGui::PopFont();
 }
@@ -2463,6 +2545,15 @@ void Renderer::DrawWeaponSelector(const char* id, int* selected, bool ru, float 
             *selected = e.primaryProfile;
         entryIdx = hoverIdx;
     }
+    ImGuiStorage* motion = ImGui::GetStateStorage();
+    const ImGuiID animId = ImGui::GetID("##selection_motion");
+    const float dt = ImGui::GetIO().DeltaTime;
+    const float selection = UiMotion::Approach(motion->GetFloat(animId, static_cast<float>(entryIdx)),
+        static_cast<float>(entryIdx), dt, UiMotion::Seconds(UiMotion::kBaseMs));
+    motion->SetFloat(animId, selection);
+    const float selectedX = p.x + padX + selection * (cellW + cellGap);
+    dl->AddRectFilled(ImVec2(selectedX, p.y + 4.f * gs),
+                      ImVec2(selectedX + cellW, q.y - 4.f * gs), accSoft, 8.f * gs);
 
     // Uniform icon box: same height for every entry, computed once per frame
     // from the widest asset; width follows the asset aspect (never clamped
@@ -2483,11 +2574,7 @@ void Renderer::DrawWeaponSelector(const char* id, int* selected, bool ru, float 
         const bool active = (i == entryIdx);
         const bool hovered = (i == hoverIdx);
         const bool on = EntryEnabled(e);
-        if (active) {
-            dl->AddRectFilled(ImVec2(x0 + 1.f * gs, y0 + 4.f * gs),
-                              ImVec2(x0 + cellW - 1.f * gs, y0 + cellH - 5.f * gs),
-                              accSoft, 5.f * gs);
-        } else if (hovered) {
+        if (hovered && !active) {
             dl->AddRectFilled(ImVec2(x0 + 1.f * gs, y0 + 4.f * gs),
                               ImVec2(x0 + cellW - 1.f * gs, y0 + cellH - 5.f * gs),
                               hoverBg, 5.f * gs);
@@ -2503,12 +2590,6 @@ void Renderer::DrawWeaponSelector(const char* id, int* selected, bool ru, float 
             dl->AddImage(reinterpret_cast<ImTextureID>(tex->srv),
                          ImVec2(ix, iy), ImVec2(ix + iw, iy + ih),
                          ImVec2(0.f, 0.f), ImVec2(1.f, 1.f), tint);
-        if (active) {
-            const float lineW = (std::max)(10.f * gs, cellW - 6.f * gs);
-            const float ly = y0 + cellH - 7.f * gs;
-            dl->AddRectFilled(ImVec2(cx - lineW * 0.5f, ly),
-                              ImVec2(cx + lineW * 0.5f, ly + 2.8f * gs), acc, 1.4f * gs);
-        }
     }
 
     ImVec2 cursorNext(p.x, q.y + 4.f * gs);
@@ -2570,12 +2651,17 @@ void Renderer::DrawWeaponSelector(const char* id, int* selected, bool ru, float 
                 ImGui::PushID(100 + pid);
                 ImGui::SetCursorScreenPos(ImVec2(px, py));
                 ImGui::InvisibleButton("##wsel_sub", ImVec2(pw, pillH));
-                const bool sel = (*selected == pid);
                 const bool hov = ImGui::IsItemHovered();
                 if (ImGui::IsItemClicked()) *selected = pid;
+                const bool sel = (*selected == pid);
+                const ImGuiID pillId = ImGui::GetID("##pill_motion");
+                const float t = UiMotion::Approach(motion->GetFloat(pillId, sel ? 1.f : 0.f),
+                    sel ? 1.f : 0.f, dt, UiMotion::Seconds(UiMotion::kFastMs));
+                motion->SetFloat(pillId, t);
                 const ImVec2 r0(px, py);
                 const ImVec2 r1(px + pw, py + pillH);
-                dl->AddRectFilled(r0, r1, sel ? acc : pillBg, 6.f * gs);
+                dl->AddRectFilled(r0, r1, ImGui::ColorConvertFloat4ToU32(
+                    ImLerp(ImGui::ColorConvertU32ToFloat4(pillBg), accv, t)), 8.f * gs);
                 if (!sel)
                     dl->AddRect(r0, r1, hov ? acc : pillBorder, 6.f * gs, 0, 1.f);
                 const float sx = px + (pw - contentW) * 0.5f;
@@ -2667,67 +2753,8 @@ static void DrawAiStyleChips(bool ru, const float accent[4], char* styleId, size
 }
 
 void Renderer::DrawTabAimbot(bool ru) {
-    ImGui::PushFont(fontBold_);
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 5.f);
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(6, 0));
-    const char* subsRU[] = { "Аимбот", "Триггербот" };
-    const char* subsEN[] = { "Aimbot", "Triggerbot" };
-    const char* icons[] = { ICON_FA_CROSSHAIR, ICON_FA_BOLT };
-    constexpr int kSubCount = 2;
-    if (aimSubTab_ < 0 || aimSubTab_ >= kSubCount) aimSubTab_ = 0;
-
-    static float s_tabAnimX = 0.f;
-    static float s_tabAnimW = 130.f;
-    static int   s_lastSub = -1;
-    static float s_contentAlpha = 1.f;
-    if (s_lastSub != aimSubTab_) {
-        s_lastSub = aimSubTab_;
-        s_contentAlpha = 0.f;
-    }
-    s_contentAlpha = s_contentAlpha + (1.f - s_contentAlpha) * 0.18f;
-
-    ImVec2 tabRowMin = ImGui::GetCursorScreenPos();
-    for (int i = 0; i < kSubCount; ++i) {
-        const bool on = (aimSubTab_ == i);
-        if (on) {
-            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(cfg.accentColor[0], cfg.accentColor[1], cfg.accentColor[2], 1.f));
-            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.024f, 0.086f, 0.078f, 1.f));
-        } else {
-            ImGui::PushStyleColor(ImGuiCol_Button, cfg.darkTheme ? ImVec4(0.12f, 0.12f, 0.14f, 1.f) : ImVec4(0.86f, 0.87f, 0.90f, 1.f));
-            ImGui::PushStyleColor(ImGuiCol_Text, cfg.darkTheme ? ImVec4(0.75f, 0.75f, 0.78f, 1.f) : ImVec4(0.24f, 0.26f, 0.30f, 1.f));
-        }
-        char label[128];
-        std::snprintf(label, sizeof(label), "%s  %s", icons[i], ru ? subsRU[i] : subsEN[i]);
-        if (ImGui::Button(label, ImVec2(140.f * cfg.guiScale, 0)))
-            aimSubTab_ = i;
-        if (on) {
-            ImVec2 mn = ImGui::GetItemRectMin();
-            ImVec2 mx = ImGui::GetItemRectMax();
-            s_tabAnimX += (mn.x - s_tabAnimX) * 0.22f;
-            s_tabAnimW += ((mx.x - mn.x) - s_tabAnimW) * 0.22f;
-        }
-        ImGui::PopStyleColor(2);
-        if (i + 1 < kSubCount) ImGui::SameLine();
-    }
-    ImGui::PopStyleVar(2);
-    ImGui::PopFont();
-    {
-        ImDrawList* dl = ImGui::GetWindowDrawList();
-        const float y = tabRowMin.y + ImGui::GetFrameHeight() + 2.f;
-        dl->AddRectFilled(ImVec2(s_tabAnimX, y), ImVec2(s_tabAnimX + s_tabAnimW, y + 2.5f),
-            IM_COL32(static_cast<int>(cfg.accentColor[0] * 255.f),
-                     static_cast<int>(cfg.accentColor[1] * 255.f),
-                     static_cast<int>(cfg.accentColor[2] * 255.f), 255), 1.f);
-    }
-
-    ImGui::Spacing();
-    ImGui::Separator();
-    ImGui::Spacing();
-
-    ImGui::PushStyleVar(ImGuiStyleVar_Alpha, s_contentAlpha);
     if (aimSubTab_ == 0) DrawAimbotPanel(ru);
     else DrawTriggerbotPanel(ru);
-    ImGui::PopStyleVar();
 }
 
 void Renderer::DrawAimbotPanel(bool ru) {
@@ -3482,9 +3509,15 @@ void Renderer::DrawEspEnemies(bool ru) {
               FeatBindOf(cfg, FeatBind::EspBox), ru);
     {
         const char* bsLabels[4] = { T("Полная", "Full"), T("Углы", "Corners"), T("Скругл.", "Rounded"), T("Заливка", "Filled") };
-        const float bw = (ImGui::GetContentRegionAvail().x - 12.f) / 4.f;
+        const float gap = 4.f * cfg.guiScale;
+        const float availableW = ImGui::GetContentRegionAvail().x;
+        float minW = 0.f;
+        for (const char* label : bsLabels)
+            minW = std::max(minW, ImGui::CalcTextSize(label).x + 2.f * ImGui::GetStyle().FramePadding.x);
+        const int columns = availableW >= 4.f * minW + 3.f * gap ? 4 : 2;
+        const float bw = (availableW - (columns - 1) * gap) / columns;
         for (int i = 0; i < 4; ++i) {
-            if (i) ImGui::SameLine(0.f, 4.f);
+            if (i % columns != 0) ImGui::SameLine(0.f, gap);
             const bool on = cfg.espBoxStyle == i;
             if (on) {
                 ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(cfg.accentColor[0], cfg.accentColor[1], cfg.accentColor[2], 1.f));
@@ -3607,18 +3640,8 @@ void Renderer::DrawEspEnemies(bool ru) {
                 "Briefly shows the enemy through walls with chams at each audible step."));
     }
 
-    // ---- Camera & view (moved from the old World tab) ----
     ImGui::Spacing();
-    SectionHeader(T("Камера и обзор", "Camera & view"));
-    SearchAnchor("world_view");
-    ToggleRow(T("Свой FOV", "Custom FOV"), &cfg.viewFovEnabled, nullptr,
-              FeatBindOf(cfg, FeatBind::ViewFov), ru);
-    ImGui::BeginDisabled(!cfg.viewFovEnabled);
-    ImGui::TextUnformatted(T("FOV", "FOV"));
-    ImGui::SetNextItemWidth(160.f);
-    MinimalSliderInt("##view_fov", &cfg.viewFov, 60, 140);
-    ImGui::EndDisabled();
-
+    SectionHeader(T("Третье лицо", "Third person"));
     ToggleRow(T("Третье лицо", "Third person"), &cfg.viewThirdPerson, nullptr,
               FeatBindOf(cfg, FeatBind::ViewThirdPerson), ru);
     ImGui::BeginDisabled(!cfg.viewThirdPerson);
@@ -3653,7 +3676,17 @@ void Renderer::DrawEspEnemies(bool ru) {
     ToggleRow(T("Выключать в прицеле", "Off while scoped"), &cfg.viewThirdPersonScopedOff, nullptr,
               FeatBindOf(cfg, FeatBind::ViewScopedOff), ru);
     ImGui::EndDisabled();
+}
 
+void Renderer::DrawWorldCamera(bool ru) {
+    auto T = [ru](const char* a, const char* b) { return ru ? a : b; };
+    SearchAnchor("world_view");
+    SectionHeader(T("Камера и обзор", "Camera & view"));
+    ToggleRow(T("Свой FOV", "Custom FOV"), &cfg.viewFovEnabled, nullptr,
+              FeatBindOf(cfg, FeatBind::ViewFov), ru);
+    ImGui::BeginDisabled(!cfg.viewFovEnabled);
+    MinimalSliderInt("FOV", &cfg.viewFov, 60, 140);
+    ImGui::EndDisabled();
     ToggleRow(T("Viewmodel (FOV/позиция)", "Viewmodel (FOV/offset)"), &cfg.viewmodelEnabled, nullptr,
               FeatBindOf(cfg, FeatBind::Viewmodel), ru);
     ImGui::BeginDisabled(!cfg.viewmodelEnabled);
@@ -3695,8 +3728,49 @@ void Renderer::DrawEspWeapons(bool ru) {
               FeatBindOf(cfg, FeatBind::WorldEspItemNames), ru);
     ToggleRow(T("Патроны", "Ammo"), &cfg.worldEspItemAmmo, nullptr,
               FeatBindOf(cfg, FeatBind::WorldEspItemAmmo), ru);
+    ToggleRow(T("Иконки оружия", "Weapon icons"), &cfg.worldEspItemIcons, nullptr,
+              FeatBindOf(cfg, FeatBind::WorldEspItemIcons), ru);
+    ToggleRow(T("Рамка предмета", "Item box"), &cfg.worldEspItemBox, nullptr,
+              FeatBindOf(cfg, FeatBind::WorldEspItemBox), ru);
+    ImGui::TextUnformatted(T("Размер иконки", "Icon size"));
+    ImGui::SetNextItemWidth(-1.f);
+    MinimalSliderFloat("##item_icon_size", &cfg.worldEspItemIconSize, 12.f, 48.f, "%.0f");
+    ImGui::TextUnformatted(T("Размер текста", "Text size"));
+    ImGui::SetNextItemWidth(-1.f);
+    MinimalSliderFloat("##item_text_size", &cfg.worldEspItemTextSize, 7.f, 24.f, "%.0f");
     ImGui::EndDisabled();
     ImGui::Spacing();
+}
+
+void Renderer::MaterialStylePicker(const char* id, int& style, bool ru) {
+    const auto& names = ru ? MatChams::kMaterialNamesRU : MatChams::kMaterialNamesEN;
+    style = std::clamp(style, 0, MatChams::kMaterialCount - 1);
+    ImGui::PushID(id);
+    ImGuiStorage* storage = ImGui::GetStateStorage();
+    const ImGuiID frameId = ImGui::GetID("##opened_frame");
+    const ImGuiID timeId = ImGui::GetID("##opened_time");
+    ImGui::SetNextItemWidth(-1.f);
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(12.f * cfg.guiScale, 8.f * cfg.guiScale));
+    if (ImGui::BeginCombo("##material", names[style])) {
+        const int frame = ImGui::GetFrameCount();
+        const float time = static_cast<float>(ImGui::GetTime());
+        if (storage->GetInt(frameId, -2) != frame - 1) storage->SetFloat(timeId, time);
+        storage->SetInt(frameId, frame);
+        const float progress = UiMotion::EaseOutCubic((time - storage->GetFloat(timeId)) / 0.16f);
+        const float alpha = ImGui::GetStyle().Alpha * (0.30f + 0.70f * progress);
+        ImGui::PushStyleVar(ImGuiStyleVar_Alpha, alpha);
+        ImGui::Dummy(ImVec2(0.f, (1.f - progress) * 4.f));
+        for (int i = 0; i < MatChams::kMaterialCount; ++i) {
+            ImGui::PushID(i);
+            if (ImGui::Selectable(names[i], style == i, 0, ImVec2(0.f, 26.f * cfg.guiScale))) style = i;
+            if (style == i) ImGui::SetItemDefaultFocus();
+            ImGui::PopID();
+        }
+        ImGui::PopStyleVar();
+        ImGui::EndCombo();
+    }
+    ImGui::PopStyleVar();
+    ImGui::PopID();
 }
 
 void Renderer::DrawChamsPanel(bool ru) {
@@ -3738,8 +3812,8 @@ void Renderer::DrawChamsPanel(bool ru) {
         "Local player model (visible in third person)",
         "First-person weapon model",
     };
-    const char* matRU[] = { "Плоский", "Свечение", "Голограмма", "Металл" };
-    const char* matEN[] = { "Flat", "Glow", "Hologram", "Metallic" };
+    const auto& matRU = MatChams::kMaterialNamesRU;
+    const auto& matEN = MatChams::kMaterialNamesEN;
 
     ImGui::BeginDisabled(!cfg.matChamsEnabled);
 
@@ -3784,34 +3858,10 @@ void Renderer::DrawChamsPanel(bool ru) {
     auto& mg = cfg.matChams[s_matGroup];
     const bool canHide = (s_matGroup < 4);
 
-    // ---- Two independent styles (visible and behind walls) ----
-    auto drawStylePicker = [&](const char* pickId, int& target, int idSeed) {
-        ImGui::PushID(pickId);
-        const float gap = 5.f;
-        const float mw = (ImGui::GetContentRegionAvail().x - gap * 3.f) / 4.f;
-        for (int m = 0; m < 4; ++m) {
-            const bool on = (target == m);
-            if (on) {
-                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(cfg.accentColor[0], cfg.accentColor[1], cfg.accentColor[2], 1.f));
-                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.024f, 0.086f, 0.078f, 1.f));
-            } else {
-                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.14f, 0.14f, 0.16f, 1.f));
-                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.78f, 0.78f, 0.82f, 1.f));
-            }
-            ImGui::PushID(idSeed + m);
-            if (ImGui::Button(ru ? matRU[m] : matEN[m], ImVec2(mw, 28.f * cfg.guiScale)))
-                target = m;
-            ImGui::PopStyleColor(2);
-            ImGui::PopID();
-            if (m < 3) ImGui::SameLine(0.f, gap);
-        }
-        ImGui::PopID();
-    };
-
     ImGui::Spacing();
     SearchAnchor("mat_chams_visible");
     ImGui::TextUnformatted(T("Видимый слой", "Visible layer"));
-    drawStylePicker("chams_vis_style", mg.visibleMaterial, 300);
+    MaterialStylePicker("chams_vis_style", mg.visibleMaterial, ru);
     ToggleRow(T("Включить видимый слой", "Enable visible layer"), &mg.visibleEnabled, mg.visibleColor,
               FeatBindOf(cfg, ChamsVisibleBind(s_matGroup)), ru);
 
@@ -3819,12 +3869,12 @@ void Renderer::DrawChamsPanel(bool ru) {
     ImGui::Spacing();
     ImGui::TextUnformatted(T("Слой за стенами", "Behind walls"));
     if (canHide) {
-        drawStylePicker("chams_hid_style", mg.hiddenMaterial, 320);
+        MaterialStylePicker("chams_hid_style", mg.hiddenMaterial, ru);
         ToggleRow(T("Включить слой за стенами", "Enable behind walls"), &mg.hiddenEnabled, mg.hiddenColor,
                   FeatBindOf(cfg, ChamsHiddenBind(s_matGroup)), ru);
     } else {
         ImGui::BeginDisabled();
-        drawStylePicker("chams_hid_style", mg.hiddenMaterial, 320);
+        MaterialStylePicker("chams_hid_style", mg.hiddenMaterial, ru);
         ToggleRow(T("Включить слой за стенами", "Enable behind walls"), &mg.hiddenEnabled, mg.hiddenColor,
                   FeatBindOf(cfg, ChamsHiddenBind(s_matGroup)), ru);
         ImGui::EndDisabled();
@@ -3922,8 +3972,8 @@ void Renderer::DrawChamsPanel(bool ru) {
                                 IM_COL32((int)(tint[0]*255), (int)(tint[1]*255), (int)(tint[2]*255), 30), 24);
         }
         char label[128];
-        const int visStyle = std::clamp(mg.visibleMaterial, 0, 3);
-        const int hidStyle = std::clamp(mg.hiddenMaterial, 0, 3);
+        const int visStyle = std::clamp(mg.visibleMaterial, 0, MatChams::kMaterialCount - 1);
+        const int hidStyle = std::clamp(mg.hiddenMaterial, 0, MatChams::kMaterialCount - 1);
         if (canHide && hidStyle != visStyle)
             std::snprintf(label, sizeof(label), "%s · %s / %s",
                           ru ? grpRU[s_matGroup] : grpEN[s_matGroup],
@@ -4015,6 +4065,7 @@ void Renderer::DrawWorldPanel(bool ru) {
     const float c0 = (std::max)(170.f * cfg.guiScale, avail - previewW - gap);
 
     ImGui::BeginChild("##world_controls", ImVec2(c0, 0), true);
+    DrawWorldCamera(ru);
     SearchAnchor("world_weather");
     SectionHeader(T("Погода", "Weather"));
     ToggleRow(T("Дождь", "Rain"), &cfg.fxRain, cfg.fxRainColor,
@@ -4285,7 +4336,6 @@ void Renderer::DrawHudPanel(bool ru) {
     if (ImGui::Button(T("Сбросить позиции виджетов", "Reset widget positions"), ImVec2(-1.f, 28.f * gs))) {
         cfg.velocityPosX = 40.f;  cfg.velocityPosY = 40.f;
         cfg.radarPosX = 300.f;    cfg.radarPosY = 40.f;
-        if (cfgInitialized_) SaveConfig();
         PushToast(T("Позиции виджетов сброшены", "Widget positions reset"), 1.6f);
     }
 
@@ -4294,7 +4344,6 @@ void Renderer::DrawHudPanel(bool ru) {
     if (ImGui::Button(T("Сбросить раскладку HUD", "Reset HUD layout"), ImVec2(-1.f, 30.f * gs))) {
         ResetHudLayout(cfg.hudLayout);
         ClampHudLayout(cfg.hudLayout);
-        if (cfgInitialized_) SaveConfig();
         PushToast(T("Раскладка HUD сброшена", "HUD layout reset"), 1.6f);
     }
     ImGui::EndChild();
@@ -4367,9 +4416,7 @@ void Renderer::DrawHudLayer() {
     const bool mouseClicked = ImGui::IsMouseClicked(ImGuiMouseButton_Left);
 
     if (menuOpen && ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
-        const bool moved = hudDragElem_ >= 0;
         hudDragElem_ = -1;
-        if (moved && cfgInitialized_) SaveConfig(); // persist HUD layout immediately
     }
     if (!menuOpen) hudDragElem_ = -1;
 
@@ -4598,63 +4645,7 @@ void Renderer::DrawHudLayer() {
 }
 
 void Renderer::DrawTabVisual(bool ru) {
-    // sub-tabs: enemies / chams / items / world / hud
-    ImGui::PushFont(fontBold_);
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 5.f);
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(6, 0));
-    const char* subsRU[] = { "Противники", "Чамсы", "Предметы", "Мир", "Худ" };
-    const char* subsEN[] = { "Enemies", "Chams", "Items", "World", "HUD" };
-    constexpr int kSubCount = 5;
-    if (cfg.visualSubTab < 0 || cfg.visualSubTab >= kSubCount) cfg.visualSubTab = 0;
-
-    // animated accent underline under active sub-tab
-    static float s_tabAnimX = 0.f;
-    static float s_tabAnimW = 100.f;
-    static int   s_lastSub  = -1;
-    static float s_contentAlpha = 1.f;
-    if (s_lastSub != cfg.visualSubTab) {
-        s_lastSub = cfg.visualSubTab;
-        s_contentAlpha = 0.f; // fade-in on switch
-    }
-    s_contentAlpha = s_contentAlpha + (1.f - s_contentAlpha) * 0.18f;
-
-    ImVec2 tabRowMin = ImGui::GetCursorScreenPos();
-    for (int i = 0; i < kSubCount; ++i) {
-        const bool on = (cfg.visualSubTab == i);
-        if (on) {
-            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(cfg.accentColor[0], cfg.accentColor[1], cfg.accentColor[2], 1.f));
-            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.024f, 0.086f, 0.078f, 1.f));
-        } else {
-            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.12f, 0.12f, 0.14f, 1.f));
-            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.75f, 0.75f, 0.78f, 1.f));
-        }
-        if (ImGui::Button(ru ? subsRU[i] : subsEN[i], ImVec2(100.f * cfg.guiScale, 0)))
-            cfg.visualSubTab = i;
-        if (on) {
-            ImVec2 mn = ImGui::GetItemRectMin();
-            ImVec2 mx = ImGui::GetItemRectMax();
-            s_tabAnimX += (mn.x - s_tabAnimX) * 0.22f;
-            s_tabAnimW += ((mx.x - mn.x) - s_tabAnimW) * 0.22f;
-        }
-        ImGui::PopStyleColor(2);
-        if (i + 1 < kSubCount) ImGui::SameLine();
-    }
-    ImGui::PopStyleVar(2);
-    ImGui::PopFont();
-    // sliding underline
-    {
-        ImDrawList* dl = ImGui::GetWindowDrawList();
-        float y = tabRowMin.y + ImGui::GetFrameHeight() + 2.f;
-        dl->AddRectFilled(ImVec2(s_tabAnimX, y), ImVec2(s_tabAnimX + s_tabAnimW, y + 2.5f),
-            IM_COL32((int)(cfg.accentColor[0]*255), (int)(cfg.accentColor[1]*255),
-                     (int)(cfg.accentColor[2]*255), 255), 1.f);
-    }
-
-    ImGui::Spacing();
-    ImGui::Separator();
-    ImGui::Spacing();
-
-    ImGui::PushStyleVar(ImGuiStyleVar_Alpha, s_contentAlpha);
+    cfg.visualSubTab = std::clamp(cfg.visualSubTab, 0, 4);
     if (cfg.visualSubTab == 1) {
         // Чамсы — full width custom layout
         ImGui::BeginChild("##chams_root", ImVec2(0, 0), false);
@@ -4672,7 +4663,9 @@ void Renderer::DrawTabVisual(bool ru) {
         // enemies (0) or weapons (2) — left controls + right 3D preview
         const float visAvail = ImGui::GetContentRegionAvail().x;
         const float previewW = std::clamp(visAvail * 0.30f, 170.f * cfg.guiScale, 260.f * cfg.guiScale);
-        ImGui::BeginChild("##vis_left", ImVec2(-previewW - 8.f, 0), false);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(12.f * cfg.guiScale, 12.f * cfg.guiScale));
+        ImGui::BeginChild("##vis_left", ImVec2(-previewW - 8.f, 0), ImGuiChildFlags_AlwaysUseWindowPadding);
+        ImGui::PopStyleVar();
         if (cfg.visualSubTab == 0)
             DrawEspEnemies(ru);
         else
@@ -4684,7 +4677,6 @@ void Renderer::DrawTabVisual(bool ru) {
         DrawEspPreview(ru);
         ImGui::EndChild();
     }
-    ImGui::PopStyleVar(); // content alpha
 }
 
 void Renderer::DrawTabStudio(bool ru) {
@@ -4694,66 +4686,6 @@ void Renderer::DrawTabStudio(bool ru) {
 void Renderer::DrawTabMisc(bool ru) {
     auto T = [ru](const char* a, const char* b) { return ru ? a : b; };
     cfg.miscSubTab = SanitizeMiscSubTab(cfg.miscSubTab);
-
-    ImGui::PushFont(fontBold_);
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 5.f);
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(6, 0));
-    const char* subsRU[] = { MiscGroupNameRU(MiscGroup::Movement),
-                             MiscGroupNameRU(MiscGroup::Grenades),
-                             MiscGroupNameRU(MiscGroup::Other) };
-    const char* subsEN[] = { MiscGroupNameEN(MiscGroup::Movement),
-                             MiscGroupNameEN(MiscGroup::Grenades),
-                             MiscGroupNameEN(MiscGroup::Other) };
-    constexpr int kSubCount = kMiscGroupCount;
-
-    // Animated accent underline under the active group (same pattern as ESP sub-tabs).
-    static float s_tabAnimX = 0.f;
-    static float s_tabAnimW = 100.f;
-    static int   s_lastSub = -1;
-    static float s_contentAlpha = 1.f;
-    if (s_lastSub != cfg.miscSubTab) {
-        s_lastSub = cfg.miscSubTab;
-        s_contentAlpha = 0.f;
-    }
-    s_contentAlpha = s_contentAlpha + (1.f - s_contentAlpha) * 0.18f;
-
-    ImVec2 tabRowMin = ImGui::GetCursorScreenPos();
-    for (int i = 0; i < kSubCount; ++i) {
-        const bool on = (cfg.miscSubTab == i);
-        if (on) {
-            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(cfg.accentColor[0], cfg.accentColor[1], cfg.accentColor[2], 1.f));
-            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.024f, 0.086f, 0.078f, 1.f));
-        } else {
-            ImGui::PushStyleColor(ImGuiCol_Button, cfg.darkTheme ? ImVec4(0.12f, 0.12f, 0.14f, 1.f) : ImVec4(0.86f, 0.87f, 0.90f, 1.f));
-            ImGui::PushStyleColor(ImGuiCol_Text, cfg.darkTheme ? ImVec4(0.75f, 0.75f, 0.78f, 1.f) : ImVec4(0.24f, 0.26f, 0.30f, 1.f));
-        }
-        if (ImGui::Button(ru ? subsRU[i] : subsEN[i], ImVec2(140.f * cfg.guiScale, 0)))
-            cfg.miscSubTab = i;
-        if (on) {
-            ImVec2 mn = ImGui::GetItemRectMin();
-            ImVec2 mx = ImGui::GetItemRectMax();
-            s_tabAnimX += (mn.x - s_tabAnimX) * 0.22f;
-            s_tabAnimW += ((mx.x - mn.x) - s_tabAnimW) * 0.22f;
-        }
-        ImGui::PopStyleColor(2);
-        if (i + 1 < kSubCount) ImGui::SameLine();
-    }
-    ImGui::PopStyleVar(2);
-    ImGui::PopFont();
-    {
-        ImDrawList* dl = ImGui::GetWindowDrawList();
-        const float y = tabRowMin.y + ImGui::GetFrameHeight() + 2.f;
-        dl->AddRectFilled(ImVec2(s_tabAnimX, y), ImVec2(s_tabAnimX + s_tabAnimW, y + 2.5f),
-            IM_COL32(static_cast<int>(cfg.accentColor[0] * 255.f),
-                     static_cast<int>(cfg.accentColor[1] * 255.f),
-                     static_cast<int>(cfg.accentColor[2] * 255.f), 255), 1.f);
-    }
-
-    ImGui::Spacing();
-    ImGui::Separator();
-    ImGui::Spacing();
-
-    ImGui::PushStyleVar(ImGuiStyleVar_Alpha, s_contentAlpha);
     const float avail = ImGui::GetContentRegionAvail().x;
     const float gap = 6.f;
     const float c0 = (avail - gap) * 0.5f;
@@ -4962,7 +4894,6 @@ void Renderer::DrawTabMisc(bool ru) {
         EndCard();
         ImGui::EndChild();
     }
-    ImGui::PopStyleVar();
 }
 
 void Renderer::DrawTabRcs(bool ru) {
@@ -5933,6 +5864,19 @@ void Renderer::DrawTabSkins(bool ru) {
         const ImU32 cardBg = dark ? IM_COL32(25, 26, 31, 255) : IM_COL32(240, 242, 246, 255);
         const ImU32 cardBorder = dark ? IM_COL32(255, 255, 255, 24) : IM_COL32(0, 0, 0, 26);
 
+        const int knifePreviewDef = teamKnifeType() > 0 ? teamKnifeType() : (previewT ? 59 : 42);
+        auto drawKnifeImage = [&](ImDrawList* draw, int def, const ImVec2& p, const ImVec2& q) {
+            char slug[24];
+            std::snprintf(slug, sizeof(slug), "knife_%d", def);
+            const UiIcons::Texture* tex = LoadUiIconTexture(device_, slug);
+            if (!tex || tex->w <= 0 || tex->h <= 0) return;
+            const float scale = std::min((q.x - p.x) / tex->w, (q.y - p.y) / tex->h);
+            const ImVec2 size(tex->w * scale, tex->h * scale);
+            const ImVec2 start((p.x + q.x - size.x) * 0.5f, (p.y + q.y - size.y) * 0.5f);
+            draw->AddImage(reinterpret_cast<ImTextureID>(tex->srv), start,
+                           ImVec2(start.x + size.x, start.y + size.y));
+        };
+
         // Shared 3D model preview for both the type chooser and the finish list.
         // The model is team-independent (the same CS2 knife/glove models are used
         // by CT and T), so the cache key never includes the preview team.
@@ -5940,6 +5884,13 @@ void Renderer::DrawTabSkins(bool ru) {
             ImDrawList* wdl = ImGui::GetWindowDrawList();
             const ImVec2 p = ImGui::GetCursorScreenPos();
             const ImVec2 q(p.x + width, p.y + prevH);
+            if (wsel->key == "knife") {
+                wdl->AddRectFilled(p, q, cardBg, 14.f * gs);
+                drawKnifeImage(wdl, knifePreviewDef, ImVec2(p.x + 12.f * gs, p.y + 8.f * gs),
+                               ImVec2(q.x - 12.f * gs, q.y - 8.f * gs));
+                ImGui::Dummy(ImVec2(width, prevH));
+                return;
+            }
             wdl->AddRectFilled(p, q, dark ? IM_COL32(20, 18, 27, 255) : IM_COL32(240, 240, 246, 255), 8.f);
             const float glow[3] = {
                 selectedSkin ? selectedSkin->accent[0] : 0.32f,
@@ -6095,7 +6046,7 @@ void Renderer::DrawTabSkins(bool ru) {
             const float gapC = 7.f;
             const int cols = std::clamp(static_cast<int>((gridW + gapC) / (150.f * gs + gapC)), 1, 3);
             const float cardW = (std::max)(80.f, (gridW - gapC * (cols - 1)) / cols);
-            const float cardH = 58.f * gs;
+            const float cardH = (isKnife ? 104.f : 58.f) * gs;
             int idx = 0;
             auto drawTypeCard = [&](int defIndex, const char* nameRu, const char* nameEn, int finishCount) {
                 const bool sel = isKnife ? (teamKnifeType() == defIndex)
@@ -6121,14 +6072,17 @@ void Renderer::DrawTabSkins(bool ru) {
                 else if (hov) gridDl->AddRect(p, q, IM_COL32(acc.x * 255, acc.y * 255, acc.z * 255, 120), 6.f, 0, 1.3f);
                 else gridDl->AddRect(p, q, cardBorder, 6.f, 0, 1.f);
                 gridDl->PushClipRect(ImVec2(p.x + 8.f * gs, p.y), ImVec2(q.x - 6.f * gs, q.y), true);
-                gridDl->AddText(fontBold_, 12.f * gs, ImVec2(p.x + 10.f * gs, p.y + 12.f * gs),
+                const float textTop = (isKnife ? 62.f : 12.f) * gs;
+                if (isKnife) drawKnifeImage(gridDl, defIndex, ImVec2(p.x + 6.f * gs, p.y + 4.f * gs),
+                                            ImVec2(q.x - 6.f * gs, p.y + 58.f * gs));
+                gridDl->AddText(fontBold_, 12.f * gs, ImVec2(p.x + 10.f * gs, p.y + textTop),
                                 normalText, ru ? nameRu : nameEn);
                 gridDl->PopClipRect();
                 if (finishCount > 0 || isKnife) {
                     char sub[64];
                     std::snprintf(sub, sizeof(sub), "%s: %d", T("скинов", "skins"), finishCount);
                     gridDl->PushClipRect(ImVec2(p.x + 8.f * gs, p.y), ImVec2(q.x - 6.f * gs, q.y), true);
-                    gridDl->AddText(fontBody_, 10.f * gs, ImVec2(p.x + 10.f * gs, p.y + 34.f * gs), dimText, sub);
+                    gridDl->AddText(fontBody_, 10.f * gs, ImVec2(p.x + 10.f * gs, p.y + textTop + 20.f * gs), dimText, sub);
                     gridDl->PopClipRect();
                 }
                 ImGui::PopID();
@@ -7049,11 +7003,50 @@ bool ContainsNormalized(const std::string& hay, const std::string& needleNorm) {
 void Renderer::DrawTabConfigs(bool ru) {
     auto T = [ru](const char* a, const char* b) { return ru ? a : b; };
     const float gs = cfg.guiScale;
+    const bool dark = cfg.darkTheme;
     const float avail = ImGui::GetContentRegionAvail().x;
-    const float gap = 8.f;
+    const float gap = 12.f * gs;
+    const float controlGap = 8.f * gs;
+    const float controlH = (std::max)(32.f * gs, ImGui::GetFrameHeight());
     const float dt = UiMotion::ClampDt(ImGui::GetIO().DeltaTime);
     if (cfgStatusFlash_ > 0.f) cfgStatusFlash_ = (std::max)(0.f, cfgStatusFlash_ - dt);
-    const float leftW = std::clamp(avail * 0.42f, 250.f * gs, 390.f * gs);
+    const float leftW = std::clamp(std::floor((avail - gap) * 0.44f), 1.f, 360.f * gs);
+
+    const ImVec4 accent(cfg.accentColor[0], cfg.accentColor[1], cfg.accentColor[2], 1.f);
+    const ImU32 inset = dark ? IM_COL32(29, 29, 32, 255) : IM_COL32(245, 245, 247, 255);
+    const ImU32 hairline = dark ? IM_COL32(255, 255, 255, 28) : IM_COL32(23, 23, 25, 28);
+    const auto beginPanel = [&](const char* id, float width) {
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16.f * gs, 12.f * gs));
+        ImGui::PushStyleColor(ImGuiCol_Border, hairline);
+        ImGui::BeginChild(id, ImVec2(width, 0), ImGuiChildFlags_Borders);
+        ImGui::PopStyleColor();
+        ImGui::PopStyleVar();
+    };
+    const auto heading = [&](const char* label) {
+        ImGui::PushFont(fontBold_, 16.f);
+        ImGui::TextUnformatted(label);
+        ImGui::PopFont();
+    };
+    const auto action = [&](const char* label, float width, bool primary = false) {
+        const ImU32 normal = primary ? (dark ? IM_COL32(235, 235, 239, 255) : IM_COL32(44, 44, 48, 255))
+                                     : (dark ? IM_COL32(55, 55, 59, 255) : IM_COL32(231, 231, 235, 255));
+        const ImU32 hovered = primary ? (dark ? IM_COL32(255, 255, 255, 255) : IM_COL32(60, 60, 65, 255))
+                                      : (dark ? IM_COL32(65, 65, 70, 255) : IM_COL32(221, 221, 227, 255));
+        const ImU32 pressed = primary ? (dark ? IM_COL32(213, 213, 219, 255) : IM_COL32(28, 28, 31, 255))
+                                      : (dark ? IM_COL32(74, 74, 80, 255) : IM_COL32(209, 209, 216, 255));
+        ImGui::PushStyleColor(ImGuiCol_Button, normal);
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, hovered);
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, pressed);
+        ImGui::PushStyleColor(ImGuiCol_Border, hairline);
+        if (primary)
+            ImGui::PushStyleColor(ImGuiCol_Text, dark ? IM_COL32(24, 24, 27, 255) : IM_COL32(250, 250, 252, 255));
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 8.f * gs);
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.f);
+        const bool clicked = ImGui::Button(label, ImVec2(width, controlH));
+        ImGui::PopStyleVar(2);
+        ImGui::PopStyleColor(primary ? 5 : 4);
+        return clicked;
+    };
 
     auto setError = [&](const std::string& msg) {
         std::snprintf(cfgStatusMsg_, sizeof(cfgStatusMsg_), "%s", msg.c_str());
@@ -7065,16 +7058,26 @@ void Renderer::DrawTabConfigs(bool ru) {
     };
 
     // ---------------- left: library + create + import ----------------
-    ImGui::BeginChild("##cfg_left", ImVec2(leftW, 0), true);
+    beginPanel("##cfg_left", leftW);
     SearchAnchor("cfg_library");
-    SectionHeader(T("Библиотека конфигов", "Config library"));
+    heading(T("Библиотека конфигов", "Config library"));
     ImGui::SetNextItemWidth(-1.f);
-    ImGui::InputTextWithHint("##cfg_search", T("Поиск по имени...", "Search by name..."),
+    ImGui::InputTextWithHint("##cfg_search", T("Поиск по имени", "Search by name"),
                              cfgSearchBuf_, sizeof(cfgSearchBuf_));
     const std::string queryNorm = Search::detail::Normalize(cfgSearchBuf_);
 
-    const float listH = (std::max)(110.f * gs, ImGui::GetContentRegionAvail().y * 0.36f);
-    ImGui::BeginChild("##cfg_list", ImVec2(0, listH), true);
+    const float formH = ImGui::GetTextLineHeightWithSpacing() * 2.f
+                      + (ImGui::GetFrameHeightWithSpacing() + controlH + ImGui::GetStyle().ItemSpacing.y) * 2.f
+                      + 16.f * gs;
+    const float listH = (std::max)(108.f * gs, ImGui::GetContentRegionAvail().y - formH);
+    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 12.f * gs);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.f * gs, 8.f * gs));
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, inset);
+    ImGui::PushStyleColor(ImGuiCol_Border, hairline);
+    ImGui::BeginChild("##cfg_list", ImVec2(0, listH), ImGuiChildFlags_Borders);
+    ImGui::PopStyleColor(2);
+    ImGui::PopStyleVar(2);
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(controlGap, 4.f * gs));
     const auto& entries = cfgMgr_.Entries();
     int shown = 0;
     for (const ConfigEntry& e : entries) {
@@ -7084,59 +7087,66 @@ void Renderer::DrawTabConfigs(bool ru) {
         const bool active = (cfgMgr_.ActiveId() == e.id);
         ImGui::PushID(e.id.c_str());
         const ImVec2 p = ImGui::GetCursorScreenPos();
-        const float rowW = (std::max)(60.f, ImGui::GetContentRegionAvail().x);
+        const float rowW = (std::max)(1.f, ImGui::GetContentRegionAvail().x);
         const float rowH = 44.f * gs;
-        ImGui::InvisibleButton("##cfg_card", ImVec2(rowW, rowH));
+        const bool clicked = ImGui::InvisibleButton("##cfg_card", ImVec2(rowW, rowH),
+            ImGuiButtonFlags_EnableNav | ImGuiButtonFlags_PressedOnClick);
         const bool hovered = ImGui::IsItemHovered();
-        if (ImGui::IsItemClicked(ImGuiMouseButton_Left)) {
+        if (clicked) {
             cfgSelectedId_ = e.id;
             cfgRenameOpen_ = false;
             std::snprintf(cfgNameBuf_, sizeof(cfgNameBuf_), "%s", e.name.c_str());
         }
+        if (!ImGui::IsItemVisible()) {
+            ImGui::PopID();
+            continue;
+        }
         ImDrawList* dl = ImGui::GetWindowDrawList();
         const ImVec2 q(p.x + rowW, p.y + rowH);
-        const ImVec4 acc(cfg.accentColor[0], cfg.accentColor[1], cfg.accentColor[2], 1.f);
-        ImU32 bg = cfg.darkTheme ? IM_COL32(24, 26, 31, 235) : IM_COL32(248, 249, 251, 245);
-        if (selected) bg = ImGui::ColorConvertFloat4ToU32(ImVec4(acc.x, acc.y, acc.z, 0.22f));
-        else if (hovered) bg = cfg.darkTheme ? IM_COL32(36, 39, 46, 240) : IM_COL32(238, 240, 244, 250);
-        dl->AddRectFilled(p, q, bg, 7.f);
-        const ImU32 border = selected ? ImGui::ColorConvertFloat4ToU32(acc)
-                             : (cfg.darkTheme ? IM_COL32(52, 57, 66, 255) : IM_COL32(210, 214, 220, 255));
-        dl->AddRect(p, q, border, 7.f, selected ? 1.4f : 1.f, 0);
-        if (active) {
-            dl->AddCircleFilled(ImVec2(p.x + 13.f * gs, p.y + rowH * 0.5f), 3.4f * gs,
-                                ImGui::ColorConvertFloat4ToU32(acc), 12);
+        const float rounding = 8.f * gs;
+        if (selected || hovered) {
+            const ImU32 bg = selected ? (dark ? IM_COL32(57, 57, 61, 255) : IM_COL32(223, 223, 229, 255))
+                                      : (dark ? IM_COL32(42, 42, 46, 255) : IM_COL32(234, 234, 238, 255));
+            dl->AddRectFilled(p, q, ImGui::GetColorU32(bg), rounding);
+            if (selected) dl->AddRect(p, q, ImGui::GetColorU32(hairline), rounding);
         }
-        const ImU32 nameCol = ImGui::ColorConvertFloat4ToU32(cfg.darkTheme
-            ? ImVec4(0.92f, 0.93f, 0.96f, 1.f) : ImVec4(0.12f, 0.13f, 0.16f, 1.f));
-        const ImU32 subCol = ImGui::ColorConvertFloat4ToU32(cfg.darkTheme
-            ? ImVec4(0.55f, 0.58f, 0.64f, 1.f) : ImVec4(0.42f, 0.45f, 0.50f, 1.f));
-        const float nameX = p.x + (active ? 24.f : 12.f) * gs;
-        dl->AddText(fontBold_, 14.f * gs, ImVec2(nameX, p.y + 6.f * gs), nameCol, e.name.c_str());
+        const float nameX = p.x + 24.f * gs;
+        if (active) {
+            dl->AddCircleFilled(ImVec2(p.x + 12.f * gs, p.y + 14.f * gs), 3.f * gs,
+                                ImGui::GetColorU32(accent), 12);
+        }
+        const ImU32 subCol = ImGui::GetColorU32(ImGuiCol_TextDisabled);
+        ImGui::PushFont(selected ? fontBold_ : fontBody_, 14.f);
+        const ImVec2 namePos(nameX, p.y + 6.f * gs);
+        const ImVec2 nameEnd(q.x - 8.f * gs, p.y + 24.f * gs);
+        ImGui::RenderTextEllipsis(dl, namePos, nameEnd, nameEnd.x, e.name.data(), e.name.data() + e.name.size(), nullptr);
+        ImGui::PopFont();
         char dateBuf[48];
         FormatConfigDate(e.updatedAt, dateBuf, sizeof(dateBuf));
         char sub[96];
         if (active) std::snprintf(sub, sizeof(sub), "%s  ·  %s", T("активен", "active"), dateBuf);
         else std::snprintf(sub, sizeof(sub), "%s", dateBuf);
-        dl->AddText(fontBody_, 11.5f * gs, ImVec2(nameX, p.y + 24.f * gs), subCol, sub);
+        const ImVec4 rowClip(p.x, p.y, q.x - 8.f * gs, q.y);
+        dl->AddText(fontBody_, 12.f * gs, ImVec2(nameX, p.y + 24.f * gs), subCol, sub, nullptr, 0.f, &rowClip);
         ImGui::PopID();
-        ImGui::Dummy(ImVec2(0.f, 4.f * gs));
     }
     if (entries.empty()) TextDimWrapped(T("Библиотека пуста", "Library is empty"));
     else if (shown == 0) TextDimWrapped(T("Ничего не найдено", "No matches"));
+    ImGui::PopStyleVar();
     ImGui::EndChild();
 
     ImGui::Spacing();
+    heading(T("Новый конфиг", "New config"));
     ImGui::SetNextItemWidth(-1.f);
     ImGui::InputTextWithHint("##cfg_new_name", T("Имя конфига", "Config name"),
                              cfgNameBuf_, sizeof(cfgNameBuf_));
-    if (ImGui::Button(T("Создать", "Create"), ImVec2(-1.f, 30.f * gs))) {
+    if (action(T("Создать", "Create"), -1.f)) {
         const std::string nm = cfgNameBuf_[0] ? std::string(cfgNameBuf_) : std::string("silenzio");
         std::string newId, err;
         if (cfgMgr_.Create(nm, cfg, &newId, &err)) {
             cfgSelectedId_ = newId;
             cfgRenameOpen_ = false;
-            cfgBaselineText_ = SerializeConfig(cfg);
+            cfgBaselineText_ = SerializeConfigForComparison(cfg);
             cfgDirty_ = false;
             cfgDirtyTimer_ = 0.f;
             cfgSavedFlash_ = 1.4f;
@@ -7149,9 +7159,10 @@ void Renderer::DrawTabConfigs(bool ru) {
 
     ImGui::Spacing();
     SearchAnchor("cfg_import");
+    heading(T("Импорт по коду", "Import from code"));
     ImGui::SetNextItemWidth(-1.f);
     ImGui::InputTextWithHint("##cfg_import", "XXXXXXXX", cfgImportBuf_, sizeof(cfgImportBuf_));
-    if (ImGui::Button(T("Импортировать", "Import"), ImVec2(-1.f, 30.f * gs))) {
+    if (action(T("Импортировать", "Import"), -1.f)) {
         OverlayConfig imported;
         std::string newId, err;
         const std::string nm = cfgNameBuf_[0] ? std::string(cfgNameBuf_) : std::string("imported");
@@ -7177,19 +7188,20 @@ void Renderer::DrawTabConfigs(bool ru) {
     ImGui::SameLine(0.f, gap);
 
     // ---------------- right: selected config ----------------
-    ImGui::BeginChild("##cfg_right", ImVec2(0, 0), true);
-    SearchAnchor("cfg_code");
-    SectionHeader(T("Выбранный конфиг", "Selected config"));
+    beginPanel("##cfg_right", 0.f);
+    heading(T("Выбранный конфиг", "Selected config"));
     const std::string selId = cfgSelectedId_;
     const ConfigEntry* selPtr = cfgMgr_.Find(selId);
     if (!selPtr) {
+        SearchAnchor("cfg_code");
+        TextDimWrapped(T("Выберите конфиг в библиотеке", "Select a config from the library"));
         ImGui::EndChild();
         return;
     }
     const std::string selName = selPtr->name;
     const long long selUpdated = selPtr->updatedAt;
     const bool isActive = (cfgMgr_.ActiveId() == selId);
-    ImGui::PushFont(fontBold_);
+    ImGui::PushFont(fontBold_, 20.f);
     ImGui::TextWrapped("%s", selName.c_str());
     ImGui::PopFont();
     {
@@ -7197,9 +7209,7 @@ void Renderer::DrawTabConfigs(bool ru) {
         FormatConfigDate(selUpdated, dateBuf, sizeof(dateBuf));
         ImGui::TextDisabled("%s: %s", T("Обновлён", "Updated"), dateBuf);
         if (isActive) {
-            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(cfg.accentColor[0], cfg.accentColor[1], cfg.accentColor[2], 1.f));
-            ImGui::TextUnformatted(T("Активный конфиг", "Active config"));
-            ImGui::PopStyleColor();
+            ImGui::TextDisabled("%s", T("Активный конфиг", "Active config"));
         }
         if (isActive && cfgDirty_) {
             ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.95f, 0.72f, 0.30f, 1.f));
@@ -7219,27 +7229,28 @@ void Renderer::DrawTabConfigs(bool ru) {
     ToggleRow(T("Автосохранение", "Autosave"), &cfg.cfgAutosave);
 
     ImGui::Spacing();
-    ImGui::TextUnformatted(T("Код конфига", "Share code"));
+    SearchAnchor("cfg_code");
+    heading(T("Код конфига", "Share code"));
     const std::string fullCode = cfgMgr_.CodeFor(selId);
     const std::string shortCode = ConfigShortCode(fullCode);
     if (shortCode.empty()) {
         TextDimWrapped(T("Код недоступен", "Code unavailable"));
     } else {
-        // Read-only field sized to the code text with a small padding: the code
-        // can be selected with the mouse and copied, and the Copy button sits to
-        // the right of the field.
         char codeBuf[64];
         std::snprintf(codeBuf, sizeof(codeBuf), "%s", shortCode.c_str());
-        const ImGuiStyle& st = ImGui::GetStyle();
-        const float textW = ImGui::CalcTextSize(shortCode.c_str()).x;
-        const float fieldW = textW + st.FramePadding.x * 2.f + 10.f * gs;
-        ImGui::PushFont(fontBold_);
-        ImGui::SetNextItemWidth(fieldW);
+        const char* copyLabel = T("Копировать", "Copy");
+        const float copyW = ImGui::CalcTextSize(copyLabel).x + 24.f * gs;
+        const float fieldW = ImGui::GetContentRegionAvail().x - copyW - controlGap;
+        const bool inlineCopy = fieldW >= 96.f * gs;
+        const ImVec2 framePadding(ImGui::GetStyle().FramePadding.x,
+                                  (controlH - ImGui::GetFontSize()) * 0.5f);
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, framePadding);
+        ImGui::SetNextItemWidth(inlineCopy ? fieldW : -1.f);
         ImGui::InputText("##cfg_code_field", codeBuf, sizeof(codeBuf),
                          ImGuiInputTextFlags_ReadOnly | ImGuiInputTextFlags_AutoSelectAll);
-        ImGui::PopFont();
-        ImGui::SameLine(0.f, 6.f);
-        if (ImGui::Button(T("Копировать", "Copy"))) {
+        ImGui::PopStyleVar();
+        if (inlineCopy) ImGui::SameLine(0.f, controlGap);
+        if (action(copyLabel, inlineCopy ? -1.f : copyW)) {
             ImGui::SetClipboardText(shortCode.c_str());
             PushToast(T("Код скопирован", "Code copied"), 1.4f);
         }
@@ -7248,7 +7259,8 @@ void Renderer::DrawTabConfigs(bool ru) {
     ImGui::Spacing();
     SearchAnchor("cfg_actions");
     ImGui::Separator();
-    if (ImGui::Button(T("Применить", "Apply"), ImVec2(-1.f, 34.f * gs))) {
+    heading(T("Действия", "Actions"));
+    if (action(T("Применить", "Apply"), -1.f, true)) {
         OverlayConfig loaded;
         std::string err;
         if (cfgMgr_.Apply(selId, loaded, &err)) {
@@ -7260,13 +7272,16 @@ void Renderer::DrawTabConfigs(bool ru) {
             PushToast(T("Конфиг применён", "Config applied"), 1.5f);
         } else setError(err.empty() ? "apply failed" : err);
     }
-    const float bw = (ImGui::GetContentRegionAvail().x - 6.f) * 0.5f;
-    if (ImGui::Button(T("Сохранить", "Save"), ImVec2(bw, 32.f * gs))) {
+    const char* renameLabel = T("Переименовать", "Rename");
+    const float halfW = std::floor((ImGui::GetContentRegionAvail().x - controlGap) * 0.5f);
+    const bool inlineActions = halfW >= ImGui::CalcTextSize(renameLabel).x + 16.f * gs;
+    const float bw = inlineActions ? halfW : -1.f;
+    if (action(T("Сохранить", "Save"), bw)) {
         std::string err;
         if (cfgMgr_.SaveEntry(selId, selName, cfg, &err)) {
             cfgMgr_.SetActive(selId);
             cfgSelectedId_ = selId;
-            cfgBaselineText_ = SerializeConfig(cfg);
+            cfgBaselineText_ = SerializeConfigForComparison(cfg);
             cfgDirty_ = false;
             cfgDirtyTimer_ = 0.f;
             cfgSavedFlash_ = 1.4f;
@@ -7274,8 +7289,8 @@ void Renderer::DrawTabConfigs(bool ru) {
             PushToast(T("Сохранено", "Saved"), 1.3f);
         } else setError(err.empty() ? "save failed" : err);
     }
-    ImGui::SameLine(0.f, 6.f);
-    if (ImGui::Button(T("Переименовать", "Rename"), ImVec2(bw, 32.f * gs))) {
+    if (inlineActions) ImGui::SameLine(0.f, controlGap);
+    if (action(renameLabel, -1.f)) {
         cfgRenameOpen_ = !cfgRenameOpen_;
         std::snprintf(cfgNameBuf_, sizeof(cfgNameBuf_), "%s", selName.c_str());
     }
@@ -7285,7 +7300,7 @@ void Renderer::DrawTabConfigs(bool ru) {
         ImGui::SetNextItemWidth(-1.f);
         ImGui::InputTextWithHint("##cfg_rename", T("Новое имя", "New name"),
                                  cfgNameBuf_, sizeof(cfgNameBuf_));
-        if (ImGui::Button(T("ОК", "OK"), ImVec2(bw, 28.f * gs))) {
+        if (action(T("ОК", "OK"), bw)) {
             std::string err;
             if (cfgMgr_.Rename(selId, cfgNameBuf_, &err)) {
                 if (const ConfigEntry* ne = cfgMgr_.Find(selId))
@@ -7295,13 +7310,13 @@ void Renderer::DrawTabConfigs(bool ru) {
                 PushToast(T("Переименовано", "Renamed"), 1.3f);
             } else setError(err.empty() ? "rename failed" : err);
         }
-        ImGui::SameLine(0.f, 6.f);
-        if (ImGui::Button(T("Отмена", "Cancel"), ImVec2(bw, 28.f * gs))) {
+        if (inlineActions) ImGui::SameLine(0.f, controlGap);
+        if (action(T("Отмена", "Cancel"), -1.f)) {
             cfgRenameOpen_ = false;
             std::snprintf(cfgNameBuf_, sizeof(cfgNameBuf_), "%s", selName.c_str());
         }
     } else {
-        if (ImGui::Button(T("Сбросить к умолчаниям", "Reset to defaults"), ImVec2(-1.f, 32.f * gs))) {
+        if (action(T("Сбросить к умолчаниям", "Reset to defaults"), -1.f)) {
             OverlayConfig defaults;
             std::string err;
             if (cfgMgr_.SaveEntry(selId, selName, defaults, &err)) {
@@ -7331,6 +7346,7 @@ void Renderer::DrawTabConfigs(bool ru) {
 // -----------------------------------------------------------------------
 void Renderer::DrawMenu() {
     const bool ru = (cfg.lang == 0);
+    const float menuDt = UiMotion::ClampDt(ImGui::GetIO().DeltaTime);
     // Capture stays armed across frames while its control is visible; controls
     // mark g_captureDrawn each frame they render. If the target disappears (tab
     // switch, search change, menu close) the capture is cancelled below.
@@ -7341,10 +7357,9 @@ void Renderer::DrawMenu() {
         ApplyTheme(cfg.darkTheme);
 
     const float gs = cfg.guiScale;
-    const float navH = 68.f * gs;
     const ImVec2 disp = ImGui::GetIO().DisplaySize;
-    const float defW = std::min(900.f * gs, std::max(560.f, disp.x - 40.f));
-    const float defH = std::min(590.f * gs, std::max(380.f, disp.y - 40.f));
+    const float defW = std::min(1060.f * gs, std::max(780.f, disp.x - 40.f));
+    const float defH = std::min(620.f * gs, std::max(430.f, disp.y - 40.f));
 
     ImGui::SetNextWindowSize(ImVec2(defW, defH), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowSizeConstraints(ImVec2(700.f * gs, 430.f * gs),
@@ -7403,11 +7418,13 @@ void Renderer::DrawMenu() {
     menuRectW_ = mainSize.x;
     menuRectH_ = mainSize.y;
 
-    const float contentH = std::max(120.f, mainSize.y - navH);
+    const float contentH = mainSize.y;
+    const float sidebarW = std::clamp(mainSize.x * 0.21f, 148.f * gs, 224.f * gs);
+    const float rounding = ImGui::GetStyle().WindowRounding;
     const float dt = UiMotion::ClampDt(ImGui::GetIO().DeltaTime);
     ImDrawList* mainDraw = ImGui::GetWindowDrawList();
-    const ImU32 mainBg = cfg.darkTheme ? IM_COL32(14, 18, 19, 252) : IM_COL32(246, 248, 247, 252);
-    const ImU32 mainBorder = cfg.darkTheme ? IM_COL32(35, 44, 44, 255) : IM_COL32(213, 222, 221, 255);
+    const ImU32 mainBg = ImGui::GetColorU32(ImGuiCol_WindowBg);
+    const ImU32 mainBorder = ImGui::GetColorU32(ImGuiCol_Border);
 
     // Smooth theme / palette change: the previous colour fades out over ~180 ms.
     if (!lastDrawnValid_) {
@@ -7417,7 +7434,7 @@ void Renderer::DrawMenu() {
     }
     if (lastDrawnDark_ != cfg.darkTheme) {
         if (lastDrawnDark_) {
-            themeFlashColor_[0] = 14.f / 255.f; themeFlashColor_[1] = 18.f / 255.f; themeFlashColor_[2] = 19.f / 255.f;
+            themeFlashColor_[0] = 23.f / 255.f; themeFlashColor_[1] = 23.f / 255.f; themeFlashColor_[2] = 25.f / 255.f;
         } else {
             themeFlashColor_[0] = 246.f / 255.f; themeFlashColor_[1] = 248.f / 255.f; themeFlashColor_[2] = 247.f / 255.f;
         }
@@ -7451,12 +7468,12 @@ void Renderer::DrawMenu() {
         mainDraw->AddRectFilled(ImVec2(mainPos.x - 4.f, mainPos.y + 4.f),
                                 ImVec2(mainPos.x + mainSize.x + 4.f, mainPos.y + mainSize.y + 6.f),
                                 IM_COL32(0, 0, 0, dcompActive_ ? 78 : 40), 14.f * gs);
-        mainDraw->AddImage(reinterpret_cast<ImTextureID>(liquidGlass_.Srv()), mainPos,
+        mainDraw->AddImageRounded(reinterpret_cast<ImTextureID>(liquidGlass_.Srv()), mainPos,
                            ImVec2(mainPos.x + mainSize.x, mainPos.y + mainSize.y),
-                           ImVec2(0.f, 0.f), ImVec2(1.f, 1.f));
+                           ImVec2(0.f, 0.f), ImVec2(1.f, 1.f), IM_COL32_WHITE, rounding);
         mainDraw->AddRect(mainPos, ImVec2(mainPos.x + mainSize.x, mainPos.y + mainSize.y),
                           cfg.darkTheme ? IM_COL32(237, 242, 241, 42) : IM_COL32(22, 32, 31, 36),
-                          12.f * gs, 1.f, 0);
+                           rounding, 1.f, 0);
         ImGui::PushStyleColor(ImGuiCol_ChildBg, cfg.darkTheme ? ImVec4(0.07f, 0.085f, 0.11f, 0.30f)
                                                              : ImVec4(1.f, 1.f, 1.f, 0.30f));
         ImGui::PushStyleColor(ImGuiCol_FrameBg, cfg.darkTheme ? ImVec4(0.06f, 0.07f, 0.09f, 0.55f)
@@ -7466,8 +7483,8 @@ void Renderer::DrawMenu() {
         ImGui::PushStyleColor(ImGuiCol_Header, cfg.darkTheme ? ImVec4(1.f, 1.f, 1.f, 0.06f)
                                                              : ImVec4(0.f, 0.f, 0.f, 0.06f));
     } else {
-        mainDraw->AddRectFilled(mainPos, ImVec2(mainPos.x + mainSize.x, mainPos.y + contentH), mainBg, 12.f * gs);
-        mainDraw->AddRect(mainPos, ImVec2(mainPos.x + mainSize.x, mainPos.y + contentH), mainBorder, 12.f * gs, 1.f, 0);
+        mainDraw->AddRectFilled(mainPos, ImVec2(mainPos.x + mainSize.x, mainPos.y + contentH), mainBg, rounding);
+        mainDraw->AddRect(mainPos, ImVec2(mainPos.x + mainSize.x, mainPos.y + contentH), mainBorder, rounding, 1.f, 0);
     }
 
     // Search results are refreshed before the header is built.
@@ -7488,18 +7505,31 @@ void Renderer::DrawMenu() {
     }
     searchPulseRects_.clear();
 
-    // ---- Header row: brand | expanding search | toolbar ----
-    const float contentMaxX = ImGui::GetWindowContentRegionMax().x;
+    const ImVec2 sidebarPos(mainPos.x + 8.f * gs, mainPos.y + 8.f * gs);
+    const float sidebarH = contentH - 16.f * gs;
+    mainDraw->AddRectFilled(sidebarPos, ImVec2(sidebarPos.x + sidebarW, sidebarPos.y + sidebarH),
+        cfg.darkTheme ? IM_COL32(30, 30, 33, 255) : IM_COL32(238, 238, 242, 255), rounding - 6.f * gs);
+    if (cfg.activeTab < 0 || cfg.activeTab > 7) cfg.activeTab = 0;
+    ImGui::SetCursorScreenPos(ImVec2(sidebarPos.x + 12.f * gs, sidebarPos.y + 16.f * gs));
+    ImGui::BeginChild("##sidebar", ImVec2(sidebarW - 24.f * gs, sidebarH - 24.f * gs), false,
+                      ImGuiWindowFlags_NoBackground);
     DrawBrand();
-    const float brandEnd = ImGui::GetItemRectMax().x - mainPos.x;
+    ImGui::TextDisabled("Counter-Strike 2");
+    ImGui::Dummy(ImVec2(0.f, 8.f * gs));
+    DrawHeaderTabs(ru, ImGui::GetContentRegionAvail().x);
+    ImGui::EndChild();
+
+    const float bodyX = sidebarPos.x + sidebarW + 16.f * gs;
+    const float bodyY = mainPos.y + 16.f * gs;
+    const float bodyW = mainPos.x + mainSize.x - 16.f * gs - bodyX;
+    ImGui::SetCursorScreenPos(ImVec2(bodyX, bodyY));
+    ImGui::BeginChild("##menu_body", ImVec2(bodyW, contentH - 28.f * gs), false,
+                      ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     const float btnW = ImGui::GetFrameHeight() + 8.f;
     const float icoGap = 4.f;
-    const float iconRowW = btnW * 4.f + icoGap * 3.f;
-    float searchW = contentMaxX - brandEnd - iconRowW - 24.f * gs;
-    searchW = std::max(120.f * gs, searchW);
-    ImGui::SameLine(0.f, 10.f * gs);
-    DrawSearchField(ru, searchW);
-    ImGui::SameLine(contentMaxX - iconRowW);
+    const float iconRowW = btnW * 5.f + icoGap * 4.f;
+    DrawSearchField(ru, std::max(72.f * gs, bodyW - iconRowW - 24.f * gs));
+    ImGui::SameLine(0.f, 8.f * gs);
     DrawToolbar(ru);
 
     ImGui::Spacing();
@@ -7510,9 +7540,7 @@ void Renderer::DrawMenu() {
         cfg.activeTab = 0;
     // tab mapping: 0=Aimbot 1=Visual 2=Recoil 3=Misc 4=Configs 5=Skins 6=Settings 7=Studio
 
-    // Content child stops above the bottom strip reserved for the capsule
-    // navigation, which is drawn below inside this same window.
-    const float contentChildH = std::max(80.f, contentH - (ImGui::GetCursorScreenPos().y - mainPos.y) - 10.f * gs);
+    const float contentChildH = std::max(80.f, ImGui::GetContentRegionAvail().y);
     ImGuiWindowFlags contentFlags = ImGuiWindowFlags_NoBackground;
     if (cfg.activeTab == 5 || cfg.activeTab == 7) {
         // Skins and the studio have their own scrollable children; the tab
@@ -7521,6 +7549,20 @@ void Renderer::DrawMenu() {
     }
     ImGui::BeginChild("##menu_content", ImVec2(0, contentChildH), false, contentFlags);
     if (cfg.activeTab == 5) ImGui::SetScrollY(0.f);
+    const int pageGroup = cfg.activeTab == 2 ? 0 : cfg.activeTab;
+    const int subPage = cfg.activeTab == 2 ? 2 : cfg.activeTab == 0 ? aimSubTab_
+        : cfg.activeTab == 1 ? cfg.visualSubTab : cfg.activeTab == 3 ? cfg.miscSubTab : 0;
+    const int page = pageGroup * 8 + subPage;
+    if (menuPage_ != page) {
+        menuPageFrom_ = menuPage_;
+        menuPageProgress_ = menuPage_ < 0 ? 1.f : 0.f;
+        menuPage_ = page;
+    }
+    menuPageProgress_ = std::min(menuPageProgress_ + menuDt / 0.32f, 1.f);
+    const float appearance = UiMotion::EaseOutCubic(menuPageProgress_);
+    const float direction = page >= menuPageFrom_ ? 1.f : -1.f;
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + direction * 14.f * gs * (1.f - appearance));
+    ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * ImLerp(0.55f, 1.f, appearance));
     ImGui::PushFont(fontBody_);
     switch (cfg.activeTab) {
     case 0: DrawTabAimbot(ru);    break;
@@ -7534,6 +7576,9 @@ void Renderer::DrawMenu() {
     default: break;
     }
     ImGui::PopFont();
+    ImGui::PopStyleVar();
+    ImGui::EndChild();
+    DrawSearchDropdown(ru);
     ImGui::EndChild();
 
     // Pulse highlight around the section/control reached by search (~1.5 s).
@@ -7557,14 +7602,8 @@ void Renderer::DrawMenu() {
         const float a = UiMotion::EaseOutCubic(themeFlash_) * themeFlashStrength_;
         mainDraw->AddRectFilled(mainPos, ImVec2(mainPos.x + mainSize.x, mainPos.y + contentH),
             ImGui::ColorConvertFloat4ToU32(ImVec4(themeFlashColor_[0], themeFlashColor_[1],
-                                                   themeFlashColor_[2], a)), 12.f * gs);
+                                                    themeFlashColor_[2], a)), rounding);
     }
-
-    DrawSearchDropdown(ru);
-
-    // Navigation capsule: same window, own background only (main bg ends at contentH).
-    ImGui::SetCursorScreenPos(ImVec2(mainPos.x, mainPos.y + contentH + 7.f * gs));
-    DrawHeaderTabs(ru, 0.f);
 
     // A capture whose control was not rendered this frame is no longer valid.
     if (g_captureTarget && !g_captureDrawn)
@@ -7581,7 +7620,7 @@ void Renderer::DrawMenu() {
 // BeginFrame / EndFrame
 // -----------------------------------------------------------------------
 // -----------------------------------------------------------------------
-// Menu open/close + quit glass-shatter animations
+// Menu open/close + quit Apple-style fold-away animation
 // -----------------------------------------------------------------------
 void Renderer::ApplyMenuAnimToDrawData() {
     ImDrawData* dd = ImGui::GetDrawData();
@@ -7628,7 +7667,7 @@ void Renderer::ApplyMenuAnimToDrawData() {
             v[i].pos.y = cy + (v[i].pos.y - cy) * sc + dy;
             if (alpha < 0.999f) {
                 const ImU32 col = v[i].col;
-                const ImU32 a = (col >> IM_COL32_A_SHIFT) & 0xFF;
+                const ImU32 a = (col & IM_COL32_A_MASK) >> IM_COL32_A_SHIFT;
                 const ImU32 na = (ImU32)(a * alpha);
                 v[i].col = (col & ~IM_COL32_A_MASK) | (na << IM_COL32_A_SHIFT);
             }
@@ -7636,8 +7675,11 @@ void Renderer::ApplyMenuAnimToDrawData() {
     }
 }
 
+// Apple-style quit: the menu window gently shrinks toward the power button,
+// rounds off and dissolves, leaving a soft fading glow — like macOS folding
+// a window back into the Dock. No shards, no debris, nothing breaks.
 void Renderer::StartQuitShatter() {
-    if (shatterActive_) return;
+    if (quitAnimActive_) return;
     float x0 = menuRectX_, y0 = menuRectY_, rw = menuRectW_, rh = menuRectH_;
     if (rw < 60.f || rh < 60.f) {
         x0 = width_ * 0.5f - 450.f;
@@ -7645,218 +7687,81 @@ void Renderer::StartQuitShatter() {
         rw = 900.f;
         rh = 590.f;
     }
-    const float x1 = x0 + rw, y1 = y0 + rh;
-
-    ImVec2 origin(powerBtnValid_ ? powerBtnX_ : x0 + rw * 0.5f,
-                  powerBtnValid_ ? powerBtnY_ : y0 + rh * 0.3f);
-    origin.x = std::clamp(origin.x, x0 + 10.f, x1 - 10.f);
-    origin.y = std::clamp(origin.y, y0 + 10.f, y1 - 10.f);
-    shatterOriginX_ = origin.x;
-    shatterOriginY_ = origin.y;
-    shatterT_ = 0.f;
-
-    uint32_t rng = 0x9E3779B9u;
-    auto rnd = [&]() -> float {
-        rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5;
-        return (float)(rng & 0xFFFFFFu) / (float)0x1000000u;
-    };
-
-    // Seeds: impact point + rings around it (radial cracks) + jittered grid.
-    std::vector<ImVec2> seeds;
-    seeds.push_back(origin);
-    for (int ring = 0; ring < 3; ++ring) {
-        const int count = 7 + ring * 5;
-        const float rBase = 54.f + ring * 86.f;
-        for (int i = 0; i < count; ++i) {
-            const float ang = (float)i / (float)count * 6.2831853f + ring * 0.5f + (rnd() - 0.5f) * 0.4f;
-            const float rr = rBase * (0.84f + rnd() * 0.4f);
-            const float sx = origin.x + std::cos(ang) * rr * 1.15f;
-            const float sy = origin.y + std::sin(ang) * rr * 0.85f;
-            if (sx > x0 + 6.f && sx < x1 - 6.f && sy > y0 + 6.f && sy < y1 - 6.f)
-                seeds.push_back(ImVec2(sx, sy));
-        }
-    }
-    const int cols = std::max(5, (int)std::lround(rw / 96.f));
-    const int rows = std::max(4, (int)std::lround(rh / 84.f));
-    const float cw = rw / (float)cols, ch = rh / (float)rows;
-    for (int gy = 0; gy < rows; ++gy) {
-        for (int gx = 0; gx < cols; ++gx) {
-            float sx = x0 + (gx + 0.5f + (rnd() - 0.5f) * 0.7f) * cw;
-            float sy = y0 + (gy + 0.5f + (rnd() - 0.5f) * 0.7f) * ch;
-            sx = std::clamp(sx, x0 + 4.f, x1 - 4.f);
-            sy = std::clamp(sy, y0 + 4.f, y1 - 4.f);
-            bool tooClose = false;
-            for (const ImVec2& q : seeds) {
-                const float ddx = q.x - sx, ddy = q.y - sy;
-                if (ddx * ddx + ddy * ddy < 54.f * 54.f) { tooClose = true; break; }
-            }
-            if (!tooClose) seeds.push_back(ImVec2(sx, sy));
-        }
-    }
-
-    // Voronoi partition of the menu rect = glass shards.
-    shatterShards_.clear();
-    shatterShards_.reserve(seeds.size());
-    for (size_t si = 0; si < seeds.size(); ++si) {
-        std::vector<ImVec2> poly = {
-            ImVec2(x0, y0), ImVec2(x1, y0), ImVec2(x1, y1), ImVec2(x0, y1)
-        };
-        const ImVec2 s = seeds[si];
-        for (size_t oi = 0; oi < seeds.size() && poly.size() >= 3; ++oi) {
-            if (oi == si) continue;
-            const ImVec2 q = seeds[oi];
-            const float nx = q.x - s.x, ny = q.y - s.y;
-            const float mx = (s.x + q.x) * 0.5f, my = (s.y + q.y) * 0.5f;
-            auto eval = [&](const ImVec2& p) { return (p.x - mx) * nx + (p.y - my) * ny; };
-            std::vector<ImVec2> out;
-            out.reserve(poly.size() + 1);
-            for (size_t i = 0; i < poly.size(); ++i) {
-                const ImVec2 a = poly[i], b = poly[(i + 1) % poly.size()];
-                const float fa = eval(a), fb = eval(b);
-                if (fa <= 0.f) out.push_back(a);
-                if ((fa < 0.f && fb > 0.f) || (fa > 0.f && fb < 0.f)) {
-                    const float t = fa / (fa - fb);
-                    out.push_back(ImVec2(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t));
-                }
-            }
-            poly.swap(out);
-        }
-        if (poly.size() < 3) continue;
-
-        ImVec2 c(0.f, 0.f);
-        for (const ImVec2& p : poly) { c.x += p.x; c.y += p.y; }
-        c.x /= (float)poly.size();
-        c.y /= (float)poly.size();
-
-        float dx = c.x - origin.x, dy = c.y - origin.y;
-        float dist = std::sqrt(dx * dx + dy * dy);
-        if (dist < 1.f) { dx = 0.f; dy = -1.f; dist = 1.f; }
-
-        ShatterShard sh;
-        sh.pts.reserve(poly.size());
-        for (const ImVec2& p : poly) sh.pts.push_back(ShatterPt{ p.x, p.y });
-        sh.cx = c.x; sh.cy = c.y;
-        sh.dirx = dx / dist; sh.diry = dy / dist;
-        sh.speed = 230.f + 980.f * std::exp(-dist / 235.f) + (rnd() - 0.5f) * 130.f;
-        sh.angVel = (rnd() * 2.f - 1.f) * (2.0f + 5.2f * std::exp(-dist / 310.f));
-        sh.shade = (int)((rnd() - 0.5f) * 28.f);
-        if (rnd() < 0.24f) sh.shade += 26;
-        sh.alphaMul = 0.86f + rnd() * 0.14f;
-        sh.hi = (int)(rnd() * (float)sh.pts.size()) % (int)sh.pts.size();
-        shatterShards_.push_back(std::move(sh));
-    }
-
-    // Glass dust / spark particles.
-    shatterSparks_.clear();
-    shatterSparks_.reserve(84);
-    for (int i = 0; i < 84; ++i) {
-        float px = origin.x + (rnd() - 0.5f) * rw * 0.9f;
-        float py = origin.y + (rnd() - 0.5f) * rh * 0.9f;
-        px = std::clamp(px, x0 + 4.f, x1 - 4.f);
-        py = std::clamp(py, y0 + 4.f, y1 - 4.f);
-        const float dx = px - origin.x, dy = py - origin.y;
-        const float d = std::sqrt(dx * dx + dy * dy) + 1.f;
-        const float spd = 260.f + rnd() * 780.f;
-        ShatterSpark sp;
-        sp.x = px; sp.y = py;
-        sp.vx = dx / d * spd + (rnd() - 0.5f) * 180.f;
-        sp.vy = dy / d * spd + (rnd() - 0.5f) * 180.f - 70.f;
-        sp.size = 1.3f + rnd() * 2.5f;
-        sp.life = 0.42f + rnd() * 0.55f;
-        shatterSparks_.push_back(sp);
-    }
-
-    shatterActive_ = true;
+    quitRectX_ = x0; quitRectY_ = y0;
+    quitRectW_ = rw; quitRectH_ = rh;
+    quitOriginX_ = powerBtnValid_ ? powerBtnX_ : x0 + rw * 0.5f;
+    quitOriginY_ = powerBtnValid_ ? powerBtnY_ : y0 + rh * 0.5f;
+    quitOriginX_ = std::clamp(quitOriginX_, x0, x0 + rw);
+    quitOriginY_ = std::clamp(quitOriginY_, y0, y0 + rh);
+    quitAnimT_ = 0.f;
+    quitAnimActive_ = true;
 }
 
 void Renderer::DrawQuitShatter() {
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     if (!dl) return;
 
-    const float t = shatterT_;
-    const float ox = shatterOriginX_, oy = shatterOriginY_;
+    const float t = quitAnimT_; // 0 .. 1
     const float ar = cfg.accentColor[0], ag = cfg.accentColor[1], ab = cfg.accentColor[2];
 
-    // Impact flash + expanding shock ring.
-    if (t < 0.42f) {
-        const float u = std::clamp(t / 0.42f, 0.f, 1.f);
-        const float flashA = 1.f - std::clamp(t / 0.20f, 0.f, 1.f);
-        if (flashA > 0.f) {
-            const float rr = 34.f + 110.f * std::min(1.f, t / 0.14f);
-            for (int i = 0; i < 5; ++i) {
-                const float r2 = rr * (1.f - i * 0.16f);
-                dl->AddCircleFilled(ImVec2(ox, oy), r2, IM_COL32(205, 244, 255, (int)(58.f * flashA)), 40);
-            }
-        }
-        const float ringR = 26.f + 430.f * UiMotion::EaseOutCubic(u);
-        const int ringA = (int)(165.f * (1.f - u) * (1.f - u));
-        if (ringA > 0)
-            dl->AddCircle(ImVec2(ox, oy), ringR, IM_COL32(215, 250, 255, ringA), 72, 2.4f);
+    // macOS-ish curves: fast start, long silky settle.
+    const float scale = 1.f - UiMotion::EaseOutCubic(std::clamp(t / 0.72f, 0.f, 1.f));
+    const float sc = 0.06f + 0.94f * scale;                  // shrink toward the button
+    const float alpha = 1.f - ([](float u){ u = std::clamp(u, 0.f, 1.f); return u * u; })((t - 0.30f) / 0.55f);
+    if (alpha <= 0.001f) return;
+
+    const float tx = quitOriginX_;
+    const float ty = quitOriginY_;
+    const float cx = quitRectX_ + quitRectW_ * 0.5f;
+    const float cy = quitRectY_ + quitRectH_ * 0.5f;
+
+    // Fold the whole window toward the power button: each vertex slides so the
+    // panel converges on the target while its own size collapses.
+    const float ax = cx + (tx - cx) * (1.f - sc) / std::max(0.001f, sc);
+    const float ay = cy + (ty - cy) * (1.f - sc) / std::max(0.001f, sc);
+
+    ImDrawList* fg = ImGui::GetForegroundDrawList();
+
+    // Soft glow that blooms at the origin as the window collapses into it.
+    const float glowT = std::clamp((t - 0.30f) / 0.70f, 0.f, 1.f);
+    const float glowA = UiMotion::EaseOutCubic(glowT) * (1.f - ([](float u){ u = std::clamp(u, 0.f, 1.f); return u * u; })((t - 0.72f) / 0.28f));
+    if (glowA > 0.002f) {
+        const float gr = 26.f + 34.f * UiMotion::EaseOutCubic(glowT);
+        const ImU32 glowCol = IM_COL32((int)(120.f + 135.f * ar),
+                                       (int)(120.f + 135.f * ag),
+                                       (int)(120.f + 135.f * ab),
+                                       (int)(70.f * glowA));
+        fg->AddCircleFilled(ImVec2(tx, ty), gr, glowCol, 48);
+        fg->AddCircleFilled(ImVec2(tx, ty), gr * 0.45f,
+                            IM_COL32((int)(160.f + 95.f * ar), (int)(160.f + 95.f * ag),
+                                     (int)(160.f + 95.f * ab), (int)(55.f * glowA)), 40);
     }
 
-    // Shards: short crack hold (0..0.07s), then the burst with gravity + spin.
-    const float te = std::max(0.f, t - 0.07f);
-    const float travel = (1.f - std::exp(-3.6f * te)) / 3.6f;
-    const float edgeIn = std::clamp(t / 0.05f, 0.f, 1.f);
-    const float fadeOut = 1.f - std::clamp((t - 0.46f) / 0.62f, 0.f, 1.f);
+    // Transformed menu rectangle (rounded) drawn as the collapsing silhouette.
+    const float w2 = quitRectW_ * 0.5f * sc;
+    const float h2 = quitRectH_ * 0.5f * sc;
+    const float px = cx + (tx - cx) * (1.f - scale) * 0.5f + (tx - cx) * 0.f;
+    const float py = cy + (ty - cy) * (1.f - scale) * 0.5f + (ty - cy) * 0.f;
+    const float bx = px - w2, by = py - h2, bw = w2 * 2.f, bh = h2 * 2.f;
+    const float radius = std::min(bw, bh) * (0.5f - 0.5f * (1.f - sc)) + std::min(24.f * (1.f - sc), std::min(bw, bh) * 0.4f);
 
-    static thread_local std::vector<ImVec2> tp;
-    for (const ShatterShard& sh : shatterShards_) {
-        const float fade = fadeOut * sh.alphaMul;
-        if (fade <= 0.002f) continue;
-
-        const float ang = sh.angVel * te;
-        const float ca = std::cos(ang), sa = std::sin(ang);
-        const float sx = sh.dirx * sh.speed * travel;
-        const float sy = sh.diry * sh.speed * travel + 0.5f * 820.f * te * te;
-
-        tp.clear();
-        tp.reserve(sh.pts.size());
-        for (const ShatterPt& p : sh.pts) {
-            const float lx = p.x - sh.cx, ly = p.y - sh.cy;
-            tp.push_back(ImVec2(sh.cx + sx + lx * ca - ly * sa,
-                                sh.cy + sy + lx * sa + ly * ca));
-        }
-        const int n = (int)tp.size();
-        if (n < 3) continue;
-
-        // Dark glass pane close to the menu background, slightly varied per shard.
-        const int rr = std::clamp(14 + sh.shade, 0, 255);
-        const int gg = std::clamp(19 + sh.shade, 0, 255);
-        const int bb = std::clamp(22 + sh.shade, 0, 255);
-        const int baseA = (int)(247.f * fade);
-        dl->AddConvexPolyFilled(tp.data(), n, IM_COL32(rr, gg, bb, baseA));
-
-        // Glassy facet highlight (one wedge from the centroid).
-        const int i0 = sh.hi % n, i1 = (i0 + 1) % n;
-        dl->AddTriangleFilled(ImVec2(sh.cx + sx, sh.cy + sy), tp[i0], tp[i1],
-                              IM_COL32(225, 248, 252, (int)(26.f * fade * edgeIn)));
-
-        // Bright broken-glass edge with an accent-tinted white.
-        const int er = (int)(190.f + 55.f * ar);
-        const int eg = (int)(232.f + 18.f * ag);
-        const int eb = (int)(232.f + 14.f * ab);
-        const int ea = (int)(std::min(235.f, (150.f + 85.f * edgeIn) * fade));
-        dl->AddPolyline(tp.data(), n, IM_COL32(er, eg, eb, ea), 1.7f, ImDrawFlags_Closed);
+    const int baseA = (int)(247.f * alpha);
+    if (baseA > 2 && bw > 1.f && bh > 1.f) {
+        // Panel body: the same dark tone as the menu background.
+        fg->AddRectFilled(ImVec2(bx, by), ImVec2(bx + bw, by + bh),
+                          IM_COL32(16, 18, 20, baseA), radius,
+                          ImDrawFlags_RoundAll);
+        // Hairline border, accent-tinted, fading slightly faster.
+        const int edgeA = (int)(90.f * alpha);
+        if (edgeA > 1)
+            fg->AddRect(ImVec2(bx, by), ImVec2(bx + bw, by + bh),
+                        IM_COL32((int)(170.f + 60.f * ar), (int)(200.f + 40.f * ag),
+                                 (int)(205.f + 40.f * ab), edgeA),
+                        radius, ImDrawFlags_RoundAll, 1.4f);
     }
-
-    // Glass dust.
-    for (const ShatterSpark& sp : shatterSparks_) {
-        if (t >= sp.life) continue;
-        const float px = sp.x + sp.vx * t;
-        const float py = sp.y + sp.vy * t + 0.5f * 860.f * t * t;
-        const float a = 1.f - t / sp.life;
-        const int al = (int)(235.f * a * a);
-        if (al <= 0) continue;
-        const float sz = sp.size * (0.55f + 0.45f * a);
-        const int cr = (int)(196.f + 55.f * ar);
-        const int cg = (int)(238.f + 12.f * ag);
-        const int cb = (int)(238.f + 10.f * ab);
-        dl->AddQuadFilled(ImVec2(px, py - sz), ImVec2(px + sz * 0.85f, py),
-                          ImVec2(px, py + sz), ImVec2(px - sz * 0.85f, py),
-                          IM_COL32(cr, cg, cb, al));
-    }
+    (void)ax; (void)ay;
 }
+
 
 void Renderer::BeginFrame() {
     ImGui_ImplDX11_NewFrame();
@@ -7866,17 +7771,17 @@ void Renderer::BeginFrame() {
     const float menuDt = UiMotion::ClampDt(ImGui::GetIO().DeltaTime);
 
     // Menu open/close animation progress (0 hidden .. 1 fully shown).
-    if (!shatterActive_) {
+    if (!quitAnimActive_) {
         if (cfg.showMenu) {
             menuAnim_ = std::min(1.f, menuAnim_ + menuDt / 0.20f);
         } else if (menuAnim_ > 0.f) {
-            menuAnim_ = std::max(0.f, menuAnim_ - menuDt / 0.16f);
+            menuAnim_ = std::max(0.f, menuAnim_ - menuDt / 0.085f);
         }
     }
 
-    // While the menu animates out (or the quit glass-shatter plays) the pointer
+    // While the menu animates out (or the quit fold-away plays) the pointer
     // must not interact with the widgets underneath.
-    if (shatterActive_ || (!cfg.showMenu && menuAnim_ > 0.f)) {
+    if (quitAnimActive_ || (!cfg.showMenu && menuAnim_ > 0.f)) {
         ImGuiIO& io = ImGui::GetIO();
         io.MousePos = ImVec2(-FLT_MAX, -FLT_MAX);
         for (int b = 0; b < 5; ++b) {
@@ -7912,12 +7817,13 @@ void Renderer::BeginFrame() {
     DrawHudLayer();
     DrawToasts();
 
-    if (shatterActive_) {
-        // Quit glass-shatter: block input, keep the overlay alive, draw shards, exit when done.
-        shatterT_ += menuDt;
+    if (quitAnimActive_) {
+        // Quit fold-away: block input, keep the overlay alive, draw the
+        // collapsing window, exit when the dissolve finishes.
+        quitAnimT_ += menuDt / 0.85f;
         DrawQuitShatter();
-        if (shatterT_ >= 1.28f) {
-            shatterActive_ = false;
+        if (quitAnimT_ >= 1.f) {
+            quitAnimActive_ = false;
             RequestQuit();
             PostQuitMessage(0);
         }
@@ -8007,7 +7913,7 @@ void Renderer::BeginFrame() {
 
 void Renderer::EndFrame() {
     ImGui::Render();
-    if (!shatterActive_ && menuAnim_ > 0.f && menuAnim_ < 0.9995f)
+    if (!quitAnimActive_ && menuAnim_ > 0.f && menuAnim_ < 0.9995f)
         ApplyMenuAnimToDrawData();
     // DComp swapchain uses premultiplied per-pixel alpha (clear to transparent);
     // the legacy layered fallback uses pure black as the colorkey.

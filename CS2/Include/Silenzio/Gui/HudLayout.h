@@ -14,11 +14,12 @@ enum HudElement : int {
     HudElemBinds,
     HudElemBombTimer,
     HudElemSpectators,
+    HudElemNotifications,
     HudElemCount
 };
 
 inline constexpr const char* kHudElementNames[HudElemCount] = {
-    "watermark", "binds", "bomb", "spectators"
+    "watermark", "binds", "bomb", "spectators", "notifications"
 };
 
 struct HudElementPos {
@@ -43,6 +44,7 @@ inline HudLayout DefaultHudLayout() {
     l[HudElemBinds]     = { 0.010f, 0.105f };
     l[HudElemBombTimer] = { 0.455f, 0.022f };
     l[HudElemSpectators] = { 0.985f, 0.120f };
+    l[HudElemNotifications] = { 0.98f, 0.025f };
     return l;
 }
 

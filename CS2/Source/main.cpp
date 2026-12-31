@@ -17,6 +17,7 @@
 #include <iterator>
 #include "Silenzio/Input/BindRegistry.h"
 #include "Silenzio/Input/OverlayGate.h"
+#include "Silenzio/Misc/MatchmakingRuntime.h"
 #include "Silenzio/Nn/Recorder.h"
 #include "Silenzio/Nn/SelfRecorder.h"
 #include "Silenzio/Combat/MeleeRunner.h"
@@ -664,8 +665,12 @@ Silenzio::WorldEsp::Config MakeWorldEspConfig(const Silenzio::OverlayConfig& rc)
     c.showKits = rc.worldEspItemKits;
     c.itemNames = rc.worldEspItemNames;
     c.itemAmmo = rc.worldEspItemAmmo;
+    c.itemIcons = rc.worldEspItemIcons;
+    c.itemBox = rc.worldEspItemBox;
+    c.itemIconSize = rc.worldEspItemIconSize;
+    c.itemTextSize = rc.worldEspItemTextSize;
     c.itemDistance = rc.worldEspItemNames;
-    c.itemBox = true;
+    c.itemBox = rc.worldEspItemBox || rc.worldEspItemIcons;
     c.bombBox = rc.worldEspItemBomb;
     return c;
 }
@@ -1098,6 +1103,18 @@ int main() {
             }
         }
 
+        // Matchmaking: auto-accept the found-match prompt and the cancel-search
+        // button. Both are bind-gated through eff; the screen scan runs only
+        // while CS2 holds focus and no map is loaded (lobby / queue screens).
+        {
+            static Silenzio::MatchmakingRuntime::Runtime mmRuntime;
+            static double mmClock = 0.0;
+            mmClock += dt;
+            const bool inLobby = g_esp.LocalPawn() == 0;
+            mmRuntime.TrackCancel(eff.cancelMatchButton);
+            mmRuntime.Update(eff.autoAcceptMatch, eff.cancelMatchButton,
+                             cs2Wnd, combatOk, inLobby, mmClock);
+        }
         if (combatOk) {
             const float sens = GameState::ReadSensitivity(g_proc, g_clientBase);
             const float fovAdj = GameState::ReadFovAdjust(g_proc, g_esp.LocalPawn());
@@ -1182,7 +1199,8 @@ int main() {
 
         // World ESP: grenade trails/timers/areas/landing + dropped items/C4.
         if (eff.worldEspGrenades || eff.worldEspItems || eff.worldEspItemBomb) {
-            const auto worldCfg = MakeWorldEspConfig(eff);
+            auto worldCfg = MakeWorldEspConfig(eff);
+            worldCfg.device = g_renderer.Device();
             g_worldEsp.Draw(draw, g_renderer.Width(), g_renderer.Height(),
                             g_esp.ViewMatrix(), worldCfg);
         }

@@ -525,7 +525,9 @@ bool FindViewmodelVars(const Memory::Process& proc) {
         if (!PlausiblePtr(data)) continue;
 
         uintptr_t namePtr = 0;
-        if (!proc.Read(data, namePtr) || !PlausiblePtr(namePtr)) continue;
+        // ConVar objects are aligned, but their string literals need not be.
+        if (!proc.Read(data, namePtr) || namePtr < 0x10000 || namePtr >= 0x0000800000000000ULL)
+            continue;
 
         char name[24]{};
         if (!proc.Read(namePtr, name, sizeof(name) - 1)) continue;

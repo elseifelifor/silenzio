@@ -197,7 +197,13 @@ inline Result Compute(const Params& in) {
     constexpr float kElasticity = 0.45f;
     constexpr float kRestSpeed = 20.f;
     constexpr float kRadius = 2.f;
-    constexpr float kDt = 1.f / 128.f; // 2 substeps per 1/64 tick
+    // Mirror the post-throw landing prediction (WorldEsp SimulateBallistic):
+    // 1/64 tick, semi-implicit Euler with midpoint z, exact ground-fraction
+    // interpolation and the same bounce damping, so the arc drawn before the
+    // throw matches the one drawn after it.
+    constexpr float kDt = 1.f / 64.f;
+    constexpr float kDampSpeedSqr = 96000.f;
+    constexpr float kDampAlong = 0.5f;
 
     const float maxTime = std::clamp(in.maxTime, 0.1f, 8.f);
     const int maxSteps = static_cast<int>(maxTime / kDt);
@@ -217,9 +223,12 @@ inline Result Compute(const Params& in) {
     int bounces = 0;
     bool done = false;
     for (int step = 1; step <= maxSteps && !done; ++step) {
-        v.z -= kGravity * kDt;
-        Vec3 next = Add(p, Mul(v, kDt));
+        // Semi-implicit Euler with midpoint z, identical to the post-throw sim.
+        const float newVz = v.z - kGravity * kDt;
+        const Vec3 delta{ v.x * kDt, v.y * kDt, (v.z + newVz) * 0.5f * kDt };
+        v.z = newVz;
         t += kDt;
+        const Vec3 next = Add(p, delta);
         if (!Finite(next)) break;
 
         // Wall/prop collision: reflect the velocity across the box normal and
@@ -248,32 +257,60 @@ inline Result Compute(const Params& in) {
                 continue;
             }
         }
-        p = next;
 
-        if (p.z <= in.groundZ + kRadius && v.z <= 0.f) {
-            p.z = in.groundZ + kRadius;
-            const float impact = Len(v);
+        bool hitGround = false;
+        if (next.z <= in.groundZ + kRadius && v.z <= 0.f) {
+            hitGround = true;
+            // Exact ground-fraction interpolation, same as the post-throw sim.
+            float frac = 1.f;
+            const float dz = next.z - p.z;
+            if (dz < -1e-6f)
+                frac = std::clamp((p.z - (in.groundZ + kRadius)) / -dz, 0.f, 1.f);
+            const Vec3 hitPos{ p.x + delta.x * frac, p.y + delta.y * frac,
+                               in.groundZ + kRadius };
+
+            // Ground normal is straight up: reflect z, keep xy, elasticity,
+            // then the same high-speed bounce damping.
+            Vec3 bounced{ v.x * kElasticity, v.y * kElasticity,
+                          -v.z * kElasticity };
+            const float speedSqr = Dot(bounced, bounced);
+            if (speedSqr < kRestSpeed * kRestSpeed) {
+                bounced = { 0.f, 0.f, 0.f };
+            } else if (speedSqr > kDampSpeedSqr && bounced.z > 0.f) {
+                const float along = bounced.z / std::sqrt(speedSqr);
+                if (along > kDampAlong) {
+                    const float scale = 1.f - along + kDampAlong;
+                    bounced.x *= scale;
+                    bounced.y *= scale;
+                    bounced.z *= scale;
+                }
+            }
+            v = bounced;
+
+            const float rest = (1.f - frac) * kDt;
+            p = Add(hitPos, Mul(bounced, rest));
+            if (p.z < in.groundZ + kRadius) p.z = in.groundZ + kRadius;
             if (out.bounceCount < Result::kMaxBounces)
                 out.bounces[out.bounceCount++] = { p, t };
-            v.x *= kElasticity;
-            v.y *= kElasticity;
-            v.z = -v.z * kElasticity;
             const float after = Len(v);
             ++bounces;
             pushPoint(p, t);
-            if (after < kRestSpeed || impact < kRestSpeed || bounces > maxBounces) {
+            if (after < kRestSpeed || bounces > maxBounces) {
                 out.stopped = true;
                 out.restPos = p;
                 out.restTime = t;
                 done = true;
                 break;
             }
-        } else if (p.z < in.groundZ + kRadius) {
+        } else if (next.z < in.groundZ + kRadius) {
             // Already below the floor with upward velocity (started too low):
             // clamp to the floor instead of falling through the plane.
+            p = next;
             p.z = in.groundZ + kRadius;
+        } else {
+            p = next;
         }
-        if ((step & 1) == 0) pushPoint(p, t);
+        if ((step & 1) == 0 && !hitGround) pushPoint(p, t);
     }
     if (!done) {
         out.restPos = p;

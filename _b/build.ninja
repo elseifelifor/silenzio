@@ -45,7 +45,7 @@ cmake_ninja_workdir = C$:/silenzio/_b/
 build cmake_object_order_depends_target_Silenzio: phony || .
 
 build CMakeFiles/Silenzio.dir/CS2/Source/main.cpp.obj: CXX_COMPILER__Silenzio_unscanned_ C$:/silenzio/CS2/Source/main.cpp || cmake_object_order_depends_target_Silenzio
-  DEFINES = -DNOMINMAX -DUNICODE -DWIN32_LEAN_AND_MEAN -D_UNICODE
+  DEFINES = -DNOMINMAX -DSILENZIO_SOURCE_DIR=\"C:/silenzio\" -DUNICODE -DWIN32_LEAN_AND_MEAN -D_UNICODE
   DEP_FILE = CMakeFiles\Silenzio.dir\CS2\Source\main.cpp.obj.d
   FLAGS = -std=gnu++17 -Wall -Wextra
   INCLUDES = -IC:/silenzio/CS2/Include -IC:/silenzio/imgui
@@ -54,7 +54,7 @@ build CMakeFiles/Silenzio.dir/CS2/Source/main.cpp.obj: CXX_COMPILER__Silenzio_un
   TARGET_SUPPORT_DIR = CMakeFiles\Silenzio.dir
 
 build CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/Memory/Memory.cpp.obj: CXX_COMPILER__Silenzio_unscanned_ C$:/silenzio/CS2/Include/Silenzio/Memory/Memory.cpp || cmake_object_order_depends_target_Silenzio
-  DEFINES = -DNOMINMAX -DUNICODE -DWIN32_LEAN_AND_MEAN -D_UNICODE
+  DEFINES = -DNOMINMAX -DSILENZIO_SOURCE_DIR=\"C:/silenzio\" -DUNICODE -DWIN32_LEAN_AND_MEAN -D_UNICODE
   DEP_FILE = CMakeFiles\Silenzio.dir\CS2\Include\Silenzio\Memory\Memory.cpp.obj.d
   FLAGS = -std=gnu++17 -Wall -Wextra
   INCLUDES = -IC:/silenzio/CS2/Include -IC:/silenzio/imgui
@@ -63,7 +63,7 @@ build CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/Memory/Memory.cpp.obj: CXX_CO
   TARGET_SUPPORT_DIR = CMakeFiles\Silenzio.dir
 
 build CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/Gui/Gui.cpp.obj: CXX_COMPILER__Silenzio_unscanned_ C$:/silenzio/CS2/Include/Silenzio/Gui/Gui.cpp || cmake_object_order_depends_target_Silenzio
-  DEFINES = -DNOMINMAX -DUNICODE -DWIN32_LEAN_AND_MEAN -D_UNICODE
+  DEFINES = -DNOMINMAX -DSILENZIO_SOURCE_DIR=\"C:/silenzio\" -DUNICODE -DWIN32_LEAN_AND_MEAN -D_UNICODE
   DEP_FILE = CMakeFiles\Silenzio.dir\CS2\Include\Silenzio\Gui\Gui.cpp.obj.d
   FLAGS = -std=gnu++17 -Wall -Wextra
   INCLUDES = -IC:/silenzio/CS2/Include -IC:/silenzio/imgui
@@ -72,16 +72,79 @@ build CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/Gui/Gui.cpp.obj: CXX_COMPILER
   TARGET_SUPPORT_DIR = CMakeFiles\Silenzio.dir
 
 build CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/Gui/Preview3D.cpp.obj: CXX_COMPILER__Silenzio_unscanned_ C$:/silenzio/CS2/Include/Silenzio/Gui/Preview3D.cpp || cmake_object_order_depends_target_Silenzio
-  DEFINES = -DNOMINMAX -DUNICODE -DWIN32_LEAN_AND_MEAN -D_UNICODE
+  DEFINES = -DNOMINMAX -DSILENZIO_SOURCE_DIR=\"C:/silenzio\" -DUNICODE -DWIN32_LEAN_AND_MEAN -D_UNICODE
   DEP_FILE = CMakeFiles\Silenzio.dir\CS2\Include\Silenzio\Gui\Preview3D.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra -O2
+  INCLUDES = -IC:/silenzio/CS2/Include -IC:/silenzio/imgui
+  OBJECT_DIR = CMakeFiles\Silenzio.dir
+  OBJECT_FILE_DIR = CMakeFiles\Silenzio.dir\CS2\Include\Silenzio\Gui
+  TARGET_SUPPORT_DIR = CMakeFiles\Silenzio.dir
+
+build CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/Gui/OverlayWidgets.cpp.obj: CXX_COMPILER__Silenzio_unscanned_ C$:/silenzio/CS2/Include/Silenzio/Gui/OverlayWidgets.cpp || cmake_object_order_depends_target_Silenzio
+  DEFINES = -DNOMINMAX -DSILENZIO_SOURCE_DIR=\"C:/silenzio\" -DUNICODE -DWIN32_LEAN_AND_MEAN -D_UNICODE
+  DEP_FILE = CMakeFiles\Silenzio.dir\CS2\Include\Silenzio\Gui\OverlayWidgets.cpp.obj.d
   FLAGS = -std=gnu++17 -Wall -Wextra
   INCLUDES = -IC:/silenzio/CS2/Include -IC:/silenzio/imgui
   OBJECT_DIR = CMakeFiles\Silenzio.dir
   OBJECT_FILE_DIR = CMakeFiles\Silenzio.dir\CS2\Include\Silenzio\Gui
   TARGET_SUPPORT_DIR = CMakeFiles\Silenzio.dir
 
+build CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/Config/ConfigCodec.cpp.obj: CXX_COMPILER__Silenzio_unscanned_ C$:/silenzio/CS2/Include/Silenzio/Config/ConfigCodec.cpp || cmake_object_order_depends_target_Silenzio
+  DEFINES = -DNOMINMAX -DSILENZIO_SOURCE_DIR=\"C:/silenzio\" -DUNICODE -DWIN32_LEAN_AND_MEAN -D_UNICODE
+  DEP_FILE = CMakeFiles\Silenzio.dir\CS2\Include\Silenzio\Config\ConfigCodec.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include -IC:/silenzio/imgui
+  OBJECT_DIR = CMakeFiles\Silenzio.dir
+  OBJECT_FILE_DIR = CMakeFiles\Silenzio.dir\CS2\Include\Silenzio\Config
+  TARGET_SUPPORT_DIR = CMakeFiles\Silenzio.dir
+
+build CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/Skins/SkinCatalog.cpp.obj: CXX_COMPILER__Silenzio_unscanned_ C$:/silenzio/CS2/Include/Silenzio/Skins/SkinCatalog.cpp || cmake_object_order_depends_target_Silenzio
+  DEFINES = -DNOMINMAX -DSILENZIO_SOURCE_DIR=\"C:/silenzio\" -DUNICODE -DWIN32_LEAN_AND_MEAN -D_UNICODE
+  DEP_FILE = CMakeFiles\Silenzio.dir\CS2\Include\Silenzio\Skins\SkinCatalog.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include -IC:/silenzio/imgui
+  OBJECT_DIR = CMakeFiles\Silenzio.dir
+  OBJECT_FILE_DIR = CMakeFiles\Silenzio.dir\CS2\Include\Silenzio\Skins
+  TARGET_SUPPORT_DIR = CMakeFiles\Silenzio.dir
+
+build CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/Skins/SkinChanger.cpp.obj: CXX_COMPILER__Silenzio_unscanned_ C$:/silenzio/CS2/Include/Silenzio/Skins/SkinChanger.cpp || cmake_object_order_depends_target_Silenzio
+  DEFINES = -DNOMINMAX -DSILENZIO_SOURCE_DIR=\"C:/silenzio\" -DUNICODE -DWIN32_LEAN_AND_MEAN -D_UNICODE
+  DEP_FILE = CMakeFiles\Silenzio.dir\CS2\Include\Silenzio\Skins\SkinChanger.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include -IC:/silenzio/imgui
+  OBJECT_DIR = CMakeFiles\Silenzio.dir
+  OBJECT_FILE_DIR = CMakeFiles\Silenzio.dir\CS2\Include\Silenzio\Skins
+  TARGET_SUPPORT_DIR = CMakeFiles\Silenzio.dir
+
+build CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/Skins/SkinOffsets.cpp.obj: CXX_COMPILER__Silenzio_unscanned_ C$:/silenzio/CS2/Include/Silenzio/Skins/SkinOffsets.cpp || cmake_object_order_depends_target_Silenzio
+  DEFINES = -DNOMINMAX -DSILENZIO_SOURCE_DIR=\"C:/silenzio\" -DUNICODE -DWIN32_LEAN_AND_MEAN -D_UNICODE
+  DEP_FILE = CMakeFiles\Silenzio.dir\CS2\Include\Silenzio\Skins\SkinOffsets.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include -IC:/silenzio/imgui
+  OBJECT_DIR = CMakeFiles\Silenzio.dir
+  OBJECT_FILE_DIR = CMakeFiles\Silenzio.dir\CS2\Include\Silenzio\Skins
+  TARGET_SUPPORT_DIR = CMakeFiles\Silenzio.dir
+
+build CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/Skins/SkinGameThread.cpp.obj: CXX_COMPILER__Silenzio_unscanned_ C$:/silenzio/CS2/Include/Silenzio/Skins/SkinGameThread.cpp || cmake_object_order_depends_target_Silenzio
+  DEFINES = -DNOMINMAX -DSILENZIO_SOURCE_DIR=\"C:/silenzio\" -DUNICODE -DWIN32_LEAN_AND_MEAN -D_UNICODE
+  DEP_FILE = CMakeFiles\Silenzio.dir\CS2\Include\Silenzio\Skins\SkinGameThread.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include -IC:/silenzio/imgui
+  OBJECT_DIR = CMakeFiles\Silenzio.dir
+  OBJECT_FILE_DIR = CMakeFiles\Silenzio.dir\CS2\Include\Silenzio\Skins
+  TARGET_SUPPORT_DIR = CMakeFiles\Silenzio.dir
+
+build CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/Skins/SkinRuntime.cpp.obj: CXX_COMPILER__Silenzio_unscanned_ C$:/silenzio/CS2/Include/Silenzio/Skins/SkinRuntime.cpp || cmake_object_order_depends_target_Silenzio
+  DEFINES = -DNOMINMAX -DSILENZIO_SOURCE_DIR=\"C:/silenzio\" -DUNICODE -DWIN32_LEAN_AND_MEAN -D_UNICODE
+  DEP_FILE = CMakeFiles\Silenzio.dir\CS2\Include\Silenzio\Skins\SkinRuntime.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include -IC:/silenzio/imgui
+  OBJECT_DIR = CMakeFiles\Silenzio.dir
+  OBJECT_FILE_DIR = CMakeFiles\Silenzio.dir\CS2\Include\Silenzio\Skins
+  TARGET_SUPPORT_DIR = CMakeFiles\Silenzio.dir
+
 build CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/ESP/ESP.cpp.obj: CXX_COMPILER__Silenzio_unscanned_ C$:/silenzio/CS2/Include/Silenzio/ESP/ESP.cpp || cmake_object_order_depends_target_Silenzio
-  DEFINES = -DNOMINMAX -DUNICODE -DWIN32_LEAN_AND_MEAN -D_UNICODE
+  DEFINES = -DNOMINMAX -DSILENZIO_SOURCE_DIR=\"C:/silenzio\" -DUNICODE -DWIN32_LEAN_AND_MEAN -D_UNICODE
   DEP_FILE = CMakeFiles\Silenzio.dir\CS2\Include\Silenzio\ESP\ESP.cpp.obj.d
   FLAGS = -std=gnu++17 -Wall -Wextra
   INCLUDES = -IC:/silenzio/CS2/Include -IC:/silenzio/imgui
@@ -90,7 +153,7 @@ build CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/ESP/ESP.cpp.obj: CXX_COMPILER
   TARGET_SUPPORT_DIR = CMakeFiles\Silenzio.dir
 
 build CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/ESP/OffsetDumper.cpp.obj: CXX_COMPILER__Silenzio_unscanned_ C$:/silenzio/CS2/Include/Silenzio/ESP/OffsetDumper.cpp || cmake_object_order_depends_target_Silenzio
-  DEFINES = -DNOMINMAX -DUNICODE -DWIN32_LEAN_AND_MEAN -D_UNICODE
+  DEFINES = -DNOMINMAX -DSILENZIO_SOURCE_DIR=\"C:/silenzio\" -DUNICODE -DWIN32_LEAN_AND_MEAN -D_UNICODE
   DEP_FILE = CMakeFiles\Silenzio.dir\CS2\Include\Silenzio\ESP\OffsetDumper.cpp.obj.d
   FLAGS = -std=gnu++17 -Wall -Wextra
   INCLUDES = -IC:/silenzio/CS2/Include -IC:/silenzio/imgui
@@ -98,8 +161,152 @@ build CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/ESP/OffsetDumper.cpp.obj: CXX
   OBJECT_FILE_DIR = CMakeFiles\Silenzio.dir\CS2\Include\Silenzio\ESP
   TARGET_SUPPORT_DIR = CMakeFiles\Silenzio.dir
 
+build CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/ESP/GameRadar.cpp.obj: CXX_COMPILER__Silenzio_unscanned_ C$:/silenzio/CS2/Include/Silenzio/ESP/GameRadar.cpp || cmake_object_order_depends_target_Silenzio
+  DEFINES = -DNOMINMAX -DSILENZIO_SOURCE_DIR=\"C:/silenzio\" -DUNICODE -DWIN32_LEAN_AND_MEAN -D_UNICODE
+  DEP_FILE = CMakeFiles\Silenzio.dir\CS2\Include\Silenzio\ESP\GameRadar.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include -IC:/silenzio/imgui
+  OBJECT_DIR = CMakeFiles\Silenzio.dir
+  OBJECT_FILE_DIR = CMakeFiles\Silenzio.dir\CS2\Include\Silenzio\ESP
+  TARGET_SUPPORT_DIR = CMakeFiles\Silenzio.dir
+
+build CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/ESP/AudioRuntime.cpp.obj: CXX_COMPILER__Silenzio_unscanned_ C$:/silenzio/CS2/Include/Silenzio/ESP/AudioRuntime.cpp || cmake_object_order_depends_target_Silenzio
+  DEFINES = -DNOMINMAX -DSILENZIO_SOURCE_DIR=\"C:/silenzio\" -DUNICODE -DWIN32_LEAN_AND_MEAN -D_UNICODE
+  DEP_FILE = CMakeFiles\Silenzio.dir\CS2\Include\Silenzio\ESP\AudioRuntime.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include -IC:/silenzio/imgui
+  OBJECT_DIR = CMakeFiles\Silenzio.dir
+  OBJECT_FILE_DIR = CMakeFiles\Silenzio.dir\CS2\Include\Silenzio\ESP
+  TARGET_SUPPORT_DIR = CMakeFiles\Silenzio.dir
+
+build CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/ESP/KillFx.cpp.obj: CXX_COMPILER__Silenzio_unscanned_ C$:/silenzio/CS2/Include/Silenzio/ESP/KillFx.cpp || cmake_object_order_depends_target_Silenzio
+  DEFINES = -DNOMINMAX -DSILENZIO_SOURCE_DIR=\"C:/silenzio\" -DUNICODE -DWIN32_LEAN_AND_MEAN -D_UNICODE
+  DEP_FILE = CMakeFiles\Silenzio.dir\CS2\Include\Silenzio\ESP\KillFx.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include -IC:/silenzio/imgui
+  OBJECT_DIR = CMakeFiles\Silenzio.dir
+  OBJECT_FILE_DIR = CMakeFiles\Silenzio.dir\CS2\Include\Silenzio\ESP
+  TARGET_SUPPORT_DIR = CMakeFiles\Silenzio.dir
+
+build CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/ESP/WorldEsp.cpp.obj: CXX_COMPILER__Silenzio_unscanned_ C$:/silenzio/CS2/Include/Silenzio/ESP/WorldEsp.cpp || cmake_object_order_depends_target_Silenzio
+  DEFINES = -DNOMINMAX -DSILENZIO_SOURCE_DIR=\"C:/silenzio\" -DUNICODE -DWIN32_LEAN_AND_MEAN -D_UNICODE
+  DEP_FILE = CMakeFiles\Silenzio.dir\CS2\Include\Silenzio\ESP\WorldEsp.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include -IC:/silenzio/imgui
+  OBJECT_DIR = CMakeFiles\Silenzio.dir
+  OBJECT_FILE_DIR = CMakeFiles\Silenzio.dir\CS2\Include\Silenzio\ESP
+  TARGET_SUPPORT_DIR = CMakeFiles\Silenzio.dir
+
+build CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/ESP/VisualsRuntime.cpp.obj: CXX_COMPILER__Silenzio_unscanned_ C$:/silenzio/CS2/Include/Silenzio/ESP/VisualsRuntime.cpp || cmake_object_order_depends_target_Silenzio
+  DEFINES = -DNOMINMAX -DSILENZIO_SOURCE_DIR=\"C:/silenzio\" -DUNICODE -DWIN32_LEAN_AND_MEAN -D_UNICODE
+  DEP_FILE = CMakeFiles\Silenzio.dir\CS2\Include\Silenzio\ESP\VisualsRuntime.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include -IC:/silenzio/imgui
+  OBJECT_DIR = CMakeFiles\Silenzio.dir
+  OBJECT_FILE_DIR = CMakeFiles\Silenzio.dir\CS2\Include\Silenzio\ESP
+  TARGET_SUPPORT_DIR = CMakeFiles\Silenzio.dir
+
+build CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/ESP/MaterialChams.cpp.obj: CXX_COMPILER__Silenzio_unscanned_ C$:/silenzio/CS2/Include/Silenzio/ESP/MaterialChams.cpp || cmake_object_order_depends_target_Silenzio
+  DEFINES = -DNOMINMAX -DSILENZIO_SOURCE_DIR=\"C:/silenzio\" -DUNICODE -DWIN32_LEAN_AND_MEAN -D_UNICODE
+  DEP_FILE = CMakeFiles\Silenzio.dir\CS2\Include\Silenzio\ESP\MaterialChams.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include -IC:/silenzio/imgui
+  OBJECT_DIR = CMakeFiles\Silenzio.dir
+  OBJECT_FILE_DIR = CMakeFiles\Silenzio.dir\CS2\Include\Silenzio\ESP
+  TARGET_SUPPORT_DIR = CMakeFiles\Silenzio.dir
+
+build CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/ESP/ViewRuntime.cpp.obj: CXX_COMPILER__Silenzio_unscanned_ C$:/silenzio/CS2/Include/Silenzio/ESP/ViewRuntime.cpp || cmake_object_order_depends_target_Silenzio
+  DEFINES = -DNOMINMAX -DSILENZIO_SOURCE_DIR=\"C:/silenzio\" -DUNICODE -DWIN32_LEAN_AND_MEAN -D_UNICODE
+  DEP_FILE = CMakeFiles\Silenzio.dir\CS2\Include\Silenzio\ESP\ViewRuntime.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include -IC:/silenzio/imgui
+  OBJECT_DIR = CMakeFiles\Silenzio.dir
+  OBJECT_FILE_DIR = CMakeFiles\Silenzio.dir\CS2\Include\Silenzio\ESP
+  TARGET_SUPPORT_DIR = CMakeFiles\Silenzio.dir
+
+build CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/Studio/FeatureCatalog.cpp.obj: CXX_COMPILER__Silenzio_unscanned_ C$:/silenzio/CS2/Include/Silenzio/Studio/FeatureCatalog.cpp || cmake_object_order_depends_target_Silenzio
+  DEFINES = -DNOMINMAX -DSILENZIO_SOURCE_DIR=\"C:/silenzio\" -DUNICODE -DWIN32_LEAN_AND_MEAN -D_UNICODE
+  DEP_FILE = CMakeFiles\Silenzio.dir\CS2\Include\Silenzio\Studio\FeatureCatalog.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include -IC:/silenzio/imgui
+  OBJECT_DIR = CMakeFiles\Silenzio.dir
+  OBJECT_FILE_DIR = CMakeFiles\Silenzio.dir\CS2\Include\Silenzio\Studio
+  TARGET_SUPPORT_DIR = CMakeFiles\Silenzio.dir
+
+build CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/Studio/StudioUi.cpp.obj: CXX_COMPILER__Silenzio_unscanned_ C$:/silenzio/CS2/Include/Silenzio/Studio/StudioUi.cpp || cmake_object_order_depends_target_Silenzio
+  DEFINES = -DNOMINMAX -DSILENZIO_SOURCE_DIR=\"C:/silenzio\" -DUNICODE -DWIN32_LEAN_AND_MEAN -D_UNICODE
+  DEP_FILE = CMakeFiles\Silenzio.dir\CS2\Include\Silenzio\Studio\StudioUi.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include -IC:/silenzio/imgui
+  OBJECT_DIR = CMakeFiles\Silenzio.dir
+  OBJECT_FILE_DIR = CMakeFiles\Silenzio.dir\CS2\Include\Silenzio\Studio
+  TARGET_SUPPORT_DIR = CMakeFiles\Silenzio.dir
+
+build CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/Studio/StudioDispatch.cpp.obj: CXX_COMPILER__Silenzio_unscanned_ C$:/silenzio/CS2/Include/Silenzio/Studio/StudioDispatch.cpp || cmake_object_order_depends_target_Silenzio
+  DEFINES = -DNOMINMAX -DSILENZIO_SOURCE_DIR=\"C:/silenzio\" -DUNICODE -DWIN32_LEAN_AND_MEAN -D_UNICODE
+  DEP_FILE = CMakeFiles\Silenzio.dir\CS2\Include\Silenzio\Studio\StudioDispatch.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include -IC:/silenzio/imgui
+  OBJECT_DIR = CMakeFiles\Silenzio.dir
+  OBJECT_FILE_DIR = CMakeFiles\Silenzio.dir\CS2\Include\Silenzio\Studio
+  TARGET_SUPPORT_DIR = CMakeFiles\Silenzio.dir
+
+build CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/Studio/StudioScenesCombat.cpp.obj: CXX_COMPILER__Silenzio_unscanned_ C$:/silenzio/CS2/Include/Silenzio/Studio/StudioScenesCombat.cpp || cmake_object_order_depends_target_Silenzio
+  DEFINES = -DNOMINMAX -DSILENZIO_SOURCE_DIR=\"C:/silenzio\" -DUNICODE -DWIN32_LEAN_AND_MEAN -D_UNICODE
+  DEP_FILE = CMakeFiles\Silenzio.dir\CS2\Include\Silenzio\Studio\StudioScenesCombat.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include -IC:/silenzio/imgui
+  OBJECT_DIR = CMakeFiles\Silenzio.dir
+  OBJECT_FILE_DIR = CMakeFiles\Silenzio.dir\CS2\Include\Silenzio\Studio
+  TARGET_SUPPORT_DIR = CMakeFiles\Silenzio.dir
+
+build CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/Studio/StudioInspectorsCombat.cpp.obj: CXX_COMPILER__Silenzio_unscanned_ C$:/silenzio/CS2/Include/Silenzio/Studio/StudioInspectorsCombat.cpp || cmake_object_order_depends_target_Silenzio
+  DEFINES = -DNOMINMAX -DSILENZIO_SOURCE_DIR=\"C:/silenzio\" -DUNICODE -DWIN32_LEAN_AND_MEAN -D_UNICODE
+  DEP_FILE = CMakeFiles\Silenzio.dir\CS2\Include\Silenzio\Studio\StudioInspectorsCombat.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include -IC:/silenzio/imgui
+  OBJECT_DIR = CMakeFiles\Silenzio.dir
+  OBJECT_FILE_DIR = CMakeFiles\Silenzio.dir\CS2\Include\Silenzio\Studio
+  TARGET_SUPPORT_DIR = CMakeFiles\Silenzio.dir
+
+build CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/Studio/StudioScenesVisual.cpp.obj: CXX_COMPILER__Silenzio_unscanned_ C$:/silenzio/CS2/Include/Silenzio/Studio/StudioScenesVisual.cpp || cmake_object_order_depends_target_Silenzio
+  DEFINES = -DNOMINMAX -DSILENZIO_SOURCE_DIR=\"C:/silenzio\" -DUNICODE -DWIN32_LEAN_AND_MEAN -D_UNICODE
+  DEP_FILE = CMakeFiles\Silenzio.dir\CS2\Include\Silenzio\Studio\StudioScenesVisual.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include -IC:/silenzio/imgui
+  OBJECT_DIR = CMakeFiles\Silenzio.dir
+  OBJECT_FILE_DIR = CMakeFiles\Silenzio.dir\CS2\Include\Silenzio\Studio
+  TARGET_SUPPORT_DIR = CMakeFiles\Silenzio.dir
+
+build CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/Studio/StudioInspectorsVisual.cpp.obj: CXX_COMPILER__Silenzio_unscanned_ C$:/silenzio/CS2/Include/Silenzio/Studio/StudioInspectorsVisual.cpp || cmake_object_order_depends_target_Silenzio
+  DEFINES = -DNOMINMAX -DSILENZIO_SOURCE_DIR=\"C:/silenzio\" -DUNICODE -DWIN32_LEAN_AND_MEAN -D_UNICODE
+  DEP_FILE = CMakeFiles\Silenzio.dir\CS2\Include\Silenzio\Studio\StudioInspectorsVisual.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include -IC:/silenzio/imgui
+  OBJECT_DIR = CMakeFiles\Silenzio.dir
+  OBJECT_FILE_DIR = CMakeFiles\Silenzio.dir\CS2\Include\Silenzio\Studio
+  TARGET_SUPPORT_DIR = CMakeFiles\Silenzio.dir
+
+build CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/Studio/StudioScenesMisc.cpp.obj: CXX_COMPILER__Silenzio_unscanned_ C$:/silenzio/CS2/Include/Silenzio/Studio/StudioScenesMisc.cpp || cmake_object_order_depends_target_Silenzio
+  DEFINES = -DNOMINMAX -DSILENZIO_SOURCE_DIR=\"C:/silenzio\" -DUNICODE -DWIN32_LEAN_AND_MEAN -D_UNICODE
+  DEP_FILE = CMakeFiles\Silenzio.dir\CS2\Include\Silenzio\Studio\StudioScenesMisc.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include -IC:/silenzio/imgui
+  OBJECT_DIR = CMakeFiles\Silenzio.dir
+  OBJECT_FILE_DIR = CMakeFiles\Silenzio.dir\CS2\Include\Silenzio\Studio
+  TARGET_SUPPORT_DIR = CMakeFiles\Silenzio.dir
+
+build CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/Studio/StudioInspectorsMisc.cpp.obj: CXX_COMPILER__Silenzio_unscanned_ C$:/silenzio/CS2/Include/Silenzio/Studio/StudioInspectorsMisc.cpp || cmake_object_order_depends_target_Silenzio
+  DEFINES = -DNOMINMAX -DSILENZIO_SOURCE_DIR=\"C:/silenzio\" -DUNICODE -DWIN32_LEAN_AND_MEAN -D_UNICODE
+  DEP_FILE = CMakeFiles\Silenzio.dir\CS2\Include\Silenzio\Studio\StudioInspectorsMisc.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include -IC:/silenzio/imgui
+  OBJECT_DIR = CMakeFiles\Silenzio.dir
+  OBJECT_FILE_DIR = CMakeFiles\Silenzio.dir\CS2\Include\Silenzio\Studio
+  TARGET_SUPPORT_DIR = CMakeFiles\Silenzio.dir
+
 build CMakeFiles/Silenzio.dir/imgui/imgui.cpp.obj: CXX_COMPILER__Silenzio_unscanned_ C$:/silenzio/imgui/imgui.cpp || cmake_object_order_depends_target_Silenzio
-  DEFINES = -DNOMINMAX -DUNICODE -DWIN32_LEAN_AND_MEAN -D_UNICODE
+  DEFINES = -DNOMINMAX -DSILENZIO_SOURCE_DIR=\"C:/silenzio\" -DUNICODE -DWIN32_LEAN_AND_MEAN -D_UNICODE
   DEP_FILE = CMakeFiles\Silenzio.dir\imgui\imgui.cpp.obj.d
   FLAGS = -std=gnu++17 -Wall -Wextra
   INCLUDES = -IC:/silenzio/CS2/Include -IC:/silenzio/imgui
@@ -108,7 +315,7 @@ build CMakeFiles/Silenzio.dir/imgui/imgui.cpp.obj: CXX_COMPILER__Silenzio_unscan
   TARGET_SUPPORT_DIR = CMakeFiles\Silenzio.dir
 
 build CMakeFiles/Silenzio.dir/imgui/imgui_draw.cpp.obj: CXX_COMPILER__Silenzio_unscanned_ C$:/silenzio/imgui/imgui_draw.cpp || cmake_object_order_depends_target_Silenzio
-  DEFINES = -DNOMINMAX -DUNICODE -DWIN32_LEAN_AND_MEAN -D_UNICODE
+  DEFINES = -DNOMINMAX -DSILENZIO_SOURCE_DIR=\"C:/silenzio\" -DUNICODE -DWIN32_LEAN_AND_MEAN -D_UNICODE
   DEP_FILE = CMakeFiles\Silenzio.dir\imgui\imgui_draw.cpp.obj.d
   FLAGS = -std=gnu++17 -Wall -Wextra
   INCLUDES = -IC:/silenzio/CS2/Include -IC:/silenzio/imgui
@@ -117,7 +324,7 @@ build CMakeFiles/Silenzio.dir/imgui/imgui_draw.cpp.obj: CXX_COMPILER__Silenzio_u
   TARGET_SUPPORT_DIR = CMakeFiles\Silenzio.dir
 
 build CMakeFiles/Silenzio.dir/imgui/imgui_tables.cpp.obj: CXX_COMPILER__Silenzio_unscanned_ C$:/silenzio/imgui/imgui_tables.cpp || cmake_object_order_depends_target_Silenzio
-  DEFINES = -DNOMINMAX -DUNICODE -DWIN32_LEAN_AND_MEAN -D_UNICODE
+  DEFINES = -DNOMINMAX -DSILENZIO_SOURCE_DIR=\"C:/silenzio\" -DUNICODE -DWIN32_LEAN_AND_MEAN -D_UNICODE
   DEP_FILE = CMakeFiles\Silenzio.dir\imgui\imgui_tables.cpp.obj.d
   FLAGS = -std=gnu++17 -Wall -Wextra
   INCLUDES = -IC:/silenzio/CS2/Include -IC:/silenzio/imgui
@@ -126,7 +333,7 @@ build CMakeFiles/Silenzio.dir/imgui/imgui_tables.cpp.obj: CXX_COMPILER__Silenzio
   TARGET_SUPPORT_DIR = CMakeFiles\Silenzio.dir
 
 build CMakeFiles/Silenzio.dir/imgui/imgui_widgets.cpp.obj: CXX_COMPILER__Silenzio_unscanned_ C$:/silenzio/imgui/imgui_widgets.cpp || cmake_object_order_depends_target_Silenzio
-  DEFINES = -DNOMINMAX -DUNICODE -DWIN32_LEAN_AND_MEAN -D_UNICODE
+  DEFINES = -DNOMINMAX -DSILENZIO_SOURCE_DIR=\"C:/silenzio\" -DUNICODE -DWIN32_LEAN_AND_MEAN -D_UNICODE
   DEP_FILE = CMakeFiles\Silenzio.dir\imgui\imgui_widgets.cpp.obj.d
   FLAGS = -std=gnu++17 -Wall -Wextra
   INCLUDES = -IC:/silenzio/CS2/Include -IC:/silenzio/imgui
@@ -135,7 +342,7 @@ build CMakeFiles/Silenzio.dir/imgui/imgui_widgets.cpp.obj: CXX_COMPILER__Silenzi
   TARGET_SUPPORT_DIR = CMakeFiles\Silenzio.dir
 
 build CMakeFiles/Silenzio.dir/imgui/imgui_impl_win32.cpp.obj: CXX_COMPILER__Silenzio_unscanned_ C$:/silenzio/imgui/imgui_impl_win32.cpp || cmake_object_order_depends_target_Silenzio
-  DEFINES = -DNOMINMAX -DUNICODE -DWIN32_LEAN_AND_MEAN -D_UNICODE
+  DEFINES = -DNOMINMAX -DSILENZIO_SOURCE_DIR=\"C:/silenzio\" -DUNICODE -DWIN32_LEAN_AND_MEAN -D_UNICODE
   DEP_FILE = CMakeFiles\Silenzio.dir\imgui\imgui_impl_win32.cpp.obj.d
   FLAGS = -std=gnu++17 -Wall -Wextra
   INCLUDES = -IC:/silenzio/CS2/Include -IC:/silenzio/imgui
@@ -144,7 +351,7 @@ build CMakeFiles/Silenzio.dir/imgui/imgui_impl_win32.cpp.obj: CXX_COMPILER__Sile
   TARGET_SUPPORT_DIR = CMakeFiles\Silenzio.dir
 
 build CMakeFiles/Silenzio.dir/imgui/imgui_impl_dx11.cpp.obj: CXX_COMPILER__Silenzio_unscanned_ C$:/silenzio/imgui/imgui_impl_dx11.cpp || cmake_object_order_depends_target_Silenzio
-  DEFINES = -DNOMINMAX -DUNICODE -DWIN32_LEAN_AND_MEAN -D_UNICODE
+  DEFINES = -DNOMINMAX -DSILENZIO_SOURCE_DIR=\"C:/silenzio\" -DUNICODE -DWIN32_LEAN_AND_MEAN -D_UNICODE
   DEP_FILE = CMakeFiles\Silenzio.dir\imgui\imgui_impl_dx11.cpp.obj.d
   FLAGS = -std=gnu++17 -Wall -Wextra
   INCLUDES = -IC:/silenzio/CS2/Include -IC:/silenzio/imgui
@@ -160,15 +367,97 @@ build CMakeFiles/Silenzio.dir/imgui/imgui_impl_dx11.cpp.obj: CXX_COMPILER__Silen
 #############################################
 # Link the executable Silenzio.exe
 
-build Silenzio.exe: CXX_EXECUTABLE_LINKER__Silenzio_ CMakeFiles/Silenzio.dir/CS2/Source/main.cpp.obj CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/Memory/Memory.cpp.obj CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/Gui/Gui.cpp.obj CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/Gui/Preview3D.cpp.obj CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/ESP/ESP.cpp.obj CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/ESP/OffsetDumper.cpp.obj CMakeFiles/Silenzio.dir/imgui/imgui.cpp.obj CMakeFiles/Silenzio.dir/imgui/imgui_draw.cpp.obj CMakeFiles/Silenzio.dir/imgui/imgui_tables.cpp.obj CMakeFiles/Silenzio.dir/imgui/imgui_widgets.cpp.obj CMakeFiles/Silenzio.dir/imgui/imgui_impl_win32.cpp.obj CMakeFiles/Silenzio.dir/imgui/imgui_impl_dx11.cpp.obj
-  LINK_LIBRARIES = -luser32  -lkernel32  -lgdi32  -ld3d11  -ldxgi  -ld3dcompiler  -ldwmapi  -lkernel32 -luser32 -lgdi32 -lwinspool -lshell32 -lole32 -loleaut32 -luuid -lcomdlg32 -ladvapi32
+build Silenzio.exe: CXX_EXECUTABLE_LINKER__Silenzio_ CMakeFiles/Silenzio.dir/CS2/Source/main.cpp.obj CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/Memory/Memory.cpp.obj CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/Gui/Gui.cpp.obj CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/Gui/Preview3D.cpp.obj CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/Gui/OverlayWidgets.cpp.obj CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/Config/ConfigCodec.cpp.obj CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/Skins/SkinCatalog.cpp.obj CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/Skins/SkinChanger.cpp.obj CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/Skins/SkinOffsets.cpp.obj CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/Skins/SkinGameThread.cpp.obj CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/Skins/SkinRuntime.cpp.obj CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/ESP/ESP.cpp.obj CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/ESP/OffsetDumper.cpp.obj CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/ESP/GameRadar.cpp.obj CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/ESP/AudioRuntime.cpp.obj CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/ESP/KillFx.cpp.obj CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/ESP/WorldEsp.cpp.obj CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/ESP/VisualsRuntime.cpp.obj CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/ESP/MaterialChams.cpp.obj CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/ESP/ViewRuntime.cpp.obj CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/Studio/FeatureCatalog.cpp.obj CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/Studio/StudioUi.cpp.obj CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/Studio/StudioDispatch.cpp.obj CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/Studio/StudioScenesCombat.cpp.obj CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/Studio/StudioInspectorsCombat.cpp.obj CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/Studio/StudioScenesVisual.cpp.obj CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/Studio/StudioInspectorsVisual.cpp.obj CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/Studio/StudioScenesMisc.cpp.obj CMakeFiles/Silenzio.dir/CS2/Include/Silenzio/Studio/StudioInspectorsMisc.cpp.obj CMakeFiles/Silenzio.dir/imgui/imgui.cpp.obj CMakeFiles/Silenzio.dir/imgui/imgui_draw.cpp.obj CMakeFiles/Silenzio.dir/imgui/imgui_tables.cpp.obj CMakeFiles/Silenzio.dir/imgui/imgui_widgets.cpp.obj CMakeFiles/Silenzio.dir/imgui/imgui_impl_win32.cpp.obj CMakeFiles/Silenzio.dir/imgui/imgui_impl_dx11.cpp.obj
+  LINK_LIBRARIES = -luser32  -lkernel32  -lgdi32  -ld3d11  -ldxgi  -ld3dcompiler  -ldwmapi  -lwindowscodecs  -lole32  -ldcomp  -lkernel32 -luser32 -lgdi32 -lwinspool -lshell32 -lole32 -loleaut32 -luuid -lcomdlg32 -ladvapi32
   OBJECT_DIR = CMakeFiles\Silenzio.dir
-  POST_BUILD = C:\WINDOWS\system32\cmd.exe /C "cd /D C:\silenzio\_b && C:\msys64\mingw64\bin\cmake.exe -E make_directory C:/silenzio/_b/Resources && C:\msys64\mingw64\bin\cmake.exe -E copy_if_different C:/silenzio/CS2/Resources/Roboto-Regular.ttf C:/silenzio/_b/Resources/Roboto-Regular.ttf && C:\msys64\mingw64\bin\cmake.exe -E copy_if_different C:/silenzio/CS2/Resources/Roboto-Bold.ttf C:/silenzio/_b/Resources/Roboto-Bold.ttf && C:\msys64\mingw64\bin\cmake.exe -E copy_if_different C:/silenzio/CS2/Resources/fa-solid-900.ttf C:/silenzio/_b/Resources/fa-solid-900.ttf && C:\msys64\mingw64\bin\cmake.exe -E copy_if_different C:/silenzio/CS2/Resources/cs2_standard.obj C:/silenzio/_b/Resources/cs2_standard.obj && C:\msys64\mingw64\bin\cmake.exe -E copy_if_different C:/silenzio/CS2/Resources/ak47_counter_strike_2.obj C:/silenzio/_b/Resources/ak47_counter_strike_2.obj"
+  POST_BUILD = C:\WINDOWS\system32\cmd.exe /C "cd /D C:\silenzio\_b && C:\msys64\mingw64\bin\cmake.exe -E make_directory C:/silenzio/_b/Resources && C:\msys64\mingw64\bin\cmake.exe -E copy_if_different C:/silenzio/CS2/Resources/Roboto-Regular.ttf C:/silenzio/_b/Resources/Roboto-Regular.ttf && C:\msys64\mingw64\bin\cmake.exe -E copy_if_different C:/silenzio/CS2/Resources/Roboto-Bold.ttf C:/silenzio/_b/Resources/Roboto-Bold.ttf && C:\msys64\mingw64\bin\cmake.exe -E copy_if_different C:/silenzio/CS2/Resources/fa-solid-900.ttf C:/silenzio/_b/Resources/fa-solid-900.ttf && C:\msys64\mingw64\bin\cmake.exe -E copy_if_different C:/silenzio/CS2/Resources/cs2_standard.obj C:/silenzio/_b/Resources/cs2_standard.obj && C:\msys64\mingw64\bin\cmake.exe -E copy_if_different C:/silenzio/CS2/Resources/t_character.obj C:/silenzio/_b/Resources/t_character.obj && C:\msys64\mingw64\bin\cmake.exe -E copy_if_different C:/silenzio/CS2/Resources/ak47_counter_strike_2.obj C:/silenzio/_b/Resources/ak47_counter_strike_2.obj && C:\msys64\mingw64\bin\cmake.exe -E copy_directory C:/silenzio/CS2/Resources/weapons C:/silenzio/_b/Resources/weapons && C:\msys64\mingw64\bin\cmake.exe -E copy_directory C:/silenzio/CS2/Resources/Skins C:/silenzio/_b/Resources/Skins"
   PRE_LINK = cd .
   TARGET_FILE = Silenzio.exe
   TARGET_IMPLIB = libSilenzio.dll.a
   TARGET_PDB = Silenzio.exe.dbg
   TARGET_SUPPORT_DIR = CMakeFiles\Silenzio.dir
+
+# =============================================================================
+# Object build statements for EXECUTABLE target nn_train
+
+
+#############################################
+# Order-only phony target for nn_train
+
+build cmake_object_order_depends_target_nn_train: phony || .
+
+build CMakeFiles/nn_train.dir/CS2/Tools/nn_train.cpp.obj: CXX_COMPILER__nn_train_unscanned_ C$:/silenzio/CS2/Tools/nn_train.cpp || cmake_object_order_depends_target_nn_train
+  DEP_FILE = CMakeFiles\nn_train.dir\CS2\Tools\nn_train.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include
+  OBJECT_DIR = CMakeFiles\nn_train.dir
+  OBJECT_FILE_DIR = CMakeFiles\nn_train.dir\CS2\Tools
+  TARGET_SUPPORT_DIR = CMakeFiles\nn_train.dir
+
+
+# =============================================================================
+# Link build statements for EXECUTABLE target nn_train
+
+
+#############################################
+# Link the executable nn_train.exe
+
+build nn_train.exe: CXX_EXECUTABLE_LINKER__nn_train_ CMakeFiles/nn_train.dir/CS2/Tools/nn_train.cpp.obj
+  LINK_LIBRARIES = -lkernel32 -luser32 -lgdi32 -lwinspool -lshell32 -lole32 -loleaut32 -luuid -lcomdlg32 -ladvapi32
+  OBJECT_DIR = CMakeFiles\nn_train.dir
+  POST_BUILD = cd .
+  PRE_LINK = cd .
+  TARGET_FILE = nn_train.exe
+  TARGET_IMPLIB = libnn_train.dll.a
+  TARGET_PDB = nn_train.exe.dbg
+  TARGET_SUPPORT_DIR = CMakeFiles\nn_train.dir
+
+
+#############################################
+# Utility command for run_nn_train
+
+build run_nn_train: phony CMakeFiles/run_nn_train nn_train.exe
+
+# =============================================================================
+# Object build statements for EXECUTABLE target ranker_train
+
+
+#############################################
+# Order-only phony target for ranker_train
+
+build cmake_object_order_depends_target_ranker_train: phony || .
+
+build CMakeFiles/ranker_train.dir/CS2/Tools/ranker_train.cpp.obj: CXX_COMPILER__ranker_train_unscanned_ C$:/silenzio/CS2/Tools/ranker_train.cpp || cmake_object_order_depends_target_ranker_train
+  DEP_FILE = CMakeFiles\ranker_train.dir\CS2\Tools\ranker_train.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include
+  OBJECT_DIR = CMakeFiles\ranker_train.dir
+  OBJECT_FILE_DIR = CMakeFiles\ranker_train.dir\CS2\Tools
+  TARGET_SUPPORT_DIR = CMakeFiles\ranker_train.dir
+
+
+# =============================================================================
+# Link build statements for EXECUTABLE target ranker_train
+
+
+#############################################
+# Link the executable ranker_train.exe
+
+build ranker_train.exe: CXX_EXECUTABLE_LINKER__ranker_train_ CMakeFiles/ranker_train.dir/CS2/Tools/ranker_train.cpp.obj
+  LINK_LIBRARIES = -lkernel32 -luser32 -lgdi32 -lwinspool -lshell32 -lole32 -loleaut32 -luuid -lcomdlg32 -ladvapi32
+  OBJECT_DIR = CMakeFiles\ranker_train.dir
+  POST_BUILD = cd .
+  PRE_LINK = cd .
+  TARGET_FILE = ranker_train.exe
+  TARGET_IMPLIB = libranker_train.dll.a
+  TARGET_PDB = ranker_train.exe.dbg
+  TARGET_SUPPORT_DIR = CMakeFiles\ranker_train.dir
+
+
+#############################################
+# Utility command for run_ranker_train
+
+build run_ranker_train: phony CMakeFiles/run_ranker_train ranker_train.exe
 
 # =============================================================================
 # Object build statements for EXECUTABLE target aimmath_test
@@ -240,6 +529,1052 @@ build grenade_json_test.exe: CXX_EXECUTABLE_LINKER__grenade_json_test_ CMakeFile
   TARGET_PDB = grenade_json_test.exe.dbg
   TARGET_SUPPORT_DIR = CMakeFiles\grenade_json_test.dir
 
+# =============================================================================
+# Object build statements for EXECUTABLE target visibility_test
+
+
+#############################################
+# Order-only phony target for visibility_test
+
+build cmake_object_order_depends_target_visibility_test: phony || .
+
+build CMakeFiles/visibility_test.dir/CS2/Tests/visibility_test.cpp.obj: CXX_COMPILER__visibility_test_unscanned_ C$:/silenzio/CS2/Tests/visibility_test.cpp || cmake_object_order_depends_target_visibility_test
+  DEP_FILE = CMakeFiles\visibility_test.dir\CS2\Tests\visibility_test.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include
+  OBJECT_DIR = CMakeFiles\visibility_test.dir
+  OBJECT_FILE_DIR = CMakeFiles\visibility_test.dir\CS2\Tests
+  TARGET_SUPPORT_DIR = CMakeFiles\visibility_test.dir
+
+
+# =============================================================================
+# Link build statements for EXECUTABLE target visibility_test
+
+
+#############################################
+# Link the executable visibility_test.exe
+
+build visibility_test.exe: CXX_EXECUTABLE_LINKER__visibility_test_ CMakeFiles/visibility_test.dir/CS2/Tests/visibility_test.cpp.obj
+  LINK_LIBRARIES = -lkernel32 -luser32 -lgdi32 -lwinspool -lshell32 -lole32 -loleaut32 -luuid -lcomdlg32 -ladvapi32
+  OBJECT_DIR = CMakeFiles\visibility_test.dir
+  POST_BUILD = cd .
+  PRE_LINK = cd .
+  TARGET_FILE = visibility_test.exe
+  TARGET_IMPLIB = libvisibility_test.dll.a
+  TARGET_PDB = visibility_test.exe.dbg
+  TARGET_SUPPORT_DIR = CMakeFiles\visibility_test.dir
+
+# =============================================================================
+# Object build statements for EXECUTABLE target nn_test
+
+
+#############################################
+# Order-only phony target for nn_test
+
+build cmake_object_order_depends_target_nn_test: phony || .
+
+build CMakeFiles/nn_test.dir/CS2/Tests/nn_test.cpp.obj: CXX_COMPILER__nn_test_unscanned_ C$:/silenzio/CS2/Tests/nn_test.cpp || cmake_object_order_depends_target_nn_test
+  DEP_FILE = CMakeFiles\nn_test.dir\CS2\Tests\nn_test.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include
+  OBJECT_DIR = CMakeFiles\nn_test.dir
+  OBJECT_FILE_DIR = CMakeFiles\nn_test.dir\CS2\Tests
+  TARGET_SUPPORT_DIR = CMakeFiles\nn_test.dir
+
+
+# =============================================================================
+# Link build statements for EXECUTABLE target nn_test
+
+
+#############################################
+# Link the executable nn_test.exe
+
+build nn_test.exe: CXX_EXECUTABLE_LINKER__nn_test_ CMakeFiles/nn_test.dir/CS2/Tests/nn_test.cpp.obj
+  LINK_LIBRARIES = -lkernel32 -luser32 -lgdi32 -lwinspool -lshell32 -lole32 -loleaut32 -luuid -lcomdlg32 -ladvapi32
+  OBJECT_DIR = CMakeFiles\nn_test.dir
+  POST_BUILD = cd .
+  PRE_LINK = cd .
+  TARGET_FILE = nn_test.exe
+  TARGET_IMPLIB = libnn_test.dll.a
+  TARGET_PDB = nn_test.exe.dbg
+  TARGET_SUPPORT_DIR = CMakeFiles\nn_test.dir
+
+# =============================================================================
+# Object build statements for EXECUTABLE target recoil_punch_test
+
+
+#############################################
+# Order-only phony target for recoil_punch_test
+
+build cmake_object_order_depends_target_recoil_punch_test: phony || .
+
+build CMakeFiles/recoil_punch_test.dir/CS2/Tests/recoil_punch_test.cpp.obj: CXX_COMPILER__recoil_punch_test_unscanned_ C$:/silenzio/CS2/Tests/recoil_punch_test.cpp || cmake_object_order_depends_target_recoil_punch_test
+  DEP_FILE = CMakeFiles\recoil_punch_test.dir\CS2\Tests\recoil_punch_test.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include
+  OBJECT_DIR = CMakeFiles\recoil_punch_test.dir
+  OBJECT_FILE_DIR = CMakeFiles\recoil_punch_test.dir\CS2\Tests
+  TARGET_SUPPORT_DIR = CMakeFiles\recoil_punch_test.dir
+
+
+# =============================================================================
+# Link build statements for EXECUTABLE target recoil_punch_test
+
+
+#############################################
+# Link the executable recoil_punch_test.exe
+
+build recoil_punch_test.exe: CXX_EXECUTABLE_LINKER__recoil_punch_test_ CMakeFiles/recoil_punch_test.dir/CS2/Tests/recoil_punch_test.cpp.obj
+  LINK_LIBRARIES = -lkernel32 -luser32 -lgdi32 -lwinspool -lshell32 -lole32 -loleaut32 -luuid -lcomdlg32 -ladvapi32
+  OBJECT_DIR = CMakeFiles\recoil_punch_test.dir
+  POST_BUILD = cd .
+  PRE_LINK = cd .
+  TARGET_FILE = recoil_punch_test.exe
+  TARGET_IMPLIB = librecoil_punch_test.dll.a
+  TARGET_PDB = recoil_punch_test.exe.dbg
+  TARGET_SUPPORT_DIR = CMakeFiles\recoil_punch_test.dir
+
+# =============================================================================
+# Object build statements for EXECUTABLE target esplayout_test
+
+
+#############################################
+# Order-only phony target for esplayout_test
+
+build cmake_object_order_depends_target_esplayout_test: phony || .
+
+build CMakeFiles/esplayout_test.dir/CS2/Tests/esplayout_test.cpp.obj: CXX_COMPILER__esplayout_test_unscanned_ C$:/silenzio/CS2/Tests/esplayout_test.cpp || cmake_object_order_depends_target_esplayout_test
+  DEP_FILE = CMakeFiles\esplayout_test.dir\CS2\Tests\esplayout_test.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include
+  OBJECT_DIR = CMakeFiles\esplayout_test.dir
+  OBJECT_FILE_DIR = CMakeFiles\esplayout_test.dir\CS2\Tests
+  TARGET_SUPPORT_DIR = CMakeFiles\esplayout_test.dir
+
+
+# =============================================================================
+# Link build statements for EXECUTABLE target esplayout_test
+
+
+#############################################
+# Link the executable esplayout_test.exe
+
+build esplayout_test.exe: CXX_EXECUTABLE_LINKER__esplayout_test_ CMakeFiles/esplayout_test.dir/CS2/Tests/esplayout_test.cpp.obj
+  LINK_LIBRARIES = -lkernel32 -luser32 -lgdi32 -lwinspool -lshell32 -lole32 -loleaut32 -luuid -lcomdlg32 -ladvapi32
+  OBJECT_DIR = CMakeFiles\esplayout_test.dir
+  POST_BUILD = cd .
+  PRE_LINK = cd .
+  TARGET_FILE = esplayout_test.exe
+  TARGET_IMPLIB = libesplayout_test.dll.a
+  TARGET_PDB = esplayout_test.exe.dbg
+  TARGET_SUPPORT_DIR = CMakeFiles\esplayout_test.dir
+
+# =============================================================================
+# Object build statements for EXECUTABLE target pure_helpers_test
+
+
+#############################################
+# Order-only phony target for pure_helpers_test
+
+build cmake_object_order_depends_target_pure_helpers_test: phony || .
+
+build CMakeFiles/pure_helpers_test.dir/CS2/Tests/pure_helpers_test.cpp.obj: CXX_COMPILER__pure_helpers_test_unscanned_ C$:/silenzio/CS2/Tests/pure_helpers_test.cpp || cmake_object_order_depends_target_pure_helpers_test
+  DEP_FILE = CMakeFiles\pure_helpers_test.dir\CS2\Tests\pure_helpers_test.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include
+  OBJECT_DIR = CMakeFiles\pure_helpers_test.dir
+  OBJECT_FILE_DIR = CMakeFiles\pure_helpers_test.dir\CS2\Tests
+  TARGET_SUPPORT_DIR = CMakeFiles\pure_helpers_test.dir
+
+
+# =============================================================================
+# Link build statements for EXECUTABLE target pure_helpers_test
+
+
+#############################################
+# Link the executable pure_helpers_test.exe
+
+build pure_helpers_test.exe: CXX_EXECUTABLE_LINKER__pure_helpers_test_ CMakeFiles/pure_helpers_test.dir/CS2/Tests/pure_helpers_test.cpp.obj
+  LINK_LIBRARIES = -lkernel32 -luser32 -lgdi32 -lwinspool -lshell32 -lole32 -loleaut32 -luuid -lcomdlg32 -ladvapi32
+  OBJECT_DIR = CMakeFiles\pure_helpers_test.dir
+  POST_BUILD = cd .
+  PRE_LINK = cd .
+  TARGET_FILE = pure_helpers_test.exe
+  TARGET_IMPLIB = libpure_helpers_test.dll.a
+  TARGET_PDB = pure_helpers_test.exe.dbg
+  TARGET_SUPPORT_DIR = CMakeFiles\pure_helpers_test.dir
+
+# =============================================================================
+# Object build statements for EXECUTABLE target keybind_test
+
+
+#############################################
+# Order-only phony target for keybind_test
+
+build cmake_object_order_depends_target_keybind_test: phony || .
+
+build CMakeFiles/keybind_test.dir/CS2/Tests/keybind_test.cpp.obj: CXX_COMPILER__keybind_test_unscanned_ C$:/silenzio/CS2/Tests/keybind_test.cpp || cmake_object_order_depends_target_keybind_test
+  DEP_FILE = CMakeFiles\keybind_test.dir\CS2\Tests\keybind_test.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include
+  OBJECT_DIR = CMakeFiles\keybind_test.dir
+  OBJECT_FILE_DIR = CMakeFiles\keybind_test.dir\CS2\Tests
+  TARGET_SUPPORT_DIR = CMakeFiles\keybind_test.dir
+
+
+# =============================================================================
+# Link build statements for EXECUTABLE target keybind_test
+
+
+#############################################
+# Link the executable keybind_test.exe
+
+build keybind_test.exe: CXX_EXECUTABLE_LINKER__keybind_test_ CMakeFiles/keybind_test.dir/CS2/Tests/keybind_test.cpp.obj
+  LINK_LIBRARIES = -luser32  -lkernel32 -luser32 -lgdi32 -lwinspool -lshell32 -lole32 -loleaut32 -luuid -lcomdlg32 -ladvapi32
+  OBJECT_DIR = CMakeFiles\keybind_test.dir
+  POST_BUILD = cd .
+  PRE_LINK = cd .
+  TARGET_FILE = keybind_test.exe
+  TARGET_IMPLIB = libkeybind_test.dll.a
+  TARGET_PDB = keybind_test.exe.dbg
+  TARGET_SUPPORT_DIR = CMakeFiles\keybind_test.dir
+
+# =============================================================================
+# Object build statements for EXECUTABLE target aim_activation_test
+
+
+#############################################
+# Order-only phony target for aim_activation_test
+
+build cmake_object_order_depends_target_aim_activation_test: phony || .
+
+build CMakeFiles/aim_activation_test.dir/CS2/Tests/aim_activation_test.cpp.obj: CXX_COMPILER__aim_activation_test_unscanned_ C$:/silenzio/CS2/Tests/aim_activation_test.cpp || cmake_object_order_depends_target_aim_activation_test
+  DEP_FILE = CMakeFiles\aim_activation_test.dir\CS2\Tests\aim_activation_test.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include
+  OBJECT_DIR = CMakeFiles\aim_activation_test.dir
+  OBJECT_FILE_DIR = CMakeFiles\aim_activation_test.dir\CS2\Tests
+  TARGET_SUPPORT_DIR = CMakeFiles\aim_activation_test.dir
+
+
+# =============================================================================
+# Link build statements for EXECUTABLE target aim_activation_test
+
+
+#############################################
+# Link the executable aim_activation_test.exe
+
+build aim_activation_test.exe: CXX_EXECUTABLE_LINKER__aim_activation_test_ CMakeFiles/aim_activation_test.dir/CS2/Tests/aim_activation_test.cpp.obj
+  LINK_LIBRARIES = -lkernel32 -luser32 -lgdi32 -lwinspool -lshell32 -lole32 -loleaut32 -luuid -lcomdlg32 -ladvapi32
+  OBJECT_DIR = CMakeFiles\aim_activation_test.dir
+  POST_BUILD = cd .
+  PRE_LINK = cd .
+  TARGET_FILE = aim_activation_test.exe
+  TARGET_IMPLIB = libaim_activation_test.dll.a
+  TARGET_PDB = aim_activation_test.exe.dbg
+  TARGET_SUPPORT_DIR = CMakeFiles\aim_activation_test.dir
+
+# =============================================================================
+# Object build statements for EXECUTABLE target weapon_profiles_test
+
+
+#############################################
+# Order-only phony target for weapon_profiles_test
+
+build cmake_object_order_depends_target_weapon_profiles_test: phony || .
+
+build CMakeFiles/weapon_profiles_test.dir/CS2/Tests/weapon_profiles_test.cpp.obj: CXX_COMPILER__weapon_profiles_test_unscanned_ C$:/silenzio/CS2/Tests/weapon_profiles_test.cpp || cmake_object_order_depends_target_weapon_profiles_test
+  DEFINES = -DSILENZIO_SOURCE_DIR=\"C:/silenzio\"
+  DEP_FILE = CMakeFiles\weapon_profiles_test.dir\CS2\Tests\weapon_profiles_test.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include
+  OBJECT_DIR = CMakeFiles\weapon_profiles_test.dir
+  OBJECT_FILE_DIR = CMakeFiles\weapon_profiles_test.dir\CS2\Tests
+  TARGET_SUPPORT_DIR = CMakeFiles\weapon_profiles_test.dir
+
+
+# =============================================================================
+# Link build statements for EXECUTABLE target weapon_profiles_test
+
+
+#############################################
+# Link the executable weapon_profiles_test.exe
+
+build weapon_profiles_test.exe: CXX_EXECUTABLE_LINKER__weapon_profiles_test_ CMakeFiles/weapon_profiles_test.dir/CS2/Tests/weapon_profiles_test.cpp.obj
+  LINK_LIBRARIES = -luser32  -lkernel32 -luser32 -lgdi32 -lwinspool -lshell32 -lole32 -loleaut32 -luuid -lcomdlg32 -ladvapi32
+  OBJECT_DIR = CMakeFiles\weapon_profiles_test.dir
+  POST_BUILD = cd .
+  PRE_LINK = cd .
+  TARGET_FILE = weapon_profiles_test.exe
+  TARGET_IMPLIB = libweapon_profiles_test.dll.a
+  TARGET_PDB = weapon_profiles_test.exe.dbg
+  TARGET_SUPPORT_DIR = CMakeFiles\weapon_profiles_test.dir
+
+# =============================================================================
+# Object build statements for EXECUTABLE target trusted_mode_test
+
+
+#############################################
+# Order-only phony target for trusted_mode_test
+
+build cmake_object_order_depends_target_trusted_mode_test: phony || .
+
+build CMakeFiles/trusted_mode_test.dir/CS2/Tests/trusted_mode_test.cpp.obj: CXX_COMPILER__trusted_mode_test_unscanned_ C$:/silenzio/CS2/Tests/trusted_mode_test.cpp || cmake_object_order_depends_target_trusted_mode_test
+  DEFINES = -DSILENZIO_SOURCE_DIR=\"C:/silenzio\"
+  DEP_FILE = CMakeFiles\trusted_mode_test.dir\CS2\Tests\trusted_mode_test.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include
+  OBJECT_DIR = CMakeFiles\trusted_mode_test.dir
+  OBJECT_FILE_DIR = CMakeFiles\trusted_mode_test.dir\CS2\Tests
+  TARGET_SUPPORT_DIR = CMakeFiles\trusted_mode_test.dir
+
+
+# =============================================================================
+# Link build statements for EXECUTABLE target trusted_mode_test
+
+
+#############################################
+# Link the executable trusted_mode_test.exe
+
+build trusted_mode_test.exe: CXX_EXECUTABLE_LINKER__trusted_mode_test_ CMakeFiles/trusted_mode_test.dir/CS2/Tests/trusted_mode_test.cpp.obj
+  LINK_LIBRARIES = -luser32  -lkernel32 -luser32 -lgdi32 -lwinspool -lshell32 -lole32 -loleaut32 -luuid -lcomdlg32 -ladvapi32
+  OBJECT_DIR = CMakeFiles\trusted_mode_test.dir
+  POST_BUILD = cd .
+  PRE_LINK = cd .
+  TARGET_FILE = trusted_mode_test.exe
+  TARGET_IMPLIB = libtrusted_mode_test.dll.a
+  TARGET_PDB = trusted_mode_test.exe.dbg
+  TARGET_SUPPORT_DIR = CMakeFiles\trusted_mode_test.dir
+
+# =============================================================================
+# Object build statements for EXECUTABLE target search_index_test
+
+
+#############################################
+# Order-only phony target for search_index_test
+
+build cmake_object_order_depends_target_search_index_test: phony || .
+
+build CMakeFiles/search_index_test.dir/CS2/Tests/search_index_test.cpp.obj: CXX_COMPILER__search_index_test_unscanned_ C$:/silenzio/CS2/Tests/search_index_test.cpp || cmake_object_order_depends_target_search_index_test
+  DEFINES = -DSILENZIO_SOURCE_DIR=\"C:/silenzio\"
+  DEP_FILE = CMakeFiles\search_index_test.dir\CS2\Tests\search_index_test.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include
+  OBJECT_DIR = CMakeFiles\search_index_test.dir
+  OBJECT_FILE_DIR = CMakeFiles\search_index_test.dir\CS2\Tests
+  TARGET_SUPPORT_DIR = CMakeFiles\search_index_test.dir
+
+
+# =============================================================================
+# Link build statements for EXECUTABLE target search_index_test
+
+
+#############################################
+# Link the executable search_index_test.exe
+
+build search_index_test.exe: CXX_EXECUTABLE_LINKER__search_index_test_ CMakeFiles/search_index_test.dir/CS2/Tests/search_index_test.cpp.obj
+  LINK_LIBRARIES = -luser32  -lkernel32 -luser32 -lgdi32 -lwinspool -lshell32 -lole32 -loleaut32 -luuid -lcomdlg32 -ladvapi32
+  OBJECT_DIR = CMakeFiles\search_index_test.dir
+  POST_BUILD = cd .
+  PRE_LINK = cd .
+  TARGET_FILE = search_index_test.exe
+  TARGET_IMPLIB = libsearch_index_test.dll.a
+  TARGET_PDB = search_index_test.exe.dbg
+  TARGET_SUPPORT_DIR = CMakeFiles\search_index_test.dir
+
+# =============================================================================
+# Object build statements for EXECUTABLE target bomb_timer_test
+
+
+#############################################
+# Order-only phony target for bomb_timer_test
+
+build cmake_object_order_depends_target_bomb_timer_test: phony || .
+
+build CMakeFiles/bomb_timer_test.dir/CS2/Tests/bomb_timer_test.cpp.obj: CXX_COMPILER__bomb_timer_test_unscanned_ C$:/silenzio/CS2/Tests/bomb_timer_test.cpp || cmake_object_order_depends_target_bomb_timer_test
+  DEFINES = -DSILENZIO_SOURCE_DIR=\"C:/silenzio\"
+  DEP_FILE = CMakeFiles\bomb_timer_test.dir\CS2\Tests\bomb_timer_test.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include
+  OBJECT_DIR = CMakeFiles\bomb_timer_test.dir
+  OBJECT_FILE_DIR = CMakeFiles\bomb_timer_test.dir\CS2\Tests
+  TARGET_SUPPORT_DIR = CMakeFiles\bomb_timer_test.dir
+
+
+# =============================================================================
+# Link build statements for EXECUTABLE target bomb_timer_test
+
+
+#############################################
+# Link the executable bomb_timer_test.exe
+
+build bomb_timer_test.exe: CXX_EXECUTABLE_LINKER__bomb_timer_test_ CMakeFiles/bomb_timer_test.dir/CS2/Tests/bomb_timer_test.cpp.obj
+  LINK_LIBRARIES = -luser32  -lkernel32 -luser32 -lgdi32 -lwinspool -lshell32 -lole32 -loleaut32 -luuid -lcomdlg32 -ladvapi32
+  OBJECT_DIR = CMakeFiles\bomb_timer_test.dir
+  POST_BUILD = cd .
+  PRE_LINK = cd .
+  TARGET_FILE = bomb_timer_test.exe
+  TARGET_IMPLIB = libbomb_timer_test.dll.a
+  TARGET_PDB = bomb_timer_test.exe.dbg
+  TARGET_SUPPORT_DIR = CMakeFiles\bomb_timer_test.dir
+
+# =============================================================================
+# Object build statements for EXECUTABLE target hud_layout_test
+
+
+#############################################
+# Order-only phony target for hud_layout_test
+
+build cmake_object_order_depends_target_hud_layout_test: phony || .
+
+build CMakeFiles/hud_layout_test.dir/CS2/Tests/hud_layout_test.cpp.obj: CXX_COMPILER__hud_layout_test_unscanned_ C$:/silenzio/CS2/Tests/hud_layout_test.cpp || cmake_object_order_depends_target_hud_layout_test
+  DEFINES = -DSILENZIO_SOURCE_DIR=\"C:/silenzio\"
+  DEP_FILE = CMakeFiles\hud_layout_test.dir\CS2\Tests\hud_layout_test.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include
+  OBJECT_DIR = CMakeFiles\hud_layout_test.dir
+  OBJECT_FILE_DIR = CMakeFiles\hud_layout_test.dir\CS2\Tests
+  TARGET_SUPPORT_DIR = CMakeFiles\hud_layout_test.dir
+
+
+# =============================================================================
+# Link build statements for EXECUTABLE target hud_layout_test
+
+
+#############################################
+# Link the executable hud_layout_test.exe
+
+build hud_layout_test.exe: CXX_EXECUTABLE_LINKER__hud_layout_test_ CMakeFiles/hud_layout_test.dir/CS2/Tests/hud_layout_test.cpp.obj
+  LINK_LIBRARIES = -luser32  -lkernel32 -luser32 -lgdi32 -lwinspool -lshell32 -lole32 -loleaut32 -luuid -lcomdlg32 -ladvapi32
+  OBJECT_DIR = CMakeFiles\hud_layout_test.dir
+  POST_BUILD = cd .
+  PRE_LINK = cd .
+  TARGET_FILE = hud_layout_test.exe
+  TARGET_IMPLIB = libhud_layout_test.dll.a
+  TARGET_PDB = hud_layout_test.exe.dbg
+  TARGET_SUPPORT_DIR = CMakeFiles\hud_layout_test.dir
+
+# =============================================================================
+# Object build statements for EXECUTABLE target misc_groups_test
+
+
+#############################################
+# Order-only phony target for misc_groups_test
+
+build cmake_object_order_depends_target_misc_groups_test: phony || .
+
+build CMakeFiles/misc_groups_test.dir/CS2/Tests/misc_groups_test.cpp.obj: CXX_COMPILER__misc_groups_test_unscanned_ C$:/silenzio/CS2/Tests/misc_groups_test.cpp || cmake_object_order_depends_target_misc_groups_test
+  DEFINES = -DSILENZIO_SOURCE_DIR=\"C:/silenzio\"
+  DEP_FILE = CMakeFiles\misc_groups_test.dir\CS2\Tests\misc_groups_test.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include
+  OBJECT_DIR = CMakeFiles\misc_groups_test.dir
+  OBJECT_FILE_DIR = CMakeFiles\misc_groups_test.dir\CS2\Tests
+  TARGET_SUPPORT_DIR = CMakeFiles\misc_groups_test.dir
+
+
+# =============================================================================
+# Link build statements for EXECUTABLE target misc_groups_test
+
+
+#############################################
+# Link the executable misc_groups_test.exe
+
+build misc_groups_test.exe: CXX_EXECUTABLE_LINKER__misc_groups_test_ CMakeFiles/misc_groups_test.dir/CS2/Tests/misc_groups_test.cpp.obj
+  LINK_LIBRARIES = -luser32  -lkernel32 -luser32 -lgdi32 -lwinspool -lshell32 -lole32 -loleaut32 -luuid -lcomdlg32 -ladvapi32
+  OBJECT_DIR = CMakeFiles\misc_groups_test.dir
+  POST_BUILD = cd .
+  PRE_LINK = cd .
+  TARGET_FILE = misc_groups_test.exe
+  TARGET_IMPLIB = libmisc_groups_test.dll.a
+  TARGET_PDB = misc_groups_test.exe.dbg
+  TARGET_SUPPORT_DIR = CMakeFiles\misc_groups_test.dir
+
+# =============================================================================
+# Object build statements for EXECUTABLE target policy_net_test
+
+
+#############################################
+# Order-only phony target for policy_net_test
+
+build cmake_object_order_depends_target_policy_net_test: phony || .
+
+build CMakeFiles/policy_net_test.dir/CS2/Tests/policy_net_test.cpp.obj: CXX_COMPILER__policy_net_test_unscanned_ C$:/silenzio/CS2/Tests/policy_net_test.cpp || cmake_object_order_depends_target_policy_net_test
+  DEFINES = -DSILENZIO_SOURCE_DIR=\"C:/silenzio\"
+  DEP_FILE = CMakeFiles\policy_net_test.dir\CS2\Tests\policy_net_test.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include
+  OBJECT_DIR = CMakeFiles\policy_net_test.dir
+  OBJECT_FILE_DIR = CMakeFiles\policy_net_test.dir\CS2\Tests
+  TARGET_SUPPORT_DIR = CMakeFiles\policy_net_test.dir
+
+
+# =============================================================================
+# Link build statements for EXECUTABLE target policy_net_test
+
+
+#############################################
+# Link the executable policy_net_test.exe
+
+build policy_net_test.exe: CXX_EXECUTABLE_LINKER__policy_net_test_ CMakeFiles/policy_net_test.dir/CS2/Tests/policy_net_test.cpp.obj
+  LINK_LIBRARIES = -luser32  -lkernel32 -luser32 -lgdi32 -lwinspool -lshell32 -lole32 -loleaut32 -luuid -lcomdlg32 -ladvapi32
+  OBJECT_DIR = CMakeFiles\policy_net_test.dir
+  POST_BUILD = cd .
+  PRE_LINK = cd .
+  TARGET_FILE = policy_net_test.exe
+  TARGET_IMPLIB = libpolicy_net_test.dll.a
+  TARGET_PDB = policy_net_test.exe.dbg
+  TARGET_SUPPORT_DIR = CMakeFiles\policy_net_test.dir
+
+# =============================================================================
+# Object build statements for EXECUTABLE target config_codec_test
+
+
+#############################################
+# Order-only phony target for config_codec_test
+
+build cmake_object_order_depends_target_config_codec_test: phony || .
+
+build CMakeFiles/config_codec_test.dir/CS2/Tests/config_codec_test.cpp.obj: CXX_COMPILER__config_codec_test_unscanned_ C$:/silenzio/CS2/Tests/config_codec_test.cpp || cmake_object_order_depends_target_config_codec_test
+  DEFINES = -DSILENZIO_SOURCE_DIR=\"C:/silenzio\"
+  DEP_FILE = CMakeFiles\config_codec_test.dir\CS2\Tests\config_codec_test.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include
+  OBJECT_DIR = CMakeFiles\config_codec_test.dir
+  OBJECT_FILE_DIR = CMakeFiles\config_codec_test.dir\CS2\Tests
+  TARGET_SUPPORT_DIR = CMakeFiles\config_codec_test.dir
+
+build CMakeFiles/config_codec_test.dir/CS2/Include/Silenzio/Config/ConfigCodec.cpp.obj: CXX_COMPILER__config_codec_test_unscanned_ C$:/silenzio/CS2/Include/Silenzio/Config/ConfigCodec.cpp || cmake_object_order_depends_target_config_codec_test
+  DEFINES = -DSILENZIO_SOURCE_DIR=\"C:/silenzio\"
+  DEP_FILE = CMakeFiles\config_codec_test.dir\CS2\Include\Silenzio\Config\ConfigCodec.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include
+  OBJECT_DIR = CMakeFiles\config_codec_test.dir
+  OBJECT_FILE_DIR = CMakeFiles\config_codec_test.dir\CS2\Include\Silenzio\Config
+  TARGET_SUPPORT_DIR = CMakeFiles\config_codec_test.dir
+
+build CMakeFiles/config_codec_test.dir/CS2/Include/Silenzio/Skins/SkinCatalog.cpp.obj: CXX_COMPILER__config_codec_test_unscanned_ C$:/silenzio/CS2/Include/Silenzio/Skins/SkinCatalog.cpp || cmake_object_order_depends_target_config_codec_test
+  DEFINES = -DSILENZIO_SOURCE_DIR=\"C:/silenzio\"
+  DEP_FILE = CMakeFiles\config_codec_test.dir\CS2\Include\Silenzio\Skins\SkinCatalog.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include
+  OBJECT_DIR = CMakeFiles\config_codec_test.dir
+  OBJECT_FILE_DIR = CMakeFiles\config_codec_test.dir\CS2\Include\Silenzio\Skins
+  TARGET_SUPPORT_DIR = CMakeFiles\config_codec_test.dir
+
+
+# =============================================================================
+# Link build statements for EXECUTABLE target config_codec_test
+
+
+#############################################
+# Link the executable config_codec_test.exe
+
+build config_codec_test.exe: CXX_EXECUTABLE_LINKER__config_codec_test_ CMakeFiles/config_codec_test.dir/CS2/Tests/config_codec_test.cpp.obj CMakeFiles/config_codec_test.dir/CS2/Include/Silenzio/Config/ConfigCodec.cpp.obj CMakeFiles/config_codec_test.dir/CS2/Include/Silenzio/Skins/SkinCatalog.cpp.obj
+  LINK_LIBRARIES = -luser32  -lkernel32 -luser32 -lgdi32 -lwinspool -lshell32 -lole32 -loleaut32 -luuid -lcomdlg32 -ladvapi32
+  OBJECT_DIR = CMakeFiles\config_codec_test.dir
+  POST_BUILD = cd .
+  PRE_LINK = cd .
+  TARGET_FILE = config_codec_test.exe
+  TARGET_IMPLIB = libconfig_codec_test.dll.a
+  TARGET_PDB = config_codec_test.exe.dbg
+  TARGET_SUPPORT_DIR = CMakeFiles\config_codec_test.dir
+
+# =============================================================================
+# Object build statements for EXECUTABLE target config_store_test
+
+
+#############################################
+# Order-only phony target for config_store_test
+
+build cmake_object_order_depends_target_config_store_test: phony || .
+
+build CMakeFiles/config_store_test.dir/CS2/Tests/config_store_test.cpp.obj: CXX_COMPILER__config_store_test_unscanned_ C$:/silenzio/CS2/Tests/config_store_test.cpp || cmake_object_order_depends_target_config_store_test
+  DEFINES = -DSILENZIO_SOURCE_DIR=\"C:/silenzio\"
+  DEP_FILE = CMakeFiles\config_store_test.dir\CS2\Tests\config_store_test.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include
+  OBJECT_DIR = CMakeFiles\config_store_test.dir
+  OBJECT_FILE_DIR = CMakeFiles\config_store_test.dir\CS2\Tests
+  TARGET_SUPPORT_DIR = CMakeFiles\config_store_test.dir
+
+build CMakeFiles/config_store_test.dir/CS2/Include/Silenzio/Config/ConfigCodec.cpp.obj: CXX_COMPILER__config_store_test_unscanned_ C$:/silenzio/CS2/Include/Silenzio/Config/ConfigCodec.cpp || cmake_object_order_depends_target_config_store_test
+  DEFINES = -DSILENZIO_SOURCE_DIR=\"C:/silenzio\"
+  DEP_FILE = CMakeFiles\config_store_test.dir\CS2\Include\Silenzio\Config\ConfigCodec.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include
+  OBJECT_DIR = CMakeFiles\config_store_test.dir
+  OBJECT_FILE_DIR = CMakeFiles\config_store_test.dir\CS2\Include\Silenzio\Config
+  TARGET_SUPPORT_DIR = CMakeFiles\config_store_test.dir
+
+build CMakeFiles/config_store_test.dir/CS2/Include/Silenzio/Skins/SkinCatalog.cpp.obj: CXX_COMPILER__config_store_test_unscanned_ C$:/silenzio/CS2/Include/Silenzio/Skins/SkinCatalog.cpp || cmake_object_order_depends_target_config_store_test
+  DEFINES = -DSILENZIO_SOURCE_DIR=\"C:/silenzio\"
+  DEP_FILE = CMakeFiles\config_store_test.dir\CS2\Include\Silenzio\Skins\SkinCatalog.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include
+  OBJECT_DIR = CMakeFiles\config_store_test.dir
+  OBJECT_FILE_DIR = CMakeFiles\config_store_test.dir\CS2\Include\Silenzio\Skins
+  TARGET_SUPPORT_DIR = CMakeFiles\config_store_test.dir
+
+
+# =============================================================================
+# Link build statements for EXECUTABLE target config_store_test
+
+
+#############################################
+# Link the executable config_store_test.exe
+
+build config_store_test.exe: CXX_EXECUTABLE_LINKER__config_store_test_ CMakeFiles/config_store_test.dir/CS2/Tests/config_store_test.cpp.obj CMakeFiles/config_store_test.dir/CS2/Include/Silenzio/Config/ConfigCodec.cpp.obj CMakeFiles/config_store_test.dir/CS2/Include/Silenzio/Skins/SkinCatalog.cpp.obj
+  LINK_LIBRARIES = -luser32  -lkernel32 -luser32 -lgdi32 -lwinspool -lshell32 -lole32 -loleaut32 -luuid -lcomdlg32 -ladvapi32
+  OBJECT_DIR = CMakeFiles\config_store_test.dir
+  POST_BUILD = cd .
+  PRE_LINK = cd .
+  TARGET_FILE = config_store_test.exe
+  TARGET_IMPLIB = libconfig_store_test.dll.a
+  TARGET_PDB = config_store_test.exe.dbg
+  TARGET_SUPPORT_DIR = CMakeFiles\config_store_test.dir
+
+# =============================================================================
+# Object build statements for EXECUTABLE target preview3d_test
+
+
+#############################################
+# Order-only phony target for preview3d_test
+
+build cmake_object_order_depends_target_preview3d_test: phony || .
+
+build CMakeFiles/preview3d_test.dir/CS2/Tests/preview3d_test.cpp.obj: CXX_COMPILER__preview3d_test_unscanned_ C$:/silenzio/CS2/Tests/preview3d_test.cpp || cmake_object_order_depends_target_preview3d_test
+  DEFINES = -DSILENZIO_SOURCE_DIR=\"C:/silenzio\"
+  DEP_FILE = CMakeFiles\preview3d_test.dir\CS2\Tests\preview3d_test.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include
+  OBJECT_DIR = CMakeFiles\preview3d_test.dir
+  OBJECT_FILE_DIR = CMakeFiles\preview3d_test.dir\CS2\Tests
+  TARGET_SUPPORT_DIR = CMakeFiles\preview3d_test.dir
+
+build CMakeFiles/preview3d_test.dir/CS2/Include/Silenzio/Gui/Preview3D.cpp.obj: CXX_COMPILER__preview3d_test_unscanned_ C$:/silenzio/CS2/Include/Silenzio/Gui/Preview3D.cpp || cmake_object_order_depends_target_preview3d_test
+  DEFINES = -DSILENZIO_SOURCE_DIR=\"C:/silenzio\"
+  DEP_FILE = CMakeFiles\preview3d_test.dir\CS2\Include\Silenzio\Gui\Preview3D.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra -O2
+  INCLUDES = -IC:/silenzio/CS2/Include
+  OBJECT_DIR = CMakeFiles\preview3d_test.dir
+  OBJECT_FILE_DIR = CMakeFiles\preview3d_test.dir\CS2\Include\Silenzio\Gui
+  TARGET_SUPPORT_DIR = CMakeFiles\preview3d_test.dir
+
+
+# =============================================================================
+# Link build statements for EXECUTABLE target preview3d_test
+
+
+#############################################
+# Link the executable preview3d_test.exe
+
+build preview3d_test.exe: CXX_EXECUTABLE_LINKER__preview3d_test_ CMakeFiles/preview3d_test.dir/CS2/Tests/preview3d_test.cpp.obj CMakeFiles/preview3d_test.dir/CS2/Include/Silenzio/Gui/Preview3D.cpp.obj
+  LINK_LIBRARIES = -luser32  -lkernel32 -luser32 -lgdi32 -lwinspool -lshell32 -lole32 -loleaut32 -luuid -lcomdlg32 -ladvapi32
+  OBJECT_DIR = CMakeFiles\preview3d_test.dir
+  POST_BUILD = cd .
+  PRE_LINK = cd .
+  TARGET_FILE = preview3d_test.exe
+  TARGET_IMPLIB = libpreview3d_test.dll.a
+  TARGET_PDB = preview3d_test.exe.dbg
+  TARGET_SUPPORT_DIR = CMakeFiles\preview3d_test.dir
+
+# =============================================================================
+# Object build statements for EXECUTABLE target skins_catalog_test
+
+
+#############################################
+# Order-only phony target for skins_catalog_test
+
+build cmake_object_order_depends_target_skins_catalog_test: phony || .
+
+build CMakeFiles/skins_catalog_test.dir/CS2/Tests/skins_catalog_test.cpp.obj: CXX_COMPILER__skins_catalog_test_unscanned_ C$:/silenzio/CS2/Tests/skins_catalog_test.cpp || cmake_object_order_depends_target_skins_catalog_test
+  DEFINES = -DSILENZIO_SOURCE_DIR=\"C:/silenzio\"
+  DEP_FILE = CMakeFiles\skins_catalog_test.dir\CS2\Tests\skins_catalog_test.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include
+  OBJECT_DIR = CMakeFiles\skins_catalog_test.dir
+  OBJECT_FILE_DIR = CMakeFiles\skins_catalog_test.dir\CS2\Tests
+  TARGET_SUPPORT_DIR = CMakeFiles\skins_catalog_test.dir
+
+build CMakeFiles/skins_catalog_test.dir/CS2/Include/Silenzio/Skins/SkinCatalog.cpp.obj: CXX_COMPILER__skins_catalog_test_unscanned_ C$:/silenzio/CS2/Include/Silenzio/Skins/SkinCatalog.cpp || cmake_object_order_depends_target_skins_catalog_test
+  DEFINES = -DSILENZIO_SOURCE_DIR=\"C:/silenzio\"
+  DEP_FILE = CMakeFiles\skins_catalog_test.dir\CS2\Include\Silenzio\Skins\SkinCatalog.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include
+  OBJECT_DIR = CMakeFiles\skins_catalog_test.dir
+  OBJECT_FILE_DIR = CMakeFiles\skins_catalog_test.dir\CS2\Include\Silenzio\Skins
+  TARGET_SUPPORT_DIR = CMakeFiles\skins_catalog_test.dir
+
+
+# =============================================================================
+# Link build statements for EXECUTABLE target skins_catalog_test
+
+
+#############################################
+# Link the executable skins_catalog_test.exe
+
+build skins_catalog_test.exe: CXX_EXECUTABLE_LINKER__skins_catalog_test_ CMakeFiles/skins_catalog_test.dir/CS2/Tests/skins_catalog_test.cpp.obj CMakeFiles/skins_catalog_test.dir/CS2/Include/Silenzio/Skins/SkinCatalog.cpp.obj
+  LINK_LIBRARIES = -luser32  -lkernel32 -luser32 -lgdi32 -lwinspool -lshell32 -lole32 -loleaut32 -luuid -lcomdlg32 -ladvapi32
+  OBJECT_DIR = CMakeFiles\skins_catalog_test.dir
+  POST_BUILD = cd .
+  PRE_LINK = cd .
+  TARGET_FILE = skins_catalog_test.exe
+  TARGET_IMPLIB = libskins_catalog_test.dll.a
+  TARGET_PDB = skins_catalog_test.exe.dbg
+  TARGET_SUPPORT_DIR = CMakeFiles\skins_catalog_test.dir
+
+# =============================================================================
+# Object build statements for EXECUTABLE target skins_icons_test
+
+
+#############################################
+# Order-only phony target for skins_icons_test
+
+build cmake_object_order_depends_target_skins_icons_test: phony || .
+
+build CMakeFiles/skins_icons_test.dir/CS2/Tests/skins_icons_test.cpp.obj: CXX_COMPILER__skins_icons_test_unscanned_ C$:/silenzio/CS2/Tests/skins_icons_test.cpp || cmake_object_order_depends_target_skins_icons_test
+  DEFINES = -DSILENZIO_SOURCE_DIR=\"C:/silenzio\"
+  DEP_FILE = CMakeFiles\skins_icons_test.dir\CS2\Tests\skins_icons_test.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include
+  OBJECT_DIR = CMakeFiles\skins_icons_test.dir
+  OBJECT_FILE_DIR = CMakeFiles\skins_icons_test.dir\CS2\Tests
+  TARGET_SUPPORT_DIR = CMakeFiles\skins_icons_test.dir
+
+build CMakeFiles/skins_icons_test.dir/CS2/Include/Silenzio/Skins/SkinCatalog.cpp.obj: CXX_COMPILER__skins_icons_test_unscanned_ C$:/silenzio/CS2/Include/Silenzio/Skins/SkinCatalog.cpp || cmake_object_order_depends_target_skins_icons_test
+  DEFINES = -DSILENZIO_SOURCE_DIR=\"C:/silenzio\"
+  DEP_FILE = CMakeFiles\skins_icons_test.dir\CS2\Include\Silenzio\Skins\SkinCatalog.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include
+  OBJECT_DIR = CMakeFiles\skins_icons_test.dir
+  OBJECT_FILE_DIR = CMakeFiles\skins_icons_test.dir\CS2\Include\Silenzio\Skins
+  TARGET_SUPPORT_DIR = CMakeFiles\skins_icons_test.dir
+
+
+# =============================================================================
+# Link build statements for EXECUTABLE target skins_icons_test
+
+
+#############################################
+# Link the executable skins_icons_test.exe
+
+build skins_icons_test.exe: CXX_EXECUTABLE_LINKER__skins_icons_test_ CMakeFiles/skins_icons_test.dir/CS2/Tests/skins_icons_test.cpp.obj CMakeFiles/skins_icons_test.dir/CS2/Include/Silenzio/Skins/SkinCatalog.cpp.obj
+  LINK_LIBRARIES = -luser32  -lkernel32 -luser32 -lgdi32 -lwinspool -lshell32 -lole32 -loleaut32 -luuid -lcomdlg32 -ladvapi32
+  OBJECT_DIR = CMakeFiles\skins_icons_test.dir
+  POST_BUILD = cd .
+  PRE_LINK = cd .
+  TARGET_FILE = skins_icons_test.exe
+  TARGET_IMPLIB = libskins_icons_test.dll.a
+  TARGET_PDB = skins_icons_test.exe.dbg
+  TARGET_SUPPORT_DIR = CMakeFiles\skins_icons_test.dir
+
+# =============================================================================
+# Object build statements for EXECUTABLE target skins_config_test
+
+
+#############################################
+# Order-only phony target for skins_config_test
+
+build cmake_object_order_depends_target_skins_config_test: phony || .
+
+build CMakeFiles/skins_config_test.dir/CS2/Tests/skins_config_test.cpp.obj: CXX_COMPILER__skins_config_test_unscanned_ C$:/silenzio/CS2/Tests/skins_config_test.cpp || cmake_object_order_depends_target_skins_config_test
+  DEFINES = -DSILENZIO_SOURCE_DIR=\"C:/silenzio\"
+  DEP_FILE = CMakeFiles\skins_config_test.dir\CS2\Tests\skins_config_test.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include
+  OBJECT_DIR = CMakeFiles\skins_config_test.dir
+  OBJECT_FILE_DIR = CMakeFiles\skins_config_test.dir\CS2\Tests
+  TARGET_SUPPORT_DIR = CMakeFiles\skins_config_test.dir
+
+build CMakeFiles/skins_config_test.dir/CS2/Include/Silenzio/Config/ConfigCodec.cpp.obj: CXX_COMPILER__skins_config_test_unscanned_ C$:/silenzio/CS2/Include/Silenzio/Config/ConfigCodec.cpp || cmake_object_order_depends_target_skins_config_test
+  DEFINES = -DSILENZIO_SOURCE_DIR=\"C:/silenzio\"
+  DEP_FILE = CMakeFiles\skins_config_test.dir\CS2\Include\Silenzio\Config\ConfigCodec.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include
+  OBJECT_DIR = CMakeFiles\skins_config_test.dir
+  OBJECT_FILE_DIR = CMakeFiles\skins_config_test.dir\CS2\Include\Silenzio\Config
+  TARGET_SUPPORT_DIR = CMakeFiles\skins_config_test.dir
+
+build CMakeFiles/skins_config_test.dir/CS2/Include/Silenzio/Skins/SkinCatalog.cpp.obj: CXX_COMPILER__skins_config_test_unscanned_ C$:/silenzio/CS2/Include/Silenzio/Skins/SkinCatalog.cpp || cmake_object_order_depends_target_skins_config_test
+  DEFINES = -DSILENZIO_SOURCE_DIR=\"C:/silenzio\"
+  DEP_FILE = CMakeFiles\skins_config_test.dir\CS2\Include\Silenzio\Skins\SkinCatalog.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include
+  OBJECT_DIR = CMakeFiles\skins_config_test.dir
+  OBJECT_FILE_DIR = CMakeFiles\skins_config_test.dir\CS2\Include\Silenzio\Skins
+  TARGET_SUPPORT_DIR = CMakeFiles\skins_config_test.dir
+
+
+# =============================================================================
+# Link build statements for EXECUTABLE target skins_config_test
+
+
+#############################################
+# Link the executable skins_config_test.exe
+
+build skins_config_test.exe: CXX_EXECUTABLE_LINKER__skins_config_test_ CMakeFiles/skins_config_test.dir/CS2/Tests/skins_config_test.cpp.obj CMakeFiles/skins_config_test.dir/CS2/Include/Silenzio/Config/ConfigCodec.cpp.obj CMakeFiles/skins_config_test.dir/CS2/Include/Silenzio/Skins/SkinCatalog.cpp.obj
+  LINK_LIBRARIES = -luser32  -lkernel32 -luser32 -lgdi32 -lwinspool -lshell32 -lole32 -loleaut32 -luuid -lcomdlg32 -ladvapi32
+  OBJECT_DIR = CMakeFiles\skins_config_test.dir
+  POST_BUILD = cd .
+  PRE_LINK = cd .
+  TARGET_FILE = skins_config_test.exe
+  TARGET_IMPLIB = libskins_config_test.dll.a
+  TARGET_PDB = skins_config_test.exe.dbg
+  TARGET_SUPPORT_DIR = CMakeFiles\skins_config_test.dir
+
+# =============================================================================
+# Object build statements for EXECUTABLE target skins_runtime_test
+
+
+#############################################
+# Order-only phony target for skins_runtime_test
+
+build cmake_object_order_depends_target_skins_runtime_test: phony || .
+
+build CMakeFiles/skins_runtime_test.dir/CS2/Tests/skins_runtime_test.cpp.obj: CXX_COMPILER__skins_runtime_test_unscanned_ C$:/silenzio/CS2/Tests/skins_runtime_test.cpp || cmake_object_order_depends_target_skins_runtime_test
+  DEFINES = -DSILENZIO_SOURCE_DIR=\"C:/silenzio\"
+  DEP_FILE = CMakeFiles\skins_runtime_test.dir\CS2\Tests\skins_runtime_test.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include
+  OBJECT_DIR = CMakeFiles\skins_runtime_test.dir
+  OBJECT_FILE_DIR = CMakeFiles\skins_runtime_test.dir\CS2\Tests
+  TARGET_SUPPORT_DIR = CMakeFiles\skins_runtime_test.dir
+
+build CMakeFiles/skins_runtime_test.dir/CS2/Include/Silenzio/Skins/SkinCatalog.cpp.obj: CXX_COMPILER__skins_runtime_test_unscanned_ C$:/silenzio/CS2/Include/Silenzio/Skins/SkinCatalog.cpp || cmake_object_order_depends_target_skins_runtime_test
+  DEFINES = -DSILENZIO_SOURCE_DIR=\"C:/silenzio\"
+  DEP_FILE = CMakeFiles\skins_runtime_test.dir\CS2\Include\Silenzio\Skins\SkinCatalog.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include
+  OBJECT_DIR = CMakeFiles\skins_runtime_test.dir
+  OBJECT_FILE_DIR = CMakeFiles\skins_runtime_test.dir\CS2\Include\Silenzio\Skins
+  TARGET_SUPPORT_DIR = CMakeFiles\skins_runtime_test.dir
+
+build CMakeFiles/skins_runtime_test.dir/CS2/Include/Silenzio/Skins/SkinChanger.cpp.obj: CXX_COMPILER__skins_runtime_test_unscanned_ C$:/silenzio/CS2/Include/Silenzio/Skins/SkinChanger.cpp || cmake_object_order_depends_target_skins_runtime_test
+  DEFINES = -DSILENZIO_SOURCE_DIR=\"C:/silenzio\"
+  DEP_FILE = CMakeFiles\skins_runtime_test.dir\CS2\Include\Silenzio\Skins\SkinChanger.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include
+  OBJECT_DIR = CMakeFiles\skins_runtime_test.dir
+  OBJECT_FILE_DIR = CMakeFiles\skins_runtime_test.dir\CS2\Include\Silenzio\Skins
+  TARGET_SUPPORT_DIR = CMakeFiles\skins_runtime_test.dir
+
+
+# =============================================================================
+# Link build statements for EXECUTABLE target skins_runtime_test
+
+
+#############################################
+# Link the executable skins_runtime_test.exe
+
+build skins_runtime_test.exe: CXX_EXECUTABLE_LINKER__skins_runtime_test_ CMakeFiles/skins_runtime_test.dir/CS2/Tests/skins_runtime_test.cpp.obj CMakeFiles/skins_runtime_test.dir/CS2/Include/Silenzio/Skins/SkinCatalog.cpp.obj CMakeFiles/skins_runtime_test.dir/CS2/Include/Silenzio/Skins/SkinChanger.cpp.obj
+  LINK_LIBRARIES = -luser32  -lkernel32 -luser32 -lgdi32 -lwinspool -lshell32 -lole32 -loleaut32 -luuid -lcomdlg32 -ladvapi32
+  OBJECT_DIR = CMakeFiles\skins_runtime_test.dir
+  POST_BUILD = cd .
+  PRE_LINK = cd .
+  TARGET_FILE = skins_runtime_test.exe
+  TARGET_IMPLIB = libskins_runtime_test.dll.a
+  TARGET_PDB = skins_runtime_test.exe.dbg
+  TARGET_SUPPORT_DIR = CMakeFiles\skins_runtime_test.dir
+
+# =============================================================================
+# Object build statements for EXECUTABLE target skins_gloves_test
+
+
+#############################################
+# Order-only phony target for skins_gloves_test
+
+build cmake_object_order_depends_target_skins_gloves_test: phony || .
+
+build CMakeFiles/skins_gloves_test.dir/CS2/Tests/skins_gloves_test.cpp.obj: CXX_COMPILER__skins_gloves_test_unscanned_ C$:/silenzio/CS2/Tests/skins_gloves_test.cpp || cmake_object_order_depends_target_skins_gloves_test
+  DEFINES = -DSILENZIO_SOURCE_DIR=\"C:/silenzio\"
+  DEP_FILE = CMakeFiles\skins_gloves_test.dir\CS2\Tests\skins_gloves_test.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include
+  OBJECT_DIR = CMakeFiles\skins_gloves_test.dir
+  OBJECT_FILE_DIR = CMakeFiles\skins_gloves_test.dir\CS2\Tests
+  TARGET_SUPPORT_DIR = CMakeFiles\skins_gloves_test.dir
+
+build CMakeFiles/skins_gloves_test.dir/CS2/Include/Silenzio/Skins/SkinCatalog.cpp.obj: CXX_COMPILER__skins_gloves_test_unscanned_ C$:/silenzio/CS2/Include/Silenzio/Skins/SkinCatalog.cpp || cmake_object_order_depends_target_skins_gloves_test
+  DEFINES = -DSILENZIO_SOURCE_DIR=\"C:/silenzio\"
+  DEP_FILE = CMakeFiles\skins_gloves_test.dir\CS2\Include\Silenzio\Skins\SkinCatalog.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include
+  OBJECT_DIR = CMakeFiles\skins_gloves_test.dir
+  OBJECT_FILE_DIR = CMakeFiles\skins_gloves_test.dir\CS2\Include\Silenzio\Skins
+  TARGET_SUPPORT_DIR = CMakeFiles\skins_gloves_test.dir
+
+build CMakeFiles/skins_gloves_test.dir/CS2/Include/Silenzio/Skins/SkinRuntime.cpp.obj: CXX_COMPILER__skins_gloves_test_unscanned_ C$:/silenzio/CS2/Include/Silenzio/Skins/SkinRuntime.cpp || cmake_object_order_depends_target_skins_gloves_test
+  DEFINES = -DSILENZIO_SOURCE_DIR=\"C:/silenzio\"
+  DEP_FILE = CMakeFiles\skins_gloves_test.dir\CS2\Include\Silenzio\Skins\SkinRuntime.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include
+  OBJECT_DIR = CMakeFiles\skins_gloves_test.dir
+  OBJECT_FILE_DIR = CMakeFiles\skins_gloves_test.dir\CS2\Include\Silenzio\Skins
+  TARGET_SUPPORT_DIR = CMakeFiles\skins_gloves_test.dir
+
+build CMakeFiles/skins_gloves_test.dir/CS2/Include/Silenzio/Skins/SkinOffsets.cpp.obj: CXX_COMPILER__skins_gloves_test_unscanned_ C$:/silenzio/CS2/Include/Silenzio/Skins/SkinOffsets.cpp || cmake_object_order_depends_target_skins_gloves_test
+  DEFINES = -DSILENZIO_SOURCE_DIR=\"C:/silenzio\"
+  DEP_FILE = CMakeFiles\skins_gloves_test.dir\CS2\Include\Silenzio\Skins\SkinOffsets.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include
+  OBJECT_DIR = CMakeFiles\skins_gloves_test.dir
+  OBJECT_FILE_DIR = CMakeFiles\skins_gloves_test.dir\CS2\Include\Silenzio\Skins
+  TARGET_SUPPORT_DIR = CMakeFiles\skins_gloves_test.dir
+
+build CMakeFiles/skins_gloves_test.dir/CS2/Include/Silenzio/Skins/SkinGameThread.cpp.obj: CXX_COMPILER__skins_gloves_test_unscanned_ C$:/silenzio/CS2/Include/Silenzio/Skins/SkinGameThread.cpp || cmake_object_order_depends_target_skins_gloves_test
+  DEFINES = -DSILENZIO_SOURCE_DIR=\"C:/silenzio\"
+  DEP_FILE = CMakeFiles\skins_gloves_test.dir\CS2\Include\Silenzio\Skins\SkinGameThread.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include
+  OBJECT_DIR = CMakeFiles\skins_gloves_test.dir
+  OBJECT_FILE_DIR = CMakeFiles\skins_gloves_test.dir\CS2\Include\Silenzio\Skins
+  TARGET_SUPPORT_DIR = CMakeFiles\skins_gloves_test.dir
+
+build CMakeFiles/skins_gloves_test.dir/CS2/Include/Silenzio/Memory/Memory.cpp.obj: CXX_COMPILER__skins_gloves_test_unscanned_ C$:/silenzio/CS2/Include/Silenzio/Memory/Memory.cpp || cmake_object_order_depends_target_skins_gloves_test
+  DEFINES = -DSILENZIO_SOURCE_DIR=\"C:/silenzio\"
+  DEP_FILE = CMakeFiles\skins_gloves_test.dir\CS2\Include\Silenzio\Memory\Memory.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include
+  OBJECT_DIR = CMakeFiles\skins_gloves_test.dir
+  OBJECT_FILE_DIR = CMakeFiles\skins_gloves_test.dir\CS2\Include\Silenzio\Memory
+  TARGET_SUPPORT_DIR = CMakeFiles\skins_gloves_test.dir
+
+
+# =============================================================================
+# Link build statements for EXECUTABLE target skins_gloves_test
+
+
+#############################################
+# Link the executable skins_gloves_test.exe
+
+build skins_gloves_test.exe: CXX_EXECUTABLE_LINKER__skins_gloves_test_ CMakeFiles/skins_gloves_test.dir/CS2/Tests/skins_gloves_test.cpp.obj CMakeFiles/skins_gloves_test.dir/CS2/Include/Silenzio/Skins/SkinCatalog.cpp.obj CMakeFiles/skins_gloves_test.dir/CS2/Include/Silenzio/Skins/SkinRuntime.cpp.obj CMakeFiles/skins_gloves_test.dir/CS2/Include/Silenzio/Skins/SkinOffsets.cpp.obj CMakeFiles/skins_gloves_test.dir/CS2/Include/Silenzio/Skins/SkinGameThread.cpp.obj CMakeFiles/skins_gloves_test.dir/CS2/Include/Silenzio/Memory/Memory.cpp.obj
+  LINK_LIBRARIES = -luser32  -lkernel32 -luser32 -lgdi32 -lwinspool -lshell32 -lole32 -loleaut32 -luuid -lcomdlg32 -ladvapi32
+  OBJECT_DIR = CMakeFiles\skins_gloves_test.dir
+  POST_BUILD = cd .
+  PRE_LINK = cd .
+  TARGET_FILE = skins_gloves_test.exe
+  TARGET_IMPLIB = libskins_gloves_test.dll.a
+  TARGET_PDB = skins_gloves_test.exe.dbg
+  TARGET_SUPPORT_DIR = CMakeFiles\skins_gloves_test.dir
+
+# =============================================================================
+# Object build statements for EXECUTABLE target plan2_test
+
+
+#############################################
+# Order-only phony target for plan2_test
+
+build cmake_object_order_depends_target_plan2_test: phony || .
+
+build CMakeFiles/plan2_test.dir/CS2/Tests/plan2_test.cpp.obj: CXX_COMPILER__plan2_test_unscanned_ C$:/silenzio/CS2/Tests/plan2_test.cpp || cmake_object_order_depends_target_plan2_test
+  DEFINES = -DSILENZIO_SOURCE_DIR=\"C:/silenzio\"
+  DEP_FILE = CMakeFiles\plan2_test.dir\CS2\Tests\plan2_test.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include
+  OBJECT_DIR = CMakeFiles\plan2_test.dir
+  OBJECT_FILE_DIR = CMakeFiles\plan2_test.dir\CS2\Tests
+  TARGET_SUPPORT_DIR = CMakeFiles\plan2_test.dir
+
+
+# =============================================================================
+# Link build statements for EXECUTABLE target plan2_test
+
+
+#############################################
+# Link the executable plan2_test.exe
+
+build plan2_test.exe: CXX_EXECUTABLE_LINKER__plan2_test_ CMakeFiles/plan2_test.dir/CS2/Tests/plan2_test.cpp.obj
+  LINK_LIBRARIES = -luser32  -lkernel32 -luser32 -lgdi32 -lwinspool -lshell32 -lole32 -loleaut32 -luuid -lcomdlg32 -ladvapi32
+  OBJECT_DIR = CMakeFiles\plan2_test.dir
+  POST_BUILD = cd .
+  PRE_LINK = cd .
+  TARGET_FILE = plan2_test.exe
+  TARGET_IMPLIB = libplan2_test.dll.a
+  TARGET_PDB = plan2_test.exe.dbg
+  TARGET_SUPPORT_DIR = CMakeFiles\plan2_test.dir
+
+# =============================================================================
+# Object build statements for EXECUTABLE target grenade_trajectory_test
+
+
+#############################################
+# Order-only phony target for grenade_trajectory_test
+
+build cmake_object_order_depends_target_grenade_trajectory_test: phony || .
+
+build CMakeFiles/grenade_trajectory_test.dir/CS2/Tests/grenade_trajectory_test.cpp.obj: CXX_COMPILER__grenade_trajectory_test_unscanned_ C$:/silenzio/CS2/Tests/grenade_trajectory_test.cpp || cmake_object_order_depends_target_grenade_trajectory_test
+  DEFINES = -DSILENZIO_SOURCE_DIR=\"C:/silenzio\"
+  DEP_FILE = CMakeFiles\grenade_trajectory_test.dir\CS2\Tests\grenade_trajectory_test.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include
+  OBJECT_DIR = CMakeFiles\grenade_trajectory_test.dir
+  OBJECT_FILE_DIR = CMakeFiles\grenade_trajectory_test.dir\CS2\Tests
+  TARGET_SUPPORT_DIR = CMakeFiles\grenade_trajectory_test.dir
+
+
+# =============================================================================
+# Link build statements for EXECUTABLE target grenade_trajectory_test
+
+
+#############################################
+# Link the executable grenade_trajectory_test.exe
+
+build grenade_trajectory_test.exe: CXX_EXECUTABLE_LINKER__grenade_trajectory_test_ CMakeFiles/grenade_trajectory_test.dir/CS2/Tests/grenade_trajectory_test.cpp.obj
+  LINK_LIBRARIES = -luser32  -lkernel32 -luser32 -lgdi32 -lwinspool -lshell32 -lole32 -loleaut32 -luuid -lcomdlg32 -ladvapi32
+  OBJECT_DIR = CMakeFiles\grenade_trajectory_test.dir
+  POST_BUILD = cd .
+  PRE_LINK = cd .
+  TARGET_FILE = grenade_trajectory_test.exe
+  TARGET_IMPLIB = libgrenade_trajectory_test.dll.a
+  TARGET_PDB = grenade_trajectory_test.exe.dbg
+  TARGET_SUPPORT_DIR = CMakeFiles\grenade_trajectory_test.dir
+
+# =============================================================================
+# Object build statements for EXECUTABLE target studio_catalog_test
+
+
+#############################################
+# Order-only phony target for studio_catalog_test
+
+build cmake_object_order_depends_target_studio_catalog_test: phony || .
+
+build CMakeFiles/studio_catalog_test.dir/CS2/Tests/studio_catalog_test.cpp.obj: CXX_COMPILER__studio_catalog_test_unscanned_ C$:/silenzio/CS2/Tests/studio_catalog_test.cpp || cmake_object_order_depends_target_studio_catalog_test
+  DEFINES = -DSILENZIO_SOURCE_DIR=\"C:/silenzio\"
+  DEP_FILE = CMakeFiles\studio_catalog_test.dir\CS2\Tests\studio_catalog_test.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include
+  OBJECT_DIR = CMakeFiles\studio_catalog_test.dir
+  OBJECT_FILE_DIR = CMakeFiles\studio_catalog_test.dir\CS2\Tests
+  TARGET_SUPPORT_DIR = CMakeFiles\studio_catalog_test.dir
+
+build CMakeFiles/studio_catalog_test.dir/CS2/Include/Silenzio/Studio/FeatureCatalog.cpp.obj: CXX_COMPILER__studio_catalog_test_unscanned_ C$:/silenzio/CS2/Include/Silenzio/Studio/FeatureCatalog.cpp || cmake_object_order_depends_target_studio_catalog_test
+  DEFINES = -DSILENZIO_SOURCE_DIR=\"C:/silenzio\"
+  DEP_FILE = CMakeFiles\studio_catalog_test.dir\CS2\Include\Silenzio\Studio\FeatureCatalog.cpp.obj.d
+  FLAGS = -std=gnu++17 -Wall -Wextra
+  INCLUDES = -IC:/silenzio/CS2/Include
+  OBJECT_DIR = CMakeFiles\studio_catalog_test.dir
+  OBJECT_FILE_DIR = CMakeFiles\studio_catalog_test.dir\CS2\Include\Silenzio\Studio
+  TARGET_SUPPORT_DIR = CMakeFiles\studio_catalog_test.dir
+
+
+# =============================================================================
+# Link build statements for EXECUTABLE target studio_catalog_test
+
+
+#############################################
+# Link the executable studio_catalog_test.exe
+
+build studio_catalog_test.exe: CXX_EXECUTABLE_LINKER__studio_catalog_test_ CMakeFiles/studio_catalog_test.dir/CS2/Tests/studio_catalog_test.cpp.obj CMakeFiles/studio_catalog_test.dir/CS2/Include/Silenzio/Studio/FeatureCatalog.cpp.obj
+  LINK_LIBRARIES = -luser32  -lkernel32 -luser32 -lgdi32 -lwinspool -lshell32 -lole32 -loleaut32 -luuid -lcomdlg32 -ladvapi32
+  OBJECT_DIR = CMakeFiles\studio_catalog_test.dir
+  POST_BUILD = cd .
+  PRE_LINK = cd .
+  TARGET_FILE = studio_catalog_test.exe
+  TARGET_IMPLIB = libstudio_catalog_test.dll.a
+  TARGET_PDB = studio_catalog_test.exe.dbg
+  TARGET_SUPPORT_DIR = CMakeFiles\studio_catalog_test.dir
+
 
 #############################################
 # Utility command for test
@@ -277,9 +1612,59 @@ build rebuild_cache: phony CMakeFiles/rebuild_cache.util
 
 
 #############################################
+# Custom command for CMakeFiles\run_nn_train
+
+build CMakeFiles/run_nn_train | ${cmake_ninja_workdir}CMakeFiles/run_nn_train: CUSTOM_COMMAND nn_train.exe || nn_train.exe
+  COMMAND = C:\WINDOWS\system32\cmd.exe /C "cd /D C:\silenzio && C:\silenzio\_b\nn_train.exe C:/silenzio/_b/nn_data --out C:/silenzio/CS2/Include/Silenzio/Nn/NnWeightsRecoil.h"
+
+
+#############################################
+# Custom command for CMakeFiles\run_ranker_train
+
+build CMakeFiles/run_ranker_train | ${cmake_ninja_workdir}CMakeFiles/run_ranker_train: CUSTOM_COMMAND ranker_train.exe || ranker_train.exe
+  COMMAND = C:\WINDOWS\system32\cmd.exe /C "cd /D C:\silenzio && C:\silenzio\_b\ranker_train.exe C:/silenzio/CS2/Tools/ranker_data --out C:/silenzio/CS2/Include/Silenzio/Nn/NnWeightsRanker.h"
+
+
+#############################################
+# Build dependencies for test ai_tools_test
+
+build test_prep/ai_tools_test: phony
+
+
+#############################################
+# Build dependencies for test aim_activation_test
+
+build test_prep/aim_activation_test: phony aim_activation_test.exe
+
+
+#############################################
 # Build dependencies for test aimmath_test
 
 build test_prep/aimmath_test: phony aimmath_test.exe
+
+
+#############################################
+# Build dependencies for test bomb_timer_test
+
+build test_prep/bomb_timer_test: phony bomb_timer_test.exe
+
+
+#############################################
+# Build dependencies for test config_codec_test
+
+build test_prep/config_codec_test: phony config_codec_test.exe
+
+
+#############################################
+# Build dependencies for test config_store_test
+
+build test_prep/config_store_test: phony config_store_test.exe
+
+
+#############################################
+# Build dependencies for test esplayout_test
+
+build test_prep/esplayout_test: phony esplayout_test.exe
 
 
 #############################################
@@ -289,18 +1674,192 @@ build test_prep/grenade_json_test: phony grenade_json_test.exe
 
 
 #############################################
+# Build dependencies for test grenade_trajectory_test
+
+build test_prep/grenade_trajectory_test: phony grenade_trajectory_test.exe
+
+
+#############################################
+# Build dependencies for test hud_layout_test
+
+build test_prep/hud_layout_test: phony hud_layout_test.exe
+
+
+#############################################
+# Build dependencies for test keybind_test
+
+build test_prep/keybind_test: phony keybind_test.exe
+
+
+#############################################
+# Build dependencies for test misc_groups_test
+
+build test_prep/misc_groups_test: phony misc_groups_test.exe
+
+
+#############################################
+# Build dependencies for test nn_test
+
+build test_prep/nn_test: phony nn_test.exe
+
+
+#############################################
+# Build dependencies for test plan2_test
+
+build test_prep/plan2_test: phony plan2_test.exe
+
+
+#############################################
+# Build dependencies for test policy_net_test
+
+build test_prep/policy_net_test: phony policy_net_test.exe
+
+
+#############################################
+# Build dependencies for test preview3d_test
+
+build test_prep/preview3d_test: phony preview3d_test.exe
+
+
+#############################################
+# Build dependencies for test pure_helpers_test
+
+build test_prep/pure_helpers_test: phony pure_helpers_test.exe
+
+
+#############################################
+# Build dependencies for test recoil_punch_test
+
+build test_prep/recoil_punch_test: phony recoil_punch_test.exe
+
+
+#############################################
+# Build dependencies for test search_index_test
+
+build test_prep/search_index_test: phony search_index_test.exe
+
+
+#############################################
+# Build dependencies for test skins_catalog_test
+
+build test_prep/skins_catalog_test: phony skins_catalog_test.exe
+
+
+#############################################
+# Build dependencies for test skins_config_test
+
+build test_prep/skins_config_test: phony skins_config_test.exe
+
+
+#############################################
+# Build dependencies for test skins_gloves_test
+
+build test_prep/skins_gloves_test: phony skins_gloves_test.exe
+
+
+#############################################
+# Build dependencies for test skins_icons_test
+
+build test_prep/skins_icons_test: phony skins_icons_test.exe
+
+
+#############################################
+# Build dependencies for test skins_runtime_test
+
+build test_prep/skins_runtime_test: phony skins_runtime_test.exe
+
+
+#############################################
+# Build dependencies for test studio_catalog_test
+
+build test_prep/studio_catalog_test: phony studio_catalog_test.exe
+
+
+#############################################
+# Build dependencies for test trusted_mode_test
+
+build test_prep/trusted_mode_test: phony trusted_mode_test.exe
+
+
+#############################################
+# Build dependencies for test visibility_test
+
+build test_prep/visibility_test: phony visibility_test.exe
+
+
+#############################################
+# Build dependencies for test weapon_profiles_test
+
+build test_prep/weapon_profiles_test: phony weapon_profiles_test.exe
+
+
+#############################################
 # Build dependencies for all tests
 
-build test_prep/all: phony test_prep/aimmath_test test_prep/grenade_json_test
+build test_prep/all: phony test_prep/ai_tools_test test_prep/aim_activation_test test_prep/aimmath_test test_prep/bomb_timer_test test_prep/config_codec_test test_prep/config_store_test test_prep/esplayout_test test_prep/grenade_json_test test_prep/grenade_trajectory_test test_prep/hud_layout_test test_prep/keybind_test test_prep/misc_groups_test test_prep/nn_test test_prep/plan2_test test_prep/policy_net_test test_prep/preview3d_test test_prep/pure_helpers_test test_prep/recoil_punch_test test_prep/search_index_test test_prep/skins_catalog_test test_prep/skins_config_test test_prep/skins_gloves_test test_prep/skins_icons_test test_prep/skins_runtime_test test_prep/studio_catalog_test test_prep/trusted_mode_test test_prep/visibility_test test_prep/weapon_profiles_test
 
 # =============================================================================
 # Target aliases.
 
 build Silenzio: phony Silenzio.exe
 
+build aim_activation_test: phony aim_activation_test.exe
+
 build aimmath_test: phony aimmath_test.exe
 
+build bomb_timer_test: phony bomb_timer_test.exe
+
+build config_codec_test: phony config_codec_test.exe
+
+build config_store_test: phony config_store_test.exe
+
+build esplayout_test: phony esplayout_test.exe
+
 build grenade_json_test: phony grenade_json_test.exe
+
+build grenade_trajectory_test: phony grenade_trajectory_test.exe
+
+build hud_layout_test: phony hud_layout_test.exe
+
+build keybind_test: phony keybind_test.exe
+
+build misc_groups_test: phony misc_groups_test.exe
+
+build nn_test: phony nn_test.exe
+
+build nn_train: phony nn_train.exe
+
+build plan2_test: phony plan2_test.exe
+
+build policy_net_test: phony policy_net_test.exe
+
+build preview3d_test: phony preview3d_test.exe
+
+build pure_helpers_test: phony pure_helpers_test.exe
+
+build ranker_train: phony ranker_train.exe
+
+build recoil_punch_test: phony recoil_punch_test.exe
+
+build search_index_test: phony search_index_test.exe
+
+build skins_catalog_test: phony skins_catalog_test.exe
+
+build skins_config_test: phony skins_config_test.exe
+
+build skins_gloves_test: phony skins_gloves_test.exe
+
+build skins_icons_test: phony skins_icons_test.exe
+
+build skins_runtime_test: phony skins_runtime_test.exe
+
+build studio_catalog_test: phony studio_catalog_test.exe
+
+build trusted_mode_test: phony trusted_mode_test.exe
+
+build visibility_test: phony visibility_test.exe
+
+build weapon_profiles_test: phony weapon_profiles_test.exe
 
 # =============================================================================
 # Folder targets.
@@ -310,7 +1869,7 @@ build grenade_json_test: phony grenade_json_test.exe
 #############################################
 # Folder: C:/silenzio/_b
 
-build all: phony Silenzio.exe aimmath_test.exe grenade_json_test.exe
+build all: phony Silenzio.exe nn_train.exe ranker_train.exe aimmath_test.exe grenade_json_test.exe visibility_test.exe nn_test.exe recoil_punch_test.exe esplayout_test.exe pure_helpers_test.exe keybind_test.exe aim_activation_test.exe weapon_profiles_test.exe trusted_mode_test.exe search_index_test.exe bomb_timer_test.exe hud_layout_test.exe misc_groups_test.exe policy_net_test.exe config_codec_test.exe config_store_test.exe preview3d_test.exe skins_catalog_test.exe skins_icons_test.exe skins_config_test.exe skins_runtime_test.exe skins_gloves_test.exe plan2_test.exe grenade_trajectory_test.exe studio_catalog_test.exe
 
 # =============================================================================
 # Built-in targets

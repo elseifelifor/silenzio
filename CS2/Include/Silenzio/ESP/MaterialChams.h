@@ -77,7 +77,16 @@ enum MaterialStyle : int {
     kMaterialGlow     = 1,
     kMaterialHologram = 2,
     kMaterialMetallic = 3,
-    kMaterialCount    = 4,
+    kMaterialCeramic  = 4,
+    kMaterialGlass    = 5,
+    kMaterialCount    = 6,
+};
+
+inline constexpr const char* kMaterialNamesRU[] = {
+    "Плоский", "Свечение", "Голограмма", "Металл", "Керамика", "Стекло"
+};
+inline constexpr const char* kMaterialNamesEN[] = {
+    "Flat", "Glow", "Hologram", "Metallic", "Ceramic", "Glass"
 };
 
 // Classes of a table entry (low bits) — same numbering as the reference.

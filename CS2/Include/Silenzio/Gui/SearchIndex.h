@@ -143,8 +143,8 @@ inline constexpr Entry kEntries[] = {
       "no smoke дым no scope прицел размытие", "Убрать дым и эффекты прицела", "Remove smoke and scope effects" },
     { "world_glow", "Обводка", "Outline glow", "Визуал → Чамсы → Обводка", "Visual → Chams → Outline glow", 1, 1,
       "glow обводка бомба предметы гранаты", "Подсветка бомбы, предметов и гранат", "Glow for bomb, items and grenades" },
-    { "world_view", "Камера и обзор", "Camera & view", "Визуал → Противники → Камера и обзор", "Visual → Enemies → Camera & view", 1, 0,
-      "fov third person третье лицо viewmodel камера обзор", "FOV, третье лицо и viewmodel", "FOV, third person and viewmodel" },
+    { "world_view", "Камера и обзор", "Camera & view", "Визуал → Мир → Камера и обзор", "Visual → World → Camera & view", 1, 3,
+      "fov viewmodel камера обзор", "Свой FOV и viewmodel", "Custom FOV and viewmodel" },
 
     // ---------------- Visual: HUD ----------------
     { "hud_watermark", "Watermark", "Watermark", "Визуал → Худ → Watermark", "Visual → HUD → Watermark", 1, 4,
@@ -165,19 +165,19 @@ inline constexpr Entry kEntries[] = {
       "radar overlay радар оверлей виджет", "Отдельный радар поверх игры", "Draggable overlay radar widget" },
 
     // ---------------- Recoil ----------------
-    { "rcs_master", "Контроль отдачи", "Recoil control", "Отдача", "Recoil", 2, -1,
+    { "rcs_master", "Контроль отдачи", "Recoil control", "Аимбот → Контроль отдачи", "Aimbot → Recoil control", 2, -1,
       "rcs recoil отдача контроль rcs", "Глобальный переключатель контроля отдачи", "Global recoil control switch" },
-    { "rcs_weapon", "Оружие отдачи", "Recoil weapon", "Отдача → Оружие", "Recoil → Weapon", 2, -1,
+    { "rcs_weapon", "Оружие отдачи", "Recoil weapon", "Аимбот → Контроль отдачи → Оружие", "Aimbot → Recoil control → Weapon", 2, -1,
       "rcs weapon оружие профиль", "Профиль для редактирования", "Profile being edited" },
-    { "rcs_strength", "Вертикаль / горизонталь", "Vertical / horizontal", "Отдача → Сила", "Recoil → Strength", 2, -1,
+    { "rcs_strength", "Вертикаль / горизонталь", "Vertical / horizontal", "Аимбот → Контроль отдачи → Сила", "Aimbot → Recoil control → Strength", 2, -1,
       "strength сила вертикаль горизонталь vertical horizontal start bullet пуля", "Сила компенсации и стартовая пуля", "Compensation strength and start bullet" },
-    { "rcs_error", "Погрешность", "Error", "Отдача → Погрешность", "Recoil → Error", 2, -1,
+    { "rcs_error", "Погрешность", "Error", "Аимбот → Контроль отдачи → Погрешность", "Aimbot → Recoil control → Error", 2, -1,
       "error погрешность амплитуда частота джиттер", "Естественная погрешность контроля", "Deliberate imperfection" },
-    { "rcs_nn", "NN отдача", "NN recoil", "Отдача → NN отдача", "Recoil → NN recoil", 2, -1,
+    { "rcs_nn", "NN отдача", "NN recoil", "Аимбот → Контроль отдачи → NN отдача", "Aimbot → Recoil control → NN recoil", 2, -1,
       "nn recoil нейросеть отдача blend смешивание запись", "Нейросетевой контроль и запись данных", "Neural recoil control and recording" },
-    { "rcs_ai", "ИИ-отдача", "AI recoil", "Отдача → ИИ-отдача", "Recoil → AI recoil", 2, -1,
+    { "rcs_ai", "ИИ-отдача", "AI recoil", "Аимбот → Контроль отдачи → ИИ-отдача", "Aimbot → Recoil control → AI recoil", 2, -1,
       "ai nn нейро отдача recoil стиль style blend смешивание", "Нейро-компенсация отдачи со стилем", "Neural recoil compensation with style" },
-    { "rcs_preview", "Превью паттерна", "Pattern preview", "Отдача → Превью", "Recoil → Preview", 2, -1,
+    { "rcs_preview", "Превью паттерна", "Pattern preview", "Аимбот → Контроль отдачи → Превью", "Aimbot → Recoil control → Preview", 2, -1,
       "preview превью паттерн разброс spray", "Визуализация разброса и компенсации", "Spray and compensation preview" },
 
     // ---------------- Misc ----------------

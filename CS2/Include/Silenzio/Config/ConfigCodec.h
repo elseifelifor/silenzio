@@ -28,6 +28,7 @@ enum class CodecStatus {
 // Canonical text form: fixed key order, fixed float formatting. Two configs
 // with identical values always produce byte-identical text.
 std::string SerializeConfig(const OverlayConfig& cfg);
+std::string SerializeConfigForComparison(const OverlayConfig& cfg);
 
 // Parses canonical/legacy text into `out` (starting from defaults). Handles
 // migrations from v1..v3. On failure writes a human-readable reason to `error`.

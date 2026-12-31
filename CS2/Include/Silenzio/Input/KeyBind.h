@@ -114,6 +114,8 @@ inline bool KeyBindPressed(const KeyBind& bind, KeyBindState& st, bool down) {
     X(WorldEspItemKits, worldEspItemKits, "Предметы: наборы", "Items: kits") \
     X(WorldEspItemNames, worldEspItemNames, "Предметы: названия", "Items: names") \
     X(WorldEspItemAmmo, worldEspItemAmmo, "Предметы: патроны", "Items: ammo") \
+    X(WorldEspItemIcons, worldEspItemIcons, "Предметы: иконки", "Items: icons") \
+    X(WorldEspItemBox, worldEspItemBox, "Предметы: рамка", "Items: box") \
     X(NoSmoke, noSmoke, "Без дыма", "No smoke") \
     X(NoScopeOverlay, noScopeOverlay, "Без оверлея прицела", "No scope overlay") \
     X(NoScopeBlur, noScopeBlur, "Без размытия прицела", "No scope blur") \
